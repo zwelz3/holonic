@@ -1169,3 +1169,20 @@ Specified as R3.7. OQ11 is resolved.
 **Rationale.** Restricting the strict check to injected nodes stops the case `fail_on_breach` exists for (a portal delivering the wrong type) without reinterpreting data that was already accepted. Reporting at Info elsewhere makes the gap visible without changing health.
 
 **Implications.** A holon whose portals inject auxiliary node types (measurement records, provenance nodes) needs either shapes that target them or `cga:permitsType` declarations before it uses `fail_on_breach`.
+
+### D-0.9.0-3 -- Path finding and traversal honor sealed, closed, and icon portals
+
+**Context.** `find_path` built its adjacency from every registered portal, so it returned routes through a `cga:SealedPortal` and through a portal declaring `cga:isTraversable false`. `traverse_portal` checked only `cga:SealedPortal` and injected through a non-traversable portal. On a `cga:IconPortal`, whose definition in `cga.ttl` states that traversal returns an empty projection, it raised `ValueError` because the portal has no CONSTRUCT query (holonic#58).
+
+**Decision.**
+
+- `find_path` reads `Q.TRAVERSABLE_PORTALS`, which excludes a portal that any graph types `cga:SealedPortal` or marks `cga:isTraversable false`. `include_blocked=True` reads `Q.ALL_PORTALS` as before, for discovery.
+- `traverse_portal` raises `SealedPortalError` for both declarations, checked in every graph. For `cga:isTraversable false` the error's `declared_not_traversable` attribute is True and the message names the property.
+- `traverse_portal` returns an empty graph for a `cga:IconPortal`. `traverse` then injects nothing, registers no interior on the target, stores no projection hash, and records no traversal activity, because that activity asserts `prov:wasDerivedFrom` from source to target. Validation and its record run as requested.
+- `find_path` keeps icon portals, since the ontology defines them as traversable.
+
+Specified in R4.5 and R9.24.
+
+**Alternatives considered.** (a) A new exception class for `cga:isTraversable false`; rejected because callers that already catch `SealedPortalError` would let such a traversal error escape, and the issue asks for the same error. (b) Exclude icon portals from `find_path`; rejected because it changes which holons are reachable for navigation, which is the role the ontology gives an icon portal. (c) Change the ontology to state that an icon portal cannot be traversed; rejected because the empty-projection definition already describes a usable behavior and the code was what disagreed. (d) Filter blocked portals in Python after `Q.ALL_PORTALS`; rejected because the per-frontier rewrite of `find_path` in holonic#41 can bind its `VALUES` clause into `Q.TRAVERSABLE_PORTALS` and keep the exclusion in SPARQL (R4.2).
+
+**Implications.** A path through an icon portal carries no data across that hop, so `traverse_path` over such a path delivers nothing past it.

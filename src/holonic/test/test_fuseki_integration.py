@@ -186,3 +186,30 @@ class TestFusekiRoundTrip:
         graphs = backend.list_named_graphs()
         assert "urn:g:alpha" in graphs
         assert "urn:g:beta" in graphs
+
+
+class TestFusekiPortalTraversability:
+    """Portal declarations hold on Fuseki as on rdflib (holonic#58)."""
+
+    def test_find_path_and_traverse_honor_portal_declarations(self, backend):
+        from holonic import HolonicDataset
+        from holonic.model import SealedPortalError
+        from holonic.test.test_portal import add_traversability_fixture
+
+        ds = HolonicDataset(backend)
+        add_traversability_fixture(ds)
+
+        path = ds.find_path("urn:holon:src", "urn:holon:dst")
+        assert [str(p.iri) for p in path] == [
+            "urn:portal:open-1",
+            "urn:portal:open-2",
+            "urn:portal:open-3",
+        ]
+        with pytest.raises(SealedPortalError):
+            ds.traverse("urn:holon:src", "urn:holon:dst")
+        with pytest.raises(SealedPortalError):
+            ds.traverse("urn:holon:src", "urn:holon:closed-hop")
+        projected, _ = ds.traverse("urn:holon:src", "urn:holon:icon-target")
+        assert len(projected) == 0
+        projected, _ = ds.traverse("urn:holon:src", "urn:holon:a")
+        assert len(projected) == 1

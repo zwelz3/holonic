@@ -100,6 +100,11 @@ class TraversalEngine:
                 target.add(triple)
         return scoped
 
+    def _is_icon_portal(self, portal_iri: str) -> bool:
+        from holonic.client import _bind_iri
+
+        return self._ds.backend.ask(Q.IS_ICON_PORTAL, portal=_bind_iri(portal_iri, "portal_iri"))
+
     def traverse_portal(
         self,
         portal_iri: str,
@@ -114,8 +119,10 @@ class TraversalEngine:
         traversal specification.
 
         Raises :class:`SealedPortalError` if the portal is a
-        ``cga:SealedPortal`` -- traversal is explicitly blocked regardless
-        of whether the portal carries a CONSTRUCT query.
+        ``cga:SealedPortal`` or declares ``cga:isTraversable false`` --
+        traversal is explicitly blocked regardless of whether the portal
+        carries a CONSTRUCT query. A ``cga:IconPortal`` returns an empty
+        graph and injects nothing.
 
         The CONSTRUCT is **scoped to the source holon** (its projections if
         any, else its raw interior). Running against the whole dataset --
@@ -147,28 +154,22 @@ class TraversalEngine:
         from holonic.model import SealedPortalError
 
         _validate_iri(portal_iri, "portal_iri")
+        portal = _bind_iri(portal_iri, "portal_iri")
 
-        # Check portal type -- SealedPortal blocks traversal.
-        #
-        # Fail-closed: an ASK is true if *any* graph types the portal as
-        # cga:SealedPortal, so a dual-typed portal (sealed AND, say,
-        # cga:TransformPortal) can no longer slip through. The previous
-        # ``SELECT ?type ... LIMIT 1`` returned one arbitrary type row and a
-        # substring test on it, so whichever type the store happened to
-        # return first decided the seal -- a nondeterministic bypass. Match
-        # the class IRI exactly rather than by substring.
-        is_sealed = self._ds.backend.ask(f"""
-            PREFIX cga: <urn:holonic:ontology:>
-            ASK {{ GRAPH ?g {{ <{portal_iri}> a cga:SealedPortal }} }}
-        """)
-        if is_sealed:
+        # Fail-closed: each ASK is true if *any* graph declares the portal
+        # sealed or closed, so a dual-typed portal (sealed AND, say,
+        # cga:TransformPortal) or one graph's isTraversable true cannot
+        # outvote the declaration.
+        if self._ds.backend.ask(Q.IS_SEALED_PORTAL, portal=portal):
             raise SealedPortalError(portal_iri)
+        if self._ds.backend.ask(Q.IS_CLOSED_PORTAL, portal=portal):
+            raise SealedPortalError(portal_iri, declared_not_traversable=True)
+        if self._is_icon_portal(portal_iri):
+            return Graph()
 
         log.debug("traverse_portal(%s)", portal_iri)
         # Fetch the CONSTRUCT query from the portal definition
-        rows = self._ds.backend.query(
-            Q.GET_PORTAL_QUERY, portal=_bind_iri(portal_iri, "portal_iri")
-        )
+        rows = self._ds.backend.query(Q.GET_PORTAL_QUERY, portal=portal)
         if not rows:
             raise ValueError(f"Portal {portal_iri} not found or has no CONSTRUCT query")
 
@@ -362,12 +363,18 @@ class TraversalEngine:
         target_iri: str,
         agent_iri: str,
         is_noop: bool,
+        carried_data: bool,
         membrane_result: MembraneResult | None,
     ) -> None:
-        """Record PROV-O provenance for a completed traversal."""
+        """Record PROV-O provenance for a completed traversal.
+
+        A traversal that carried no data (an icon portal) records only the
+        validation, since a traversal activity asserts that the target was
+        derived from the source.
+        """
         from holonic.client import _escape_ttl, _validate_iri
 
-        if is_noop:
+        if carried_data and is_noop:
             # Record a no-op traversal with explicit label. Same injection
             # surface as record_traversal() -- validate the interpolated IRIs
             # and escape the portal IRI embedded in the label before it
@@ -391,7 +398,7 @@ class TraversalEngine:
             )
             self._ds.backend.update(update)
             self._ds._register_layer(target_iri, context_graph, "hasContext")
-        else:
+        elif carried_data:
             self._ds.record_traversal(
                 portal_iri=portal.iri,
                 source_iri=source_iri,
@@ -441,9 +448,19 @@ class TraversalEngine:
             portal CONSTRUCT against the whole dataset (fail-closed off by
             default).
 
+        A ``cga:IconPortal`` yields an empty graph: nothing is injected or
+        registered on the target, and no traversal activity is recorded.
+        Validation still runs when requested.
+
         Returns:
         -------
         (projected_graph, membrane_result_or_none)
+
+        Raises:
+        ------
+        SealedPortalError
+            If the portal is a ``cga:SealedPortal`` or declares
+            ``cga:isTraversable false``.
         """
         if fail_on_breach:
             validate = True
@@ -453,8 +470,6 @@ class TraversalEngine:
             raise ValueError(f"No direct portal from {source_iri} to {target_iri}")
         log.debug("traverse(%s -> %s) via %s", source_iri, target_iri, portal.iri)
 
-        target_interior = self._resolve_target_interior(target_iri) if inject else None
-
         # Run the CONSTRUCT without injecting first (for hash comparison).
         projected = self.traverse_portal(
             portal.iri,
@@ -462,6 +477,11 @@ class TraversalEngine:
             unscoped_portals_allowed=unscoped_portals_allowed,
         )
         proj_hash = self._projection_hash(projected)
+        carries_data = not self._is_icon_portal(portal.iri)
+
+        target_interior = (
+            self._resolve_target_interior(target_iri) if inject and carries_data else None
+        )
 
         # Hash-compare: skip injection when the projection is unchanged.
         # Only tracked when agent_iri is provided (hash is a provenance concern).
@@ -517,6 +537,7 @@ class TraversalEngine:
                 target_iri=target_iri,
                 agent_iri=agent_iri,
                 is_noop=is_noop,
+                carried_data=carries_data,
                 membrane_result=membrane_result,
             )
 

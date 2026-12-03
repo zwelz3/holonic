@@ -1458,12 +1458,26 @@ class HolonicDataset:
         self,
         source_iri: str,
         target_iri: str,
+        *,
+        include_blocked: bool = False,
     ) -> list[PortalInfo] | None:
         """Find a portal chain via BFS over the SPARQL-discovered portal graph.
 
         Returns a list of PortalInfo forming a path, or None if unreachable.
+
+        Parameters
+        ----------
+        source_iri, target_iri :
+            Source and target holon IRIs.
+        include_blocked :
+            If True, the path may cross a ``cga:SealedPortal`` or a portal
+            declaring ``cga:isTraversable false``, which :meth:`traverse`
+            refuses. Use it to discover a route rather than to follow one.
+
+        .. versionchanged:: 0.9.0
+           Skips sealed and non-traversable portals by default.
         """
-        return self._portals.find_path(source_iri, target_iri)
+        return self._portals.find_path(source_iri, target_iri, include_blocked=include_blocked)
 
     # ══════════════════════════════════════════════════════════
     # Layer collection
@@ -1535,8 +1549,10 @@ class HolonicDataset:
         traversal specification.
 
         Raises :class:`SealedPortalError` if the portal is a
-        ``cga:SealedPortal`` -- traversal is explicitly blocked regardless
-        of whether the portal carries a CONSTRUCT query.
+        ``cga:SealedPortal`` or declares ``cga:isTraversable false`` --
+        traversal is explicitly blocked regardless of whether the portal
+        carries a CONSTRUCT query. A ``cga:IconPortal`` returns an empty
+        graph and injects nothing.
 
         The CONSTRUCT is **scoped to the source holon** (its projections if
         any, else its raw interior). Running against the whole dataset --
@@ -1604,9 +1620,19 @@ class HolonicDataset:
             portal CONSTRUCT against the whole dataset (fail-closed off by
             default).
 
+        A ``cga:IconPortal`` yields an empty graph: nothing is injected or
+        registered on the target, and no traversal activity is recorded.
+        Validation still runs when requested.
+
         Returns:
         -------
         (projected_graph, membrane_result_or_none)
+
+        Raises:
+        ------
+        SealedPortalError
+            If the portal is a ``cga:SealedPortal`` or declares
+            ``cga:isTraversable false``.
         """
         return self._traversal.traverse(
             source_iri,

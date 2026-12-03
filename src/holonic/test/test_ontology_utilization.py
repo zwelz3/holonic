@@ -144,7 +144,6 @@ _register(
     "than term by term.",
     "adjacentTo",
     "exposesPortal",
-    "isTraversable",
     "activationEvent",
     "holonDepth",
     "splitTarget",

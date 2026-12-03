@@ -7,6 +7,20 @@ introduces. Sections are newest-first.
 
 ## 0.8.x → 0.9.0
 
+### `find_path` and `traverse` honor sealed, closed, and icon portals (#58)
+
+`find_path()` no longer returns a route through a `cga:SealedPortal` or a
+portal declaring `cga:isTraversable false`. Where such a portal was the only
+route, `find_path()` now returns `None` and `traverse_path()` raises
+`ValueError`. Pass `include_blocked=True` to `find_path()` to see those routes.
+
+`traverse_portal()` and `traverse()` raise `SealedPortalError` for a portal
+declaring `cga:isTraversable false`, which they previously traversed. Remove
+the declaration, or set it to `true`, to traverse such a portal.
+
+`traverse()` on a `cga:IconPortal` returns an empty graph where it raised
+`ValueError`. It injects nothing and records no traversal activity.
+
 ### `fail_on_breach` rejects injected types no shape targets (#50)
 
 `traverse(..., fail_on_breach=True)` now treats each node it injects whose
