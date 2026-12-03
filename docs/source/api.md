@@ -26,7 +26,9 @@ graph-typing triples, metadata records, per-holon rollup, and every
 portal where the holon is source or target. Child holons that
 reference the removed holon via `cga:memberOf` are orphaned but
 preserved. Provenance activities are preserved because provenance
-is immutable history. Idempotent — returns `False` for a
+is immutable history. A layer graph that another holon also
+registers keeps its contents; only the removed holon's binding to it
+is deleted. Idempotent — returns `False` for a
 non-existent IRI.
 
 **Portal lifecycle.** `HolonicDataset.add_portal(iri, source_iri,

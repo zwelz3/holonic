@@ -815,12 +815,14 @@ class HolonicDataset:
           ``rdfs:label``, ``cga:memberOf``)
         - All ``cga:hasInterior`` / ``hasBoundary`` / ``hasProjection``
           / ``hasContext`` bindings in the registry
-        - The layer graphs themselves (via ``backend.delete_graph``)
-        - Graph-typing triples for the layer graphs (``cga:HolonicGraph``,
-          ``cga:graphRole`` -- added by 0.3.4 eager typing)
-        - Graph-level metadata records (``cga:tripleCount``,
-          ``cga:lastModified``, ``cga:ClassInstanceCount`` inventory
-          records -- added by 0.3.3)
+        - The layer graphs themselves (via ``backend.delete_graph``),
+          except a graph another holon also registers as a layer
+        - Graph-typing triples for the deleted layer graphs
+          (``cga:HolonicGraph``, ``cga:graphRole`` -- added by 0.3.4
+          eager typing)
+        - Graph-level metadata records of the deleted layer graphs
+          (``cga:tripleCount``, ``cga:lastModified``,
+          ``cga:ClassInstanceCount`` inventory records -- added by 0.3.3)
         - The per-holon rollup (``cga:holonLastModified``)
         - ``cga:memberOf`` triples where OTHER holons reference this
           holon as parent (those children become root-level; they are
@@ -835,6 +837,13 @@ class HolonicDataset:
           not the child)
         - Provenance activities referencing this holon (provenance is
           immutable history)
+        - A layer graph that another holon also registers, for example a
+          boundary passed by IRI to :meth:`add_boundary` on several
+          holons. Its contents, typing, and metadata stay; only this
+          holon's binding to it is removed.
+
+        .. versionchanged:: 0.9.0
+           Keeps a layer graph that another holon also registers.
 
         When ``metadata_updates="eager"``, metadata refresh fires once
         after the full removal rather than per-layer, to avoid
@@ -900,12 +909,16 @@ class HolonicDataset:
             for portal_iri in portal_iris:
                 self.remove_portal(portal_iri)
 
-            # 4. Delete each layer graph and its registry bindings
+            # 4. Delete each layer graph no other holon registers, and this
+            # holon's registry bindings to every layer graph
             for graph_iri in layer_graphs:
-                # Delete the graph's contents
-                if self.backend.graph_exists(graph_iri):
+                shared = self.backend.ask(
+                    Q.LAYER_GRAPH_REGISTERED_ELSEWHERE,
+                    holon=_bind_iri(iri),
+                    graph=_bind_iri(graph_iri, "graph_iri"),
+                )
+                if not shared and self.backend.graph_exists(graph_iri):
                     self.backend.delete_graph(graph_iri)
-                # Delete the registry binding + graph-typing triples
                 self.backend.update(
                     f"""
                     PREFIX cga: <urn:holonic:ontology:>
@@ -916,16 +929,17 @@ class HolonicDataset:
                     }}
                     """
                 )
-                self.backend.update(
-                    f"""
-                    PREFIX cga: <urn:holonic:ontology:>
-                    DELETE WHERE {{
-                        GRAPH <{self.registry_iri}> {{
-                            <{graph_iri}> ?p ?o .
+                if not shared:
+                    self.backend.update(
+                        f"""
+                        PREFIX cga: <urn:holonic:ontology:>
+                        DELETE WHERE {{
+                            GRAPH <{self.registry_iri}> {{
+                                <{graph_iri}> ?p ?o .
+                            }}
                         }}
-                    }}
-                    """
-                )
+                        """
+                    )
 
             # 5. Remove cga:memberOf triples where OTHER holons reference
             # this holon as parent. Children become root-level; they are

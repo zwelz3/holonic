@@ -7,6 +7,13 @@ introduces. Sections are newest-first.
 
 ## 0.8.x → 0.9.0
 
+### `remove_holon` keeps layer graphs other holons register (#59)
+
+`remove_holon()` no longer deletes a layer graph that another holon also
+registers; it removes only the removed holon's binding to that graph. To empty
+a shared graph, remove every holon that registers it, or delete the graph with
+`backend.delete_graph()`.
+
 ### `fail_on_breach` rejects injected types no shape targets (#50)
 
 `traverse(..., fail_on_breach=True)` now treats each node it injects whose

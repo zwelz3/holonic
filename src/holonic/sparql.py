@@ -83,6 +83,20 @@ WHERE {
 # per-holon 4-query fan-out in iter_holons into a single scan; callers group
 # ?graph by ?holon + ?pred in Python). Constant template — no store-derived
 # IRIs, P1 cache-friendly.
+LAYER_GRAPH_REGISTERED_ELSEWHERE = """
+PREFIX cga: <urn:holonic:ontology:>
+
+ASK {
+    graph ?g {
+        ?other ?pred ?graph .
+        FILTER(?pred IN (cga:hasInterior, cga:hasBoundary,
+                          cga:hasProjection, cga:hasContext,
+                          cga:hasLayer))
+        FILTER(?other != ?holon)
+    }
+}
+"""
+
 LIST_HOLON_LAYERS = """
 PREFIX cga: <urn:holonic:ontology:>
 

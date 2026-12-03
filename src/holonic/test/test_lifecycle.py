@@ -421,3 +421,60 @@ class TestRemoveHolonWithEagerMetadata:
             )
         )
         assert rows == []
+
+
+class TestRemoveHolonSharedLayer:
+    """A layer graph registered on several holons outlives one of them (#59)."""
+
+    POLICY = "urn:graph:shared-policy"
+    SHAPES = """
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        <urn:shapes:FlowShape> a sh:NodeShape ;
+            sh:targetSubjectsOf <urn:flow> ;
+            sh:property [ sh:path <urn:flow> ; sh:maxCount 1 ] .
+    """
+
+    def _two_holons_sharing_a_boundary(self, ds):
+        for name, flows in (("v1", "10"), ("v2", "20, 30")):
+            holon = ds.add_holon(f"urn:holon:{name}", name)
+            ds.add_interior(holon, f"<urn:pump> <urn:flow> {flows} .")
+            ds.add_boundary(holon, self.SHAPES, graph_iri=self.POLICY)
+
+    def _registry_rows(self, ds, subject):
+        return ds.query(f"""
+            SELECT ?p ?o WHERE {{ GRAPH <urn:holarchy:registry> {{ <{subject}> ?p ?o }} }}
+        """)
+
+    def test_removing_one_holon_keeps_the_shared_graph(self, ds):
+        self._two_holons_sharing_a_boundary(ds)
+        before = len(ds.backend.get_graph(self.POLICY))
+        assert not ds.validate_membrane("urn:holon:v2").conforms
+
+        ds.remove_holon("urn:holon:v1")
+
+        assert len(ds.backend.get_graph(self.POLICY)) == before
+        assert not ds.validate_membrane("urn:holon:v2").conforms
+        assert self._registry_rows(ds, self.POLICY)
+
+    def test_removing_one_holon_drops_its_binding(self, ds):
+        self._two_holons_sharing_a_boundary(ds)
+        ds.remove_holon("urn:holon:v1")
+        assert not ds.backend.ask(f"""
+            ASK {{ GRAPH ?g {{ <urn:holon:v1> ?p <{self.POLICY}> }} }}
+        """)
+        assert not ds.backend.graph_exists("urn:holon:v1/interior")
+
+    def test_removing_the_last_holon_deletes_the_graph(self, ds):
+        self._two_holons_sharing_a_boundary(ds)
+        ds.remove_holon("urn:holon:v1")
+        ds.remove_holon("urn:holon:v2")
+        assert not ds.backend.graph_exists(self.POLICY)
+        assert not self._registry_rows(ds, self.POLICY)
+
+    def test_a_graph_shared_across_roles_is_kept(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:x")
+        ds.add_projection("urn:holon:b", "", graph_iri="urn:graph:x")
+        ds.remove_holon("urn:holon:a")
+        assert len(ds.backend.get_graph("urn:graph:x")) == 1
