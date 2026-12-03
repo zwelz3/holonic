@@ -1655,9 +1655,10 @@ class HolonicDataset:
     ) -> list[tuple[Graph, MembraneResult | None]]:
         """Execute a multi-hop traversal along the shortest portal path.
 
-        Calls :meth:`find_path` to discover the route, then executes
-        :meth:`traverse` for each hop in sequence. Each hop's projected
-        graph and membrane result are collected and returned.
+        Calls :meth:`find_path` to discover the route, then traverses each
+        portal of that route in sequence, with the behavior of
+        :meth:`traverse` for that portal. Each hop's projected graph and
+        membrane result are collected and returned.
 
         Parameters
         ----------

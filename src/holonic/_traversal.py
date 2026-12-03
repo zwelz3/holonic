@@ -412,10 +412,9 @@ class TraversalEngine:
                 agent_iri=agent_iri,
             )
 
-    def traverse(
+    def _traverse_via(
         self,
-        source_iri: str,
-        target_iri: str,
+        portal: PortalInfo,
         *,
         inject: bool = True,
         validate: bool = True,
@@ -423,51 +422,11 @@ class TraversalEngine:
         agent_iri: str | None = None,
         unscoped_portals_allowed: bool = False,
     ) -> tuple[Graph, MembraneResult | None]:
-        """High-level: find a portal, traverse it, optionally validate and record.
-
-        Parameters
-        ----------
-        source_iri, target_iri :
-            Source and target holon IRIs.
-        inject :
-            If True, inject projected triples into the target's first interior.
-        validate :
-            If True, validate the target membrane after injection.
-        fail_on_breach :
-            If True and validation returns COMPROMISED, roll back the
-            injected triples and raise :class:`MembraneBreachError`.
-            Implies ``validate=True``. Injected nodes whose types no
-            boundary shape targets also compromise the membrane, at the
-            target's declared ``cga:untargetedTypeSeverity`` or
-            ``sh:Violation`` by default (``cga:permitsType`` exempts a
-            class).
-        agent_iri :
-            If provided, record PROV-O provenance.
-        unscoped_portals_allowed :
-            Forwarded to :meth:`traverse_portal`; opt in to running the
-            portal CONSTRUCT against the whole dataset (fail-closed off by
-            default).
-
-        A ``cga:IconPortal`` yields an empty graph: nothing is injected or
-        registered on the target, and no traversal activity is recorded.
-        Validation still runs when requested.
-
-        Returns:
-        -------
-        (projected_graph, membrane_result_or_none)
-
-        Raises:
-        ------
-        SealedPortalError
-            If the portal is a ``cga:SealedPortal`` or declares
-            ``cga:isTraversable false``.
-        """
+        """Run :meth:`traverse` through ``portal`` instead of resolving one."""
         if fail_on_breach:
             validate = True
 
-        portal = self._ds.find_portal(source_iri, target_iri)
-        if portal is None:
-            raise ValueError(f"No direct portal from {source_iri} to {target_iri}")
+        source_iri, target_iri = portal.source_iri, portal.target_iri
         log.debug("traverse(%s -> %s) via %s", source_iri, target_iri, portal.iri)
 
         # Run the CONSTRUCT without injecting first (for hash comparison).
@@ -547,6 +506,68 @@ class TraversalEngine:
 
         return projected, membrane_result
 
+    def traverse(
+        self,
+        source_iri: str,
+        target_iri: str,
+        *,
+        inject: bool = True,
+        validate: bool = True,
+        fail_on_breach: bool = False,
+        agent_iri: str | None = None,
+        unscoped_portals_allowed: bool = False,
+    ) -> tuple[Graph, MembraneResult | None]:
+        """High-level: find a portal, traverse it, optionally validate and record.
+
+        Parameters
+        ----------
+        source_iri, target_iri :
+            Source and target holon IRIs.
+        inject :
+            If True, inject projected triples into the target's first interior.
+        validate :
+            If True, validate the target membrane after injection.
+        fail_on_breach :
+            If True and validation returns COMPROMISED, roll back the
+            injected triples and raise :class:`MembraneBreachError`.
+            Implies ``validate=True``. Injected nodes whose types no
+            boundary shape targets also compromise the membrane, at the
+            target's declared ``cga:untargetedTypeSeverity`` or
+            ``sh:Violation`` by default (``cga:permitsType`` exempts a
+            class).
+        agent_iri :
+            If provided, record PROV-O provenance.
+        unscoped_portals_allowed :
+            Forwarded to :meth:`traverse_portal`; opt in to running the
+            portal CONSTRUCT against the whole dataset (fail-closed off by
+            default).
+
+        A ``cga:IconPortal`` yields an empty graph: nothing is injected or
+        registered on the target, and no traversal activity is recorded.
+        Validation still runs when requested.
+
+        Returns:
+        -------
+        (projected_graph, membrane_result_or_none)
+
+        Raises:
+        ------
+        SealedPortalError
+            If the portal is a ``cga:SealedPortal`` or declares
+            ``cga:isTraversable false``.
+        """
+        portal = self._ds.find_portal(source_iri, target_iri)
+        if portal is None:
+            raise ValueError(f"No direct portal from {source_iri} to {target_iri}")
+        return self._traverse_via(
+            portal,
+            inject=inject,
+            validate=validate,
+            fail_on_breach=fail_on_breach,
+            agent_iri=agent_iri,
+            unscoped_portals_allowed=unscoped_portals_allowed,
+        )
+
     def traverse_path(
         self,
         source_iri: str,
@@ -558,9 +579,10 @@ class TraversalEngine:
     ) -> list[tuple[Graph, MembraneResult | None]]:
         """Execute a multi-hop traversal along the shortest portal path.
 
-        Calls :meth:`find_path` to discover the route, then executes
-        :meth:`traverse` for each hop in sequence. Each hop's projected
-        graph and membrane result are collected and returned.
+        Calls :meth:`find_path` to discover the route, then traverses each
+        portal of that route in sequence, with the behavior of
+        :meth:`traverse` for that portal. Each hop's projected graph and
+        membrane result are collected and returned.
 
         Parameters
         ----------
@@ -595,9 +617,8 @@ class TraversalEngine:
 
         results = []
         for portal in path:
-            projected, membrane = self.traverse(
-                portal.source_iri,
-                portal.target_iri,
+            projected, membrane = self._traverse_via(
+                portal,
                 validate=validate,
                 fail_on_breach=fail_on_breach,
                 agent_iri=agent_iri,
