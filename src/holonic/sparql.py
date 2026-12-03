@@ -79,6 +79,20 @@ WHERE {
 }
 """
 
+LAYER_GRAPH_REGISTERED_ELSEWHERE = """
+PREFIX cga: <urn:holonic:ontology:>
+
+ASK {
+    graph ?g {
+        ?other ?pred ?graph .
+        FILTER(?pred IN (cga:hasInterior, cga:hasBoundary,
+                          cga:hasProjection, cga:hasContext,
+                          cga:hasLayer))
+        FILTER(?other != ?holon)
+    }
+}
+"""
+
 # All four layer bindings for every holon in one query (P3: collapses the
 # per-holon 4-query fan-out in iter_holons into a single scan; callers group
 # ?graph by ?holon + ?pred in Python). Constant template — no store-derived

@@ -51,6 +51,22 @@ Per-run portals can be replaced by portal templates: declare the template once
 with `add_portal_template()` and call `traverse_template(template, target)` in
 each run instead of `add_portal()`, `traverse()`, and `remove_portal()`.
 
+### `remove_holon` keeps layer graphs other holons register (#59)
+
+`remove_holon()` no longer deletes a layer graph that another holon also
+registers; it removes only the removed holon's binding to that graph. The kept
+graph loses a `cga:graphRole` value when no remaining holon binds the graph
+under the predicate of that role. To delete a shared graph together with its
+registry typing and metadata, remove every holon that registers it.
+`backend.delete_graph()` deletes only the graph's contents: the holons'
+bindings to the graph, its `cga:HolonicGraph` and `cga:graphRole` typing, and
+its metadata records stay in the registry.
+
+The check for another registration reads binding triples in every named graph
+and for any subject, so a binding triple outside the registry (for example in
+an export graph) keeps a layer graph after every holon that registers it is
+removed.
+
 ### `find_path` and `traverse` honor sealed, closed, and icon portals (#58)
 
 `find_path()` no longer returns a route through a `cga:SealedPortal` or a

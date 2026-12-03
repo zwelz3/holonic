@@ -421,3 +421,142 @@ class TestRemoveHolonWithEagerMetadata:
             )
         )
         assert rows == []
+
+
+class TestRemoveHolonSharedLayer:
+    """A layer graph registered on several holons outlives one of them (#59)."""
+
+    POLICY = "urn:graph:shared-policy"
+    SHAPES = """
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        <urn:shapes:FlowShape> a sh:NodeShape ;
+            sh:targetSubjectsOf <urn:flow> ;
+            sh:property [ sh:path <urn:flow> ; sh:maxCount 1 ] .
+    """
+
+    def _two_holons_sharing_a_boundary(self, ds):
+        for name, flows in (("v1", "10"), ("v2", "20, 30")):
+            holon = ds.add_holon(f"urn:holon:{name}", name)
+            ds.add_interior(holon, f"<urn:pump> <urn:flow> {flows} .")
+            ds.add_boundary(holon, self.SHAPES, graph_iri=self.POLICY)
+
+    def _registry_rows(self, ds, subject):
+        return ds.query(f"""
+            SELECT ?p ?o WHERE {{ GRAPH <urn:holarchy:registry> {{ <{subject}> ?p ?o }} }}
+        """)
+
+    def test_removing_one_holon_keeps_the_shared_graph(self, ds):
+        self._two_holons_sharing_a_boundary(ds)
+        before = len(ds.backend.get_graph(self.POLICY))
+        assert not ds.validate_membrane("urn:holon:v2").conforms
+
+        ds.remove_holon("urn:holon:v1")
+
+        assert len(ds.backend.get_graph(self.POLICY)) == before
+        assert not ds.validate_membrane("urn:holon:v2").conforms
+        assert self._registry_rows(ds, self.POLICY)
+
+    def test_removing_one_holon_drops_its_binding(self, ds):
+        self._two_holons_sharing_a_boundary(ds)
+        ds.remove_holon("urn:holon:v1")
+        assert not ds.backend.ask(f"""
+            ASK {{ GRAPH ?g {{ <urn:holon:v1> ?p <{self.POLICY}> }} }}
+        """)
+        assert not ds.backend.graph_exists("urn:holon:v1/interior")
+
+    def test_removing_the_last_holon_deletes_the_graph(self, ds):
+        self._two_holons_sharing_a_boundary(ds)
+        ds.remove_holon("urn:holon:v1")
+        ds.remove_holon("urn:holon:v2")
+        assert not ds.backend.graph_exists(self.POLICY)
+        assert not self._registry_rows(ds, self.POLICY)
+
+    def test_a_graph_shared_across_roles_is_kept(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:x")
+        ds.add_projection("urn:holon:b", "", graph_iri="urn:graph:x")
+        ds.remove_holon("urn:holon:a")
+        assert len(ds.backend.get_graph("urn:graph:x")) == 1
+
+    def _graph_roles(self, ds, graph_iri):
+        rows = ds.query(f"""
+            SELECT ?o WHERE {{ GRAPH <urn:holarchy:registry> {{
+                <{graph_iri}> <urn:holonic:ontology:graphRole> ?o
+            }} }}
+        """)
+        return {str(r["o"]).removeprefix("urn:holonic:ontology:") for r in rows}
+
+    def test_a_role_no_remaining_holon_binds_is_dropped(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:x")
+        ds.add_boundary("urn:holon:b", "", graph_iri="urn:graph:x")
+        ds.backend.update("""
+            INSERT DATA { GRAPH <urn:holarchy:registry> {
+                <urn:graph:x> <urn:holonic:ontology:graphRole> <urn:custom:Role>
+            } }
+        """)
+        assert self._graph_roles(ds, "urn:graph:x") == {
+            "InteriorRole",
+            "BoundaryRole",
+            "urn:custom:Role",
+        }
+
+        ds.remove_holon("urn:holon:a")
+
+        assert self._graph_roles(ds, "urn:graph:x") == {"BoundaryRole", "urn:custom:Role"}
+        assert ds.backend.ask("""
+            ASK { GRAPH <urn:holarchy:registry> {
+                <urn:graph:x> a <urn:holonic:ontology:HolonicGraph>
+            } }
+        """)
+
+    def test_a_role_another_holon_still_binds_is_kept(self, ds):
+        self._two_holons_sharing_a_boundary(ds)
+        ds.remove_holon("urn:holon:v1")
+        assert self._graph_roles(ds, self.POLICY) == {"BoundaryRole"}
+
+    def test_eager_metadata_of_a_kept_graph_follows_the_portal_cascade(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        for name in ("a", "b", "c"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_boundary("urn:holon:a", self.SHAPES, graph_iri=self.POLICY)
+        ds.add_boundary("urn:holon:b", self.SHAPES, graph_iri=self.POLICY)
+        ds.add_portal(
+            "urn:portal:a-c",
+            "urn:holon:a",
+            "urn:holon:c",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+            graph_iri=self.POLICY,
+        )
+        before = len(ds.backend.get_graph(self.POLICY))
+
+        ds.remove_holon("urn:holon:a")
+
+        actual = len(ds.backend.get_graph(self.POLICY))
+        assert actual < before
+        assert ds.get_graph_metadata(self.POLICY).triple_count == actual
+
+    def test_eager_metadata_of_another_holons_graph_follows_the_portal_cascade(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        ds.add_holon("urn:holon:a", "a")
+        ds.add_holon("urn:holon:b", "b")
+        ds.add_boundary("urn:holon:b", self.SHAPES)
+        ds.add_portal(
+            "urn:portal:b-a",
+            "urn:holon:b",
+            "urn:holon:a",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+
+        ds.remove_holon("urn:holon:a")
+
+        actual = len(ds.backend.get_graph("urn:holon:b/boundary"))
+        assert ds.get_graph_metadata("urn:holon:b/boundary").triple_count == actual
+
+    def test_metadata_of_a_kept_graph_is_not_refreshed_when_updates_are_off(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="off")
+        self._two_holons_sharing_a_boundary(ds)
+        ds.remove_holon("urn:holon:v1")
+        assert ds.get_graph_metadata(self.POLICY) is None

@@ -173,6 +173,16 @@ All notable changes to this project will be documented in this file.
   records no traversal activity for it. With `validate=True` and an
   `agent_iri`, `traverse` still records the validation activity in the
   target's context graph and registers that graph (D-0.9.0-3).
+- **`remove_holon` keeps a layer graph another holon registers**
+  ([#59](https://github.com/zwelz3/holonic/issues/59), R9.20). A graph can be
+  registered on several holons, for example one boundary passed by IRI to
+  `add_boundary` on each. Removing one of those holons deleted the graph's
+  contents for all of them, and the others stayed registered to an empty graph.
+  `remove_holon` now deletes a layer graph, with its typing and metadata, only
+  when no other holon registers it; otherwise it removes only the removed
+  holon's binding. A kept graph loses a `cga:graphRole` value that no
+  remaining holon's binding backs. With `metadata_updates="eager"`, the
+  metadata of each surviving graph that held a removed portal is refreshed.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
   matched severities by suffix and dropped any result it could not classify,
