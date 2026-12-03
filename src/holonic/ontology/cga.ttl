@@ -414,6 +414,8 @@ cga:requiresInput      a owl:ObjectProperty ; rdfs:domain cga:Capability ;
     skos:definition "Input shape or resource required by this capability. Range is intentionally unspecified (typically a SHACL shape IRI or a class IRI)." .
 cga:producesOutput     a owl:ObjectProperty ; rdfs:domain cga:Capability ;
     skos:definition "Output shape or resource produced by this capability. Range is intentionally unspecified." .
+cga:servesCapability   a owl:ObjectProperty ; rdfs:domain cga:Portal ; rdfs:range cga:Capability ;
+    skos:definition "A capability whose input this portal carries. A portal may serve several capabilities, and a capability may be served by several portals. Stated with the portal as subject in the graph that declares the portal; find_path and find_portals_from can be restricted to the portals serving one capability." .
 
 # ── Lifecycle ──
 cga:holonStatus  a owl:ObjectProperty ; rdfs:domain cga:Holon ; rdfs:range cga:HolonStatus ;

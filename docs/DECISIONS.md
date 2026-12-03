@@ -1169,3 +1169,20 @@ Specified as R3.7. OQ11 is resolved.
 **Rationale.** Restricting the strict check to injected nodes stops the case `fail_on_breach` exists for (a portal delivering the wrong type) without reinterpreting data that was already accepted. Reporting at Info elsewhere makes the gap visible without changing health.
 
 **Implications.** A holon whose portals inject auxiliary node types (measurement records, provenance nodes) needs either shapes that target them or `cga:permitsType` declarations before it uses `fail_on_breach`.
+
+### D-0.9.0-4 -- A portal names the capability it serves
+
+**Context.** `cga:Capability` states a service with `cga:requiresInput` and `cga:producesOutput`, and a `cga:TransformPortal` carries data between holons. No term linked the two, so a reader of the registry could not tell which portals carry a capability's input, and `find_path` could not be restricted to them (holonic#57).
+
+**Decision.**
+
+- `cga:servesCapability` is an object property with domain `cga:Portal` and range `cga:Capability`. A portal may serve several capabilities, and a capability may be served by several portals. A portal declares it through `add_portal(extra_ttl=...)`, which writes it to the portal's graph and the registry.
+- `find_path`, `find_portals_from`, and `iter_portals_from` take `capability`. `find_portals_from` restricts in its SPARQL query, so `limit` and `offset` page within the capability. `find_path` reads the set of serving portals with one SPARQL query and builds its adjacency from those portals only.
+- `cga:ServesCapabilityShape` targets the subjects of `cga:servesCapability`. A non-IRI value is a Violation. A value not typed `cga:Capability` in the validated graph is a Warning, because a capability may be typed in a holon's interior rather than in the registry.
+- `cga:requiresInput` keeps its unspecified range.
+
+Specified as R4.6.
+
+**Alternatives considered.** (a) Link from the capability's input instead, by giving `cga:requiresInput` a node (input holon, query, contributed shape) that points at the portal; deferred because it changes the meaning of an existing property, and `cga:servesCapability` does not preclude it. (b) Target `cga:Portal` in the shape; rejected because a registry holds portals typed only by their subclass and has no `rdfs:subClassOf` triples, so `sh:targetClass cga:Portal` selects none of them. (c) A Violation for an untyped capability; rejected because registry validation would then fail for every capability declared in a holon's interior.
+
+**Implications.** The term is an addition to the graph contract; no emitted triple changes for a portal that does not declare it.

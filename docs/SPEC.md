@@ -209,6 +209,14 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - acceptance: Given a chain of three holons linked by portals, when find_path(source, target) is called, then a list of PortalInfo objects representing the path is returned.
   - verifiedBy: src/holonic/test/test_portal.py::TestPathFinding::test_multi_hop_path
 
+- R4.6 The ontology MUST declare `cga:servesCapability`, an object property with domain `cga:Portal` and range `cga:Capability`, linking a portal to each capability whose input it carries. `cga-shapes.ttl` MUST report a Violation when a value of `cga:servesCapability` is not an IRI, and a Warning when the value is not typed `cga:Capability` in the validated graph. `find_path`, `find_portals_from`, and `iter_portals_from` MUST accept a `capability` IRI and then use only portals that declare `cga:servesCapability` with that value.
+  - priority: MUST
+  - implementation: verified
+  - constrains: HolonicDataset.find_path, HolonicDataset.find_portals_from, HolonicDataset.iter_portals_from, holonic/ontology/cga.ttl (cga:servesCapability), holonic/ontology/cga-shapes.ttl (cga:ServesCapabilityShape)
+  - acceptance: Given two capabilities whose portals leave one source holon, when `find_path(source, target, capability=c)` is called, then every portal on the returned path declares `cga:servesCapability c`. Given a portal whose `cga:servesCapability` value is a literal, when the registry is validated against `cga-shapes.ttl`, then a Violation is reported.
+  - verifiedBy: src/holonic/test/test_portal.py::TestCapabilityPortals
+  - verifiedBy: src/holonic/test/test_ontology.py::TestServesCapabilityShape
+
 ## R5 Provenance
 
 - R5.1 Every governed traversal and membrane validation MUST emit a `prov:Activity` into the target holon's context graph, including `prov:wasAssociatedWith`, `prov:used`, `prov:generated`, and `prov:startedAtTime`.

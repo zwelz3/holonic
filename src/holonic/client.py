@@ -1380,6 +1380,7 @@ class HolonicDataset:
         *,
         limit: int | None = None,
         offset: int | None = None,
+        capability: str | None = None,
     ):
         """Yield portals originating from a holon.
 
@@ -1389,14 +1390,21 @@ class HolonicDataset:
             Maximum number of portals to yield.
         offset :
             Number of portals to skip.
+        capability :
+            If given, yield only portals declaring
+            ``cga:servesCapability`` this capability IRI.
 
         Yields:
         ------
         PortalInfo
 
         .. versionadded:: 0.5.0
+        .. versionchanged:: 0.9.0
+           Added ``capability``.
         """
-        return self._portals.iter_portals_from(source_iri, limit=limit, offset=offset)
+        return self._portals.iter_portals_from(
+            source_iri, limit=limit, offset=offset, capability=capability
+        )
 
     def find_portals_from(
         self,
@@ -1404,13 +1412,20 @@ class HolonicDataset:
         *,
         limit: int | None = None,
         offset: int | None = None,
+        capability: str | None = None,
     ) -> list[PortalInfo]:
         """Discover portals originating from a holon.  Pure SPARQL.
 
         Returns a materialized list. For lazy iteration, use
-        :meth:`iter_portals_from`.
+        :meth:`iter_portals_from`. With ``capability``, only portals
+        declaring ``cga:servesCapability`` that capability IRI are returned.
+
+        .. versionchanged:: 0.9.0
+           Added ``capability``.
         """
-        return self._portals.find_portals_from(source_iri, limit=limit, offset=offset)
+        return self._portals.find_portals_from(
+            source_iri, limit=limit, offset=offset, capability=capability
+        )
 
     def iter_portals_to(
         self,
@@ -1458,12 +1473,25 @@ class HolonicDataset:
         self,
         source_iri: str,
         target_iri: str,
+        *,
+        capability: str | None = None,
     ) -> list[PortalInfo] | None:
         """Find a portal chain via BFS over the SPARQL-discovered portal graph.
 
         Returns a list of PortalInfo forming a path, or None if unreachable.
+
+        Parameters
+        ----------
+        source_iri, target_iri :
+            Source and target holon IRIs.
+        capability :
+            If given, every portal on the path declares
+            ``cga:servesCapability`` this capability IRI.
+
+        .. versionchanged:: 0.9.0
+           Added ``capability``.
         """
-        return self._portals.find_path(source_iri, target_iri)
+        return self._portals.find_path(source_iri, target_iri, capability=capability)
 
     # ══════════════════════════════════════════════════════════
     # Layer collection

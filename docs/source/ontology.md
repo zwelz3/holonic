@@ -71,6 +71,7 @@ Downstream extensions may declare subclasses of `cga:TransformPortal` that subst
 | `cga:targetHolon` | Portal → Holon | Traversal destination (all subtypes) |
 | `cga:constructQuery` | TransformPortal → string | SPARQL CONSTRUCT query (required for TransformPortal; forbidden on IconPortal and SealedPortal by SHACL shape) |
 | `cga:memberOf` | Holon → Holon | Holarchy containment |
+| `cga:servesCapability` | Portal → Capability | A capability whose input the portal carries; `find_path` and `find_portals_from` filter on it (0.9.0) |
 
 ### Derivation (distinguished in 0.3.2)
 

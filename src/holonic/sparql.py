@@ -185,6 +185,32 @@ WHERE {
 }
 """
 
+FIND_PORTALS_FROM_SERVING = """
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?portal ?target ?label ?query ?portalType
+WHERE {
+    graph ?g {
+        ?portal cga:sourceHolon ?source ;
+            cga:targetHolon ?target .
+        OPTIONAL { ?portal rdfs:label ?label }
+        OPTIONAL { ?portal cga:constructQuery ?query }
+        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+    }
+    graph ?servesIn { ?portal cga:servesCapability ?capability }
+}
+"""
+
+PORTALS_SERVING_CAPABILITY = """
+PREFIX cga: <urn:holonic:ontology:>
+
+SELECT DISTINCT ?portal
+WHERE {
+    graph ?g { ?portal cga:servesCapability ?capability }
+}
+"""
+
 FIND_PORTALS_TO = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>

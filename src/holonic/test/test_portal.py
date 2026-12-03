@@ -249,3 +249,72 @@ class TestTraversalDerivationProvenance:
         assert not ds_with_holons.backend.ask(f"""
             ASK {{ GRAPH ?g {{ ?s <{self.CGA_DERIVED}> ?o }} }}
         """)
+
+
+class TestCapabilityPortals:
+    """Portals restricted to the capability they serve (holonic#57)."""
+
+    COPY_ALL = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+
+    @pytest.fixture
+    def capabilities(self, ds):
+        """Two capabilities read from one source holon.
+
+        Review reaches ``work`` in one hop; assess reaches it in two, through
+        ``hop``, and alone reaches ``side``.
+        """
+        for name in ("src", "hop", "work", "side"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        for iri, source, target, capability in (
+            ("urn:portal:review", "src", "work", "review"),
+            ("urn:portal:assess-1", "src", "hop", "assess"),
+            ("urn:portal:assess-2", "hop", "work", "assess"),
+            ("urn:portal:assess-side", "src", "side", "assess"),
+        ):
+            ds.add_portal(
+                iri,
+                f"urn:holon:{source}",
+                f"urn:holon:{target}",
+                self.COPY_ALL,
+                extra_ttl=f"<{iri}> cga:servesCapability <urn:cap:{capability}> .",
+            )
+        return ds
+
+    def test_find_path_without_capability_takes_the_shortest_route(self, capabilities):
+        path = capabilities.find_path("urn:holon:src", "urn:holon:work")
+        assert [str(p.iri) for p in path] == ["urn:portal:review"]
+
+    def test_find_path_keeps_only_the_capability_portals(self, capabilities):
+        path = capabilities.find_path(
+            "urn:holon:src", "urn:holon:work", capability="urn:cap:assess"
+        )
+        assert [str(p.iri) for p in path] == ["urn:portal:assess-1", "urn:portal:assess-2"]
+
+    def test_find_path_without_a_serving_route_returns_none(self, capabilities):
+        assert (
+            capabilities.find_path("urn:holon:src", "urn:holon:side", capability="urn:cap:review")
+            is None
+        )
+
+    def test_find_portals_from_filters_by_capability(self, capabilities):
+        review = capabilities.find_portals_from("urn:holon:src", capability="urn:cap:review")
+        assess = capabilities.find_portals_from("urn:holon:src", capability="urn:cap:assess")
+        assert [str(p.iri) for p in review] == ["urn:portal:review"]
+        assert sorted(str(p.iri) for p in assess) == [
+            "urn:portal:assess-1",
+            "urn:portal:assess-side",
+        ]
+
+    def test_find_portals_from_pages_within_the_capability(self, capabilities):
+        page = capabilities.find_portals_from(
+            "urn:holon:src", capability="urn:cap:assess", limit=1, offset=1
+        )
+        assert len(page) == 1
+        assert str(page[0].iri) in {"urn:portal:assess-1", "urn:portal:assess-side"}
+
+    def test_unknown_capability_finds_nothing(self, capabilities):
+        assert capabilities.find_portals_from("urn:holon:src", capability="urn:cap:none") == []
+        assert (
+            capabilities.find_path("urn:holon:src", "urn:holon:work", capability="urn:cap:none")
+            is None
+        )
