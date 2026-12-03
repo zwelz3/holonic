@@ -71,7 +71,7 @@ Downstream extensions may declare subclasses of `cga:TransformPortal` that subst
 | `cga:targetHolon` | Portal → Holon | Traversal destination (all subtypes) |
 | `cga:constructQuery` | TransformPortal → string | SPARQL CONSTRUCT query (required for TransformPortal; forbidden on IconPortal and SealedPortal by SHACL shape) |
 | `cga:memberOf` | Holon → Holon | Holarchy containment |
-| `cga:servesCapability` | Portal → Capability | A capability whose input the portal carries; `find_path` and `find_portals_from` filter on it (0.9.0) |
+| `cga:servesCapability` | Portal → Capability | A capability whose input the portal carries; `find_path` and `find_portals_from` filter on it (0.9.0). The filters read the triple only from a graph that also states the portal's `cga:sourceHolon` and `cga:targetHolon`. `cga:ServesCapabilityShape` checks the range only when a caller validates the registry against `cga-shapes.ttl`, so a literal value written through `add_portal(extra_ttl=...)` is not rejected at write time. |
 
 ### Derivation (distinguished in 0.3.2)
 

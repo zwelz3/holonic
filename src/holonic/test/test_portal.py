@@ -312,6 +312,38 @@ class TestCapabilityPortals:
         assert len(page) == 1
         assert str(page[0].iri) in {"urn:portal:assess-1", "urn:portal:assess-side"}
 
+    def test_serving_stated_outside_the_declaring_graph_is_ignored(self, capabilities):
+        capabilities.add_interior(
+            "urn:holon:side",
+            "<urn:portal:review> <urn:holonic:ontology:servesCapability> <urn:cap:assess> .",
+        )
+        expected = ["urn:portal:assess-1", "urn:portal:assess-side"]
+        found = capabilities.find_portals_from("urn:holon:src", capability="urn:cap:assess")
+        iterated = capabilities.iter_portals_from("urn:holon:src", capability="urn:cap:assess")
+        path = capabilities.find_path(
+            "urn:holon:src", "urn:holon:work", capability="urn:cap:assess"
+        )
+        assert sorted(str(p.iri) for p in found) == expected
+        assert sorted(str(p.iri) for p in iterated) == expected
+        assert [str(p.iri) for p in path] == ["urn:portal:assess-1", "urn:portal:assess-2"]
+
+    @pytest.mark.parametrize("declaring_graph", ["urn:holon:src/boundary", None])
+    def test_serving_stated_later_in_a_declaring_graph_matches(self, ds, declaring_graph):
+        ds.add_holon("urn:holon:src", "src")
+        ds.add_holon("urn:holon:work", "work")
+        ds.add_portal("urn:portal:late", "urn:holon:src", "urn:holon:work", self.COPY_ALL)
+        ds.backend.parse_into(
+            declaring_graph or ds.registry_iri,
+            "<urn:portal:late> <urn:holonic:ontology:servesCapability> <urn:cap:late> .",
+            "turtle",
+        )
+        found = ds.find_portals_from("urn:holon:src", capability="urn:cap:late")
+        iterated = ds.iter_portals_from("urn:holon:src", capability="urn:cap:late")
+        path = ds.find_path("urn:holon:src", "urn:holon:work", capability="urn:cap:late")
+        assert [str(p.iri) for p in found] == ["urn:portal:late"]
+        assert [str(p.iri) for p in iterated] == ["urn:portal:late"]
+        assert [str(p.iri) for p in path] == ["urn:portal:late"]
+
     def test_unknown_capability_finds_nothing(self, capabilities):
         assert capabilities.find_portals_from("urn:holon:src", capability="urn:cap:none") == []
         assert (

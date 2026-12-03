@@ -415,7 +415,7 @@ class TestGraphMetadataVocabulary:
 
 
 class TestServesCapabilityShape:
-    """``cga:PortalShape`` checks the range of ``cga:servesCapability`` (holonic#57)."""
+    """``cga:ServesCapabilityShape`` checks the range of ``cga:servesCapability`` (holonic#57)."""
 
     def _registry_report(self, ds, extra_ttl):
         import pyshacl

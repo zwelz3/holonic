@@ -58,7 +58,11 @@ All notable changes to this project will be documented in this file.
   `iter_portals_from` take a `capability` IRI and then use only the portals
   serving it. `cga:ServesCapabilityShape` in `cga-shapes.ttl` reports a
   literal value as a Violation and a value not typed `cga:Capability` as a
-  Warning (D-0.9.0-4).
+  Warning (D-0.9.0-4). The filters read the triple only from a graph that also
+  states the portal's `cga:sourceHolon` and `cga:targetHolon`. The library
+  does not run the shape. It applies when a caller validates the registry
+  against `cga-shapes.ttl`, so a literal value written through
+  `add_portal(extra_ttl=...)` is not rejected at write time.
 - **Untargeted-type check in membrane validation**
   ([#50](https://github.com/zwelz3/holonic/issues/50), R3.7, resolves SPEC
   OQ11). SHACL passes a node whose type no boundary shape targets, so a portal

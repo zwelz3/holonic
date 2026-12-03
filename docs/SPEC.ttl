@@ -310,7 +310,7 @@ spec:R4.5 a specl:Requirement ;
 spec:R4.6 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "The ontology MUST declare `cga:servesCapability`, an object property with…" ;
-    dct:description "The ontology MUST declare `cga:servesCapability`, an object property with domain `cga:Portal` and range `cga:Capability`, linking a portal to each capability whose input it carries. `cga-shapes.ttl` MUST report a Violation when a value of `cga:servesCapability` is not an IRI, and a Warning when the value is not typed `cga:Capability` in the validated graph. `find_path`, `find_portals_from`, and `iter_portals_from` MUST accept a `capability` IRI and then use only portals that declare `cga:servesCapability` with that value." ;
+    dct:description "The ontology MUST declare `cga:servesCapability`, an object property with domain `cga:Portal` and range `cga:Capability`, linking a portal to each capability whose input it carries. `cga-shapes.ttl` MUST report a Violation when a value of `cga:servesCapability` is not an IRI, and a Warning when the value is not typed `cga:Capability` in the validated graph. `find_path`, `find_portals_from`, and `iter_portals_from` MUST accept a `capability` IRI and then use only portals that declare `cga:servesCapability` with that value. A portal declares the value when the triple is in a graph that also states the portal's `cga:sourceHolon` and `cga:targetHolon`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
     specl:sourceLine "212"^^xsd:integer ;
     specl:priority "MUST" ;
@@ -320,7 +320,7 @@ spec:R4.6 a specl:Requirement ;
     specl:constrains spec:component-a56fdc56 ;
     specl:constrains spec:component-79dfc896 ;
     specl:constrains spec:component-8bfb6671 ;
-    specl:acceptanceCriterion "Given two capabilities whose portals leave one source holon, when `find_path(source, target, capability=c)` is called, then every portal on the returned path declares `cga:servesCapability c`. Given a portal whose `cga:servesCapability` value is a literal, when the registry is validated against `cga-shapes.ttl`, then a Violation is reported." ;
+    specl:acceptanceCriterion "Given two capabilities whose portals leave one source holon, when `find_path(source, target, capability=c)` is called, then every portal on the returned path declares `cga:servesCapability c`. Given a `cga:servesCapability c` triple stated only in a graph that does not state the portal's `cga:sourceHolon` and `cga:targetHolon`, when `find_path`, `find_portals_from`, or `iter_portals_from` is called with `capability=c`, then that portal is not used. Given a portal whose `cga:servesCapability` value is a literal, when the registry is validated against `cga-shapes.ttl`, then a Violation is reported." ;
     specl:verifiedBy spec:test-ea696836 ;
     specl:verifiedBy spec:test-5107b888 .
 
