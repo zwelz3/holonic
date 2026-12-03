@@ -756,11 +756,47 @@ class TestPortalTemplates:
         assert templated.find_portal_templates() == []
         assert not templated.remove_portal_template(TEMPLATE)
 
+    def test_capability_stated_outside_the_declaring_graph_is_ignored(self, templated):
+        templated.add_portal_template(
+            "urn:template:other", "urn:holon:review", "urn:holon:records", TEMPLATE_QUERY
+        )
+        templated.add_interior(
+            "urn:holon:run-1",
+            "<urn:template:other> <urn:holonic:ontology:servesCapability> <urn:cap:review> .",
+        )
+        serving = templated.find_portal_templates(capability="urn:cap:review")
+        assert [t.iri for t in serving] == [TEMPLATE]
+
+    @pytest.mark.parametrize("declaring_graph", ["urn:holon:review/boundary", None])
+    def test_capability_stated_later_in_a_declaring_graph_matches(self, templated, declaring_graph):
+        templated.backend.parse_into(
+            declaring_graph or templated.registry_iri,
+            f"<{TEMPLATE}> <urn:holonic:ontology:servesCapability> <urn:cap:late> .",
+            "turtle",
+        )
+        serving = templated.find_portal_templates(capability="urn:cap:late")
+        assert [t.iri for t in serving] == [TEMPLATE]
+
+    def test_traverse_portal_rejects_a_template(self, templated):
+        with pytest.raises(ValueError, match="is a cga:PortalTemplate.*traverse_template"):
+            templated.traverse_portal(TEMPLATE, inject_into="urn:holon:run-1/interior")
+        assert graph_triples(templated, "urn:holon:run-1/interior") == set()
+
+    def test_remove_portal_leaves_a_template(self, templated):
+        assert not templated.remove_portal(TEMPLATE)
+        assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE]
+
+    def test_remove_portal_template_leaves_a_portal(self, ds_with_holons):
+        assert not ds_with_holons.remove_portal_template("urn:portal:src-to-tgt")
+        assert ds_with_holons.find_portal("urn:holon:source", "urn:holon:target") is not None
+
 
 class TestTraversalSpecificationProvenance:
     """A portal traversal names its portal, and old activities still roll back."""
 
     AGENT = "urn:agent:test"
+
+    OTHER_QUERY = "CONSTRUCT { ?r <urn:ex:other> 'x' } WHERE { ?r a <urn:ex:Record> }"
 
     def test_portal_traversal_names_the_portal(self, ds_with_holons):
         ds_with_holons.traverse(
@@ -816,6 +852,46 @@ class TestTraversalSpecificationProvenance:
         """)
         ds_with_holons.rollback_traversal("urn:prov:traversal:legacy")
         assert graph_triples(ds_with_holons, "urn:holon:target/interior") == set()
+
+    def test_rollback_of_a_removed_template_removes_nothing(self, ds):
+        """A direct portal joins the same pair; rollback must not re-run it."""
+        add_template_fixture(ds)
+        ds.add_portal("urn:portal:other", "urn:holon:records", "urn:holon:run-1", self.OTHER_QUERY)
+        ds.traverse_template(TEMPLATE, "urn:holon:run-1", validate=False, agent_iri=self.AGENT)
+        activity = activity_into(ds, "urn:holon:run-1")
+        ds.traverse_portal("urn:portal:other", inject_into="urn:holon:run-1/interior")
+        before = graph_triples(ds, "urn:holon:run-1/interior")
+        assert len(before) == 4
+        ds.remove_portal_template(TEMPLATE)
+
+        with pytest.raises(ValueError, match=f"{activity} names specification {TEMPLATE}"):
+            ds.rollback_traversal(activity)
+        assert graph_triples(ds, "urn:holon:run-1/interior") == before
+
+    def test_rollback_of_a_removed_portal_removes_nothing(self, ds):
+        """The activity used a portal since removed; another joins the pair."""
+        add_template_fixture(ds)
+        ds.add_portal("urn:portal:p1", "urn:holon:records", "urn:holon:run-1", TEMPLATE_QUERY)
+        ds.traverse("urn:holon:records", "urn:holon:run-1", validate=False, agent_iri=self.AGENT)
+        activity = activity_into(ds, "urn:holon:run-1")
+        ds.remove_portal("urn:portal:p1")
+        ds.add_portal("urn:portal:p2", "urn:holon:records", "urn:holon:run-1", self.OTHER_QUERY)
+        ds.traverse_portal("urn:portal:p2", inject_into="urn:holon:run-1/interior")
+        before = graph_triples(ds, "urn:holon:run-1/interior")
+        assert len(before) == 4
+
+        with pytest.raises(ValueError, match=f"{activity} names specification urn:portal:p1"):
+            ds.rollback_traversal(activity)
+        assert graph_triples(ds, "urn:holon:run-1/interior") == before
+
+    def test_rollback_of_a_removed_specification_without_another_portal_raises(self, ds):
+        add_template_fixture(ds)
+        ds.traverse_template(TEMPLATE, "urn:holon:run-1", validate=False, agent_iri=self.AGENT)
+        activity = activity_into(ds, "urn:holon:run-1")
+        ds.remove_portal_template(TEMPLATE)
+        with pytest.raises(ValueError, match="names specification"):
+            ds.rollback_traversal(activity)
+        assert len(graph_triples(ds, "urn:holon:run-1/interior")) == 2
 
     def test_rollback_of_an_unknown_activity_raises(self, ds_with_holons):
         with pytest.raises(ValueError, match="not found"):

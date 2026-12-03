@@ -135,6 +135,14 @@ cga:PortalTemplateShape a sh:NodeShape ;
         sh:severity sh:Violation ;
         sh:message  "PortalTemplate must not have a targetHolon; each traversal binds its target."
     ] ;
+    sh:property [
+        sh:path     cga:sourceLayer ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:in       ( cga:ProjectionRole cga:InteriorRole cga:DatasetRole ) ;
+        sh:severity sh:Violation ;
+        sh:message  "PortalTemplate sourceLayer must be at most one of cga:ProjectionRole, cga:InteriorRole, or cga:DatasetRole."
+    ] ;
     .
 
 # IconPortal is purely referential; any CONSTRUCT query on it would

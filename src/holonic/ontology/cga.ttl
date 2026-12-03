@@ -146,12 +146,13 @@ cga:InteriorRole a cga:LayerRole ;
 cga:BoundaryRole a cga:LayerRole ;
     rdfs:label "Boundary" ;
     skos:definition """SHACL shapes and portal definitions — the membrane.
-        The boundary layer serves two distinct roles: (1) SHACL node shapes
-        that validate what data is allowed to cross into the interior
-        (the membrane), and (2) portal declarations (cga:TransformPortal,
-        cga:IconPortal, cga:SealedPortal) that govern traversal to other
-        holons, and portal templates (cga:PortalTemplate) the holon
-        offers.  Both are first-class RDF in the same named graph(s).
+        The boundary layer holds three kinds of content: (1) SHACL node
+        shapes that validate what data is allowed to cross into the
+        interior (the membrane), (2) portal declarations
+        (cga:TransformPortal, cga:IconPortal, cga:SealedPortal) that
+        govern traversal to other holons, and (3) portal templates
+        (cga:PortalTemplate) the holon offers.  All three are first-class
+        RDF in the same named graph(s).
         The library writes portal triples via add_portal(), template
         triples via add_portal_template(), and validates the membrane
         via validate_membrane().""" .

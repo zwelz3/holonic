@@ -550,9 +550,15 @@ class ProvenanceLog:
         ``cga:TraversalSpecification``: a portal or a portal template),
         re-runs that specification's CONSTRUCT query to reconstruct what
         was injected, and removes those triples from the interior graphs of
-        the activity's ``prov:generated`` target. An activity recorded
-        before 0.9.0 names no specification; its portal is the direct
-        portal from its source holon to its target.
+        the activity's ``prov:generated`` target.
+
+        An activity names a specification through ``prov:hadPlan`` on its
+        ``prov:qualifiedAssociation``, or through a ``prov:used`` value
+        other than the source holon its target ``prov:wasDerivedFrom``. An
+        activity that names none was recorded before 0.9.0; its portal is
+        the direct portal from its source holon to its target. An activity
+        that names a specification no graph declares with
+        ``cga:sourceHolon`` is not rolled back through another portal.
 
         Parameters
         ----------
@@ -567,8 +573,9 @@ class ProvenanceLog:
         Raises:
         ------
         ValueError
-            If the activity is not found, or no portal or template can be
-            found for it.
+            If the activity is not found, if the specification it names is
+            no longer declared (nothing is removed), or if it names none
+            and no direct portal joins its source and target.
 
         .. versionadded:: 0.6.0
         .. versionchanged:: 0.9.0
@@ -595,6 +602,13 @@ class ProvenanceLog:
             rows = self._ds.backend.query(Q.TRAVERSAL_ENDPOINTS, activity=activity)
             if not rows:
                 raise ValueError(f"Activity {activity_iri} not found")
+            named = self._ds.backend.query(Q.TRAVERSAL_NAMED_SPECIFICATIONS, activity=activity)
+            if named:
+                missing = ", ".join(str(r["specification"]) for r in named)
+                raise ValueError(
+                    f"Activity {activity_iri} names specification {missing}, which no "
+                    "graph declares with cga:sourceHolon; nothing was removed"
+                )
             source_iri = rows[0]["source"]
             target_iri = rows[0]["target"]
             portal = self._ds.find_portal(source_iri, target_iri)

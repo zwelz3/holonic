@@ -899,7 +899,7 @@ class HolonicDataset:
         try:
             # 3. Remove each portal incident to the holon
             for portal_iri in portal_iris:
-                self.remove_portal(portal_iri)
+                self._portals.remove_traversal_specification(portal_iri)
 
             # 4. Delete each layer graph and its registry bindings
             for graph_iri in layer_graphs:
@@ -1368,6 +1368,11 @@ class HolonicDataset:
 
         When ``metadata_updates="eager"``, metadata for each affected
         graph is refreshed after the removal.
+
+        .. versionchanged:: 0.9.0
+           Returns ``False`` and removes nothing for an IRI that any
+           graph types ``cga:PortalTemplate``; see
+           :meth:`remove_portal_template`.
         """
         return self._portals.remove_portal(portal_iri)
 
@@ -1455,12 +1460,14 @@ class HolonicDataset:
     def remove_portal_template(self, template_iri: str) -> bool:
         """Remove a portal template's triples from every graph that holds them.
 
-        Returns ``True`` if the template existed, ``False`` otherwise.
+        Returns ``True`` if the template existed. Returns ``False`` and
+        removes nothing when no graph types ``template_iri``
+        ``cga:PortalTemplate``, which includes a portal's IRI.
         Provenance activities that used the template are kept.
 
         .. versionadded:: 0.9.0
         """
-        return self._portals.remove_portal(template_iri)
+        return self._portals.remove_portal_template(template_iri)
 
     def find_portal_templates(self, *, capability: str | None = None) -> list[PortalTemplateInfo]:
         """Discover portal templates.  Pure SPARQL.
@@ -1693,6 +1700,10 @@ class HolonicDataset:
         carries a CONSTRUCT query. A ``cga:IconPortal`` returns an empty
         graph and injects nothing.
 
+        Raises :class:`ValueError` if any graph types ``portal_iri``
+        ``cga:PortalTemplate``. A template is traversed with
+        :meth:`traverse_template`.
+
         The CONSTRUCT is **scoped to the source holon** (its projections if
         any, else its raw interior). Running against the whole dataset --
         which can expose other holons' interiors and leak PII -- is
@@ -1803,6 +1814,13 @@ class HolonicDataset:
         written to the source holon's graphs or to the template's
         declaration, so traversals of one template into different targets
         leave no state behind them but their own target's.
+
+        ``cga:isTraversable``, ``cga:SealedPortal``, and ``cga:IconPortal``
+        declared on a template are not read: the template is traversed and
+        injects. The target is not required to be a registered holon. For
+        an unregistered target IRI the projection is injected into
+        ``<target_iri>/interior`` and that graph is registered with
+        ``cga:hasInterior``.
 
         Parameters
         ----------
@@ -2909,7 +2927,8 @@ class HolonicDataset:
         injected, and removes those triples from the interior of the
         activity's ``prov:generated`` target. An activity recorded before
         0.9.0 names no specification; its portal is the direct portal from
-        its source holon to its target.
+        its source holon to its target. An activity that names a portal or
+        template since removed is not rolled back through another portal.
 
         Parameters
         ----------
@@ -2924,8 +2943,9 @@ class HolonicDataset:
         Raises:
         ------
         ValueError
-            If the activity is not found, or no portal or template can be
-            found for it.
+            If the activity is not found, if the specification it names is
+            no longer declared (nothing is removed), or if it names none
+            and no direct portal joins its source and target.
 
         .. versionadded:: 0.6.0
         .. versionchanged:: 0.9.0

@@ -321,13 +321,44 @@ class PortalRegistry:
 
         When ``metadata_updates="eager"``, metadata for each affected
         graph is refreshed after the removal.
+
+        .. versionchanged:: 0.9.0
+           Returns ``False`` and removes nothing for an IRI that any
+           graph types ``cga:PortalTemplate``.
         """
-        # Find every graph containing triples about this portal
+        from holonic.client import _bind_iri
+
+        if self._ds.backend.ask(Q.IS_PORTAL_TEMPLATE, template=_bind_iri(portal_iri, "portal_iri")):
+            return False
+        return self.remove_traversal_specification(portal_iri)
+
+    def remove_portal_template(self, template_iri: str) -> bool:
+        """Remove a portal template's triples from every graph that holds them.
+
+        Returns ``False`` and removes nothing when no graph types
+        ``template_iri`` ``cga:PortalTemplate``.
+
+        .. versionadded:: 0.9.0
+        """
+        from holonic.client import _bind_iri
+
+        if not self._ds.backend.ask(
+            Q.IS_PORTAL_TEMPLATE, template=_bind_iri(template_iri, "template_iri")
+        ):
+            return False
+        return self.remove_traversal_specification(template_iri)
+
+    def remove_traversal_specification(self, specification_iri: str) -> bool:
+        """Remove a portal's or template's triples, whichever the IRI names.
+
+        Returns ``True`` if any graph held triples with ``specification_iri``
+        as subject.
+        """
         rows = list(
             self._ds.backend.query(
                 f"""
             SELECT DISTINCT ?g WHERE {{
-                GRAPH ?g {{ <{portal_iri}> ?p ?o }}
+                GRAPH ?g {{ <{specification_iri}> ?p ?o }}
             }}
             """
             )
@@ -337,12 +368,12 @@ class PortalRegistry:
 
         affected_graphs = [str(r["g"]) for r in rows]
 
-        # Delete all triples with the portal as subject in each graph
+        # Delete all triples with the specification as subject in each graph
         for g in affected_graphs:
             self._ds.backend.update(
                 f"""
                 DELETE WHERE {{
-                    GRAPH <{g}> {{ <{portal_iri}> ?p ?o }}
+                    GRAPH <{g}> {{ <{specification_iri}> ?p ?o }}
                 }}
                 """
             )
@@ -355,7 +386,7 @@ class PortalRegistry:
             self._ds.backend.update(
                 f"""
                 DELETE WHERE {{
-                    GRAPH <{self._ds.registry_iri}> {{ <{portal_iri}> ?p ?o }}
+                    GRAPH <{self._ds.registry_iri}> {{ <{specification_iri}> ?p ?o }}
                 }}
                 """
             )

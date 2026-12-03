@@ -325,8 +325,8 @@ WHERE {
         OPTIONAL { ?template rdfs:label ?label }
         OPTIONAL { ?template cga:constructQuery ?query }
         OPTIONAL { ?template cga:sourceLayer ?layer }
+        ?template cga:servesCapability ?capability .
     }
-    graph ?servesIn { ?template cga:servesCapability ?capability }
 }
 ORDER BY ?template
 """
@@ -464,6 +464,31 @@ WHERE {
     FILTER EXISTS { GRAPH ?declaredIn { ?specification cga:sourceHolon ?source } }
 }
 LIMIT 1
+"""
+
+# Every specification a traversal activity names, declared or not: the plan
+# of its qualified association, and each prov:used value its target was not
+# derived from while another used value is such a source. An activity
+# recorded before 0.9.0 returns no row.
+TRAVERSAL_NAMED_SPECIFICATIONS = """
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT DISTINCT ?specification
+WHERE {
+    GRAPH ?g {
+        ?activity a prov:Activity ;
+            prov:generated ?target .
+        {
+            ?activity prov:qualifiedAssociation ?association .
+            ?association prov:hadPlan ?specification .
+        } UNION {
+            ?activity prov:used ?specification , ?source .
+            ?target prov:wasDerivedFrom ?source .
+            FILTER NOT EXISTS { ?target prov:wasDerivedFrom ?specification }
+        }
+    }
+}
+ORDER BY ?specification
 """
 
 # A traversal activity's source holon and target. The activity also uses its

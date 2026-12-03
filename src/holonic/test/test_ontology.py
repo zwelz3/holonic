@@ -479,6 +479,8 @@ class TestPortalTemplateShape:
 
     QUERY = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
 
+    MESSAGE = "PortalTemplate sourceLayer must be at most one of"
+
     def _registry_report(self, ds):
         import pyshacl
 
@@ -527,6 +529,47 @@ class TestPortalTemplateShape:
         assert not conforms
         assert "PortalTemplate must have a constructQuery" in text
         assert "PortalTemplate must have exactly one sourceHolon" in text
+
+    @pytest.mark.parametrize(
+        "source_layer", [None, "cga:ProjectionRole", "cga:InteriorRole", "cga:DatasetRole"]
+    )
+    def test_template_with_a_documented_source_layer_conforms(self, loaded_ds, source_layer):
+        loaded_ds.add_holon("urn:holon:src", "Source")
+        loaded_ds.add_holon("urn:holon:offer", "Offering holon")
+        loaded_ds.add_portal_template(
+            "urn:template:t",
+            "urn:holon:offer",
+            "urn:holon:src",
+            self.QUERY,
+            source_layer=source_layer,
+        )
+        conforms, _graph, text = self._registry_report(loaded_ds)
+        assert conforms, text
+        assert "PortalTemplate" not in text
+
+    @pytest.mark.parametrize(
+        "source_layers,component",
+        [
+            ('"InteriorRole"', SH.NodeKindConstraintComponent),
+            ("cga:ContextRole", SH.InConstraintComponent),
+            ("<urn:x:NotALayer>", SH.InConstraintComponent),
+            ("cga:InteriorRole , cga:DatasetRole", SH.MaxCountConstraintComponent),
+        ],
+    )
+    def test_template_source_layer_outside_the_documented_values_is_a_violation(
+        self, loaded_ds, source_layers, component
+    ):
+        self._add_template(
+            loaded_ds, extra_ttl=f"<urn:template:t> cga:sourceLayer {source_layers} ."
+        )
+        conforms, report, text = self._registry_report(loaded_ds)
+        assert not conforms
+        assert self.MESSAGE in text
+        results = set(report.subjects(SH.sourceConstraintComponent, component))
+        assert results
+        for result in results:
+            assert report.value(result, SH.focusNode) == URIRef("urn:template:t")
+            assert report.value(result, SH.resultSeverity) == SH.Violation
 
     def test_portal_shape_does_not_fire_on_a_template(self, loaded_ds):
         self._add_template(loaded_ds)

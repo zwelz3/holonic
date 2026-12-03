@@ -207,14 +207,18 @@ so concurrent traversals into per-run target holons leave no portals
 behind. `find_portal_templates(capability=)` and
 `get_portal_template(iri)` discover templates, and
 `remove_portal_template(iri)` removes one. Templates are not portals:
-`find_path()` and the `find_portals_*()` methods never return them.
+`find_path()` and the `find_portals_*()` methods never return them,
+`traverse_portal()` raises `ValueError` for one, and `remove_portal()`
+returns `False` for one.
 
 **Traversal provenance (0.9.0).** A traversal activity, by portal or
 template, records `prov:used` both the source holon and the
 specification, and a `prov:qualifiedAssociation` whose `prov:agent` is
 the agent and whose `prov:hadPlan` is the specification.
 `collect_audit_trail()`, `get_activity()`, and `last_traversal()` report
-the source holon as the source.
+the source holon as the source. `rollback_traversal()` re-runs the
+specification the activity names. It raises `ValueError` and removes
+nothing when that portal or template has been removed.
 
 ## Store Protocol (0.4.0)
 

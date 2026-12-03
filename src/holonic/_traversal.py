@@ -220,6 +220,10 @@ class TraversalEngine:
         carries a CONSTRUCT query. A ``cga:IconPortal`` returns an empty
         graph and injects nothing.
 
+        Raises :class:`ValueError` if any graph types ``portal_iri``
+        ``cga:PortalTemplate``. A template is traversed with
+        :meth:`traverse_template`.
+
         The CONSTRUCT is **scoped to the source holon** (its projections if
         any, else its raw interior). Running against the whole dataset --
         which can expose other holons' interiors and leak PII -- is
@@ -251,6 +255,11 @@ class TraversalEngine:
 
         _validate_iri(portal_iri, "portal_iri")
         portal = _bind_iri(portal_iri, "portal_iri")
+        if self._ds.backend.ask(Q.IS_PORTAL_TEMPLATE, template=portal):
+            raise ValueError(
+                f"{portal_iri} is a cga:PortalTemplate, not a portal; "
+                "traverse it with traverse_template(template_iri, target_iri)"
+            )
 
         # Fail-closed: each ASK is true if *any* graph declares the portal
         # sealed or closed, so a dual-typed portal (sealed AND, say,

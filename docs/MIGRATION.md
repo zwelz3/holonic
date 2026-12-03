@@ -36,7 +36,9 @@ GRAPH ?g {
 select the source this way. `rollback_traversal()` reads the portal from the
 activity, so where two portals join the same pair of holons it re-runs the one
 the activity used rather than whichever `find_portal()` returned. Activities
-recorded before 0.9.0 roll back as before.
+recorded before 0.9.0 roll back as before. An activity recorded from 0.9.0
+whose portal or template has since been removed raises `ValueError` and
+removes nothing. Roll back before removing the portal or template.
 
 `cga:sourceHolon` and `cga:servesCapability` now have the domain
 `cga:TraversalSpecification`, a superclass of `cga:Portal`, and
