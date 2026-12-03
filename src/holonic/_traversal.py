@@ -49,6 +49,7 @@ from holonic.model import (
     MembraneBreachError,
     MembraneHealth,
     MembraneResult,
+    PortalInfo,
     UntargetedNode,
 )
 
@@ -505,6 +506,39 @@ class TraversalEngine:
 
         return membrane_result
 
+    def _traverse_via(
+        self,
+        portal: PortalInfo,
+        *,
+        inject: bool = True,
+        validate: bool = True,
+        fail_on_breach: bool = False,
+        agent_iri: str | None = None,
+        unscoped_portals_allowed: bool = False,
+    ) -> tuple[Graph, MembraneResult | None]:
+        """Run :meth:`traverse` through ``portal`` instead of resolving one."""
+        source_iri, target_iri = portal.source_iri, portal.target_iri
+        log.debug("traverse(%s -> %s) via %s", source_iri, target_iri, portal.iri)
+
+        projected = self.traverse_portal(
+            portal.iri,
+            inject_into=None,
+            unscoped_portals_allowed=unscoped_portals_allowed,
+        )
+        membrane_result = self._deliver(
+            specification_iri=portal.iri,
+            kind="Portal",
+            source_iri=source_iri,
+            target_iri=target_iri,
+            projected=projected,
+            carries_data=not self._is_icon_portal(portal.iri),
+            inject=inject,
+            validate=validate,
+            fail_on_breach=fail_on_breach,
+            agent_iri=agent_iri,
+        )
+        return projected, membrane_result
+
     def traverse(
         self,
         source_iri: str,
@@ -558,26 +592,14 @@ class TraversalEngine:
         portal = self._ds.find_portal(source_iri, target_iri)
         if portal is None:
             raise ValueError(f"No direct portal from {source_iri} to {target_iri}")
-        log.debug("traverse(%s -> %s) via %s", source_iri, target_iri, portal.iri)
-
-        projected = self.traverse_portal(
-            portal.iri,
-            inject_into=None,
-            unscoped_portals_allowed=unscoped_portals_allowed,
-        )
-        membrane_result = self._deliver(
-            specification_iri=portal.iri,
-            kind="Portal",
-            source_iri=source_iri,
-            target_iri=target_iri,
-            projected=projected,
-            carries_data=not self._is_icon_portal(portal.iri),
+        return self._traverse_via(
+            portal,
             inject=inject,
             validate=validate,
             fail_on_breach=fail_on_breach,
             agent_iri=agent_iri,
+            unscoped_portals_allowed=unscoped_portals_allowed,
         )
-        return projected, membrane_result
 
     def traverse_template(
         self,
@@ -637,9 +659,10 @@ class TraversalEngine:
     ) -> list[tuple[Graph, MembraneResult | None]]:
         """Execute a multi-hop traversal along the shortest portal path.
 
-        Calls :meth:`find_path` to discover the route, then executes
-        :meth:`traverse` for each hop in sequence. Each hop's projected
-        graph and membrane result are collected and returned.
+        Calls :meth:`find_path` to discover the route, then traverses each
+        portal of that route in sequence, with the behavior of
+        :meth:`traverse` for that portal. Each hop's projected graph and
+        membrane result are collected and returned.
 
         Parameters
         ----------
@@ -674,9 +697,8 @@ class TraversalEngine:
 
         results = []
         for portal in path:
-            projected, membrane = self.traverse(
-                portal.source_iri,
-                portal.target_iri,
+            projected, membrane = self._traverse_via(
+                portal,
                 validate=validate,
                 fail_on_breach=fail_on_breach,
                 agent_iri=agent_iri,

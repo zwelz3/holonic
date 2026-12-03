@@ -94,7 +94,8 @@ CONSTRUCT, merges with the target's existing interior in memory, and
 validates against boundary shapes. Nothing is written to the dataset.
 
 **Multi-hop traversal.** `traverse_path(source, target)` discovers
-the shortest portal path and executes `traverse()` for each hop.
+the shortest portal path and traverses each portal of that path as
+`traverse()` does.
 Supports `fail_on_breach` and provenance recording per hop.
 
 **Sealed portals.** `SealedPortalError` is raised when traversal is
