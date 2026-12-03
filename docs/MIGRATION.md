@@ -7,6 +7,50 @@ introduces. Sections are newest-first.
 
 ## 0.8.x → 0.9.0
 
+### Traversal activities use their portal or template (#60)
+
+A traversal activity recorded by `traverse()`, `traverse_template()`, or
+`record_traversal()` now carries two `prov:used` values, the source holon and
+the portal or template, and a qualified association:
+
+```turtle
+<urn:prov:traversal:abc> prov:used <urn:holon:source> , <urn:portal:p> ;
+    prov:qualifiedAssociation <urn:prov:association:abc> .
+<urn:prov:association:abc> a prov:Association ;
+    prov:agent <urn:agent:a> ;
+    prov:hadPlan <urn:portal:p> .
+```
+
+A SPARQL query of your own that reads `?activity prov:used ?source` for a
+traversal now matches the portal too. Select the source holon by the
+derivation the activity records in the same graph:
+
+```sparql
+GRAPH ?g {
+    ?activity prov:used ?source ; prov:generated ?target .
+    ?target prov:wasDerivedFrom ?source .
+}
+```
+
+`collect_audit_trail()`, `get_activity()`, and `last_traversal()` already
+select the source this way. `rollback_traversal()` reads the portal from the
+activity, so where two portals join the same pair of holons it re-runs the one
+the activity used rather than whichever `find_portal()` returned. Activities
+recorded before 0.9.0 roll back as before. An activity recorded from 0.9.0
+whose portal or template has since been removed raises `ValueError` and
+removes nothing. Roll back before removing the portal or template.
+
+`cga:sourceHolon` and `cga:servesCapability` now have the domain
+`cga:TraversalSpecification`, a superclass of `cga:Portal`, and
+`cga:constructQuery` has the domain `cga:TraversalSpecification` or
+`cga:ProjectionPipelineStep`. Under RDFS inference a portal keeps every class
+it had, since `cga:targetHolon` still has the domain `cga:Portal`, except that
+carrying `cga:constructQuery` no longer implies `cga:TransformPortal`.
+
+Per-run portals can be replaced by portal templates: declare the template once
+with `add_portal_template()` and call `traverse_template(template, target)` in
+each run instead of `add_portal()`, `traverse()`, and `remove_portal()`.
+
 ### `find_path` and `traverse` honor sealed, closed, and icon portals (#58)
 
 `find_path()` no longer returns a route through a `cga:SealedPortal` or a

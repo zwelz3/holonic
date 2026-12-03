@@ -35,6 +35,7 @@ from holonic.model import (
     MembraneHealth,
     MembraneResult,
     PortalInfo,
+    PortalTemplateInfo,
     SealedPortalError,
     ShapeViolation,
     SurfaceReport,
@@ -97,6 +98,7 @@ __all__ = [
     "MembraneHealth",
     "MembraneResult",
     "PortalInfo",
+    "PortalTemplateInfo",
     # Console model (0.3.1 + 0.3.3 + 0.3.5)
     "ClassInstanceCount",
     "GraphMetadata",

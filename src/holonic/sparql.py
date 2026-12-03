@@ -167,6 +167,10 @@ WHERE {
 
 # ──────────────────────────────────────────────────────────────
 # Portal discovery
+#
+# Each discovery template excludes a cga:PortalTemplate, which carries
+# cga:sourceHolon too; cga:PortalTemplateShape reports one that also
+# carries cga:targetHolon.
 # ──────────────────────────────────────────────────────────────
 
 FIND_PORTALS_FROM = """
@@ -181,6 +185,38 @@ WHERE {
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal cga:constructQuery ?query }
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+    }
+    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
+}
+"""
+
+FIND_PORTALS_FROM_SERVING = """
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?portal ?target ?label ?query ?portalType
+WHERE {
+    graph ?g {
+        ?portal cga:sourceHolon ?source ;
+            cga:targetHolon ?target .
+        OPTIONAL { ?portal rdfs:label ?label }
+        OPTIONAL { ?portal cga:constructQuery ?query }
+        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+        ?portal cga:servesCapability ?capability .
+    }
+    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
+}
+"""
+
+PORTALS_SERVING_CAPABILITY = """
+PREFIX cga: <urn:holonic:ontology:>
+
+SELECT DISTINCT ?portal
+WHERE {
+    graph ?g {
+        ?portal cga:sourceHolon ?source ;
+            cga:targetHolon ?target ;
+            cga:servesCapability ?capability .
     }
 }
 """
@@ -198,6 +234,7 @@ WHERE {
         OPTIONAL { ?portal cga:constructQuery ?query }
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
     }
+    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
 
@@ -214,6 +251,7 @@ WHERE {
         OPTIONAL { ?portal cga:constructQuery ?query }
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
     }
+    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 LIMIT 1
 """
@@ -230,6 +268,7 @@ WHERE {
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
     }
+    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
 
@@ -249,7 +288,70 @@ WHERE {
     FILTER NOT EXISTS {
         GRAPH ?closedIn { ?portal cga:isTraversable ?open . FILTER(?open = false) }
     }
+    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
+"""
+
+# ──────────────────────────────────────────────────────────────
+# Portal templates (bound to a target per traversal)
+# ──────────────────────────────────────────────────────────────
+
+FIND_PORTAL_TEMPLATES = """
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?template ?source ?label ?query ?layer
+WHERE {
+    graph ?g {
+        ?template a cga:PortalTemplate ;
+            cga:sourceHolon ?source .
+        OPTIONAL { ?template rdfs:label ?label }
+        OPTIONAL { ?template cga:constructQuery ?query }
+        OPTIONAL { ?template cga:sourceLayer ?layer }
+    }
+}
+ORDER BY ?template
+"""
+
+FIND_PORTAL_TEMPLATES_SERVING = """
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?template ?source ?label ?query ?layer
+WHERE {
+    graph ?g {
+        ?template a cga:PortalTemplate ;
+            cga:sourceHolon ?source .
+        OPTIONAL { ?template rdfs:label ?label }
+        OPTIONAL { ?template cga:constructQuery ?query }
+        OPTIONAL { ?template cga:sourceLayer ?layer }
+        ?template cga:servesCapability ?capability .
+    }
+}
+ORDER BY ?template
+"""
+
+GET_PORTAL_TEMPLATE = """
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT ?source ?label ?query ?layer
+WHERE {
+    graph ?g {
+        ?template a cga:PortalTemplate ;
+            cga:sourceHolon ?source .
+        OPTIONAL { ?template rdfs:label ?label }
+        OPTIONAL { ?template cga:constructQuery ?query }
+        OPTIONAL { ?template cga:sourceLayer ?layer }
+    }
+}
+LIMIT 1
+"""
+
+IS_PORTAL_TEMPLATE = """
+PREFIX cga: <urn:holonic:ontology:>
+
+ASK { GRAPH ?g { ?template a cga:PortalTemplate } }
 """
 
 # ──────────────────────────────────────────────────────────────
@@ -329,13 +431,84 @@ INSERT DATA {{
         <{activity_iri}> a prov:Activity ;
             rdfs:label "{label}" ;
             prov:wasAssociatedWith <{agent_iri}> ;
-            prov:used <{source_iri}> ;
+            prov:qualifiedAssociation <{association_iri}> ;
+            prov:used <{source_iri}> , <{specification_iri}> ;
             prov:generated <{target_iri}> ;
             prov:startedAtTime "{timestamp}"^^xsd:dateTime .
+
+        <{association_iri}> a prov:Association ;
+            prov:agent <{agent_iri}> ;
+            prov:hadPlan <{specification_iri}> .
 
         <{target_iri}> prov:wasDerivedFrom <{source_iri}> .
     }}
 }}
+"""
+
+# The specification a traversal activity followed: the prov:used value that
+# declares cga:sourceHolon, whose domain is cga:TraversalSpecification. A
+# registry holds no rdfs:subClassOf triples, so the property identifies a
+# portal or template where its asserted type would not. Activities recorded
+# before 0.9.0 name no specification and return no row.
+TRAVERSAL_SPECIFICATION = """
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT ?specification ?target
+WHERE {
+    GRAPH ?g {
+        ?activity a prov:Activity ;
+            prov:used ?specification ;
+            prov:generated ?target .
+    }
+    FILTER EXISTS { GRAPH ?declaredIn { ?specification cga:sourceHolon ?source } }
+}
+LIMIT 1
+"""
+
+# Every specification a traversal activity names, declared or not: the plan
+# of its qualified association, and each prov:used value its target was not
+# derived from while another used value is such a source. An activity
+# recorded before 0.9.0 returns no row.
+TRAVERSAL_NAMED_SPECIFICATIONS = """
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT DISTINCT ?specification
+WHERE {
+    GRAPH ?g {
+        ?activity a prov:Activity ;
+            prov:generated ?target .
+        {
+            ?activity prov:qualifiedAssociation ?association .
+            ?association prov:hadPlan ?specification .
+        } UNION {
+            ?activity prov:used ?specification , ?source .
+            ?target prov:wasDerivedFrom ?source .
+            FILTER NOT EXISTS { ?target prov:wasDerivedFrom ?specification }
+        }
+    }
+}
+ORDER BY ?specification
+"""
+
+# A traversal activity's source holon and target. The activity also uses its
+# specification (0.9.0), so the source is the used entity the target was
+# derived from in the same graph, which is how COLLECT_TRAVERSALS pairs them.
+# Rows with that derivation sort first; an activity without it still answers.
+TRAVERSAL_ENDPOINTS = """
+PREFIX prov: <http://www.w3.org/ns/prov#>
+
+SELECT ?source ?target
+WHERE {
+    GRAPH ?g {
+        ?activity a prov:Activity ;
+            prov:used ?source ;
+            prov:generated ?target .
+        BIND(EXISTS { ?target prov:wasDerivedFrom ?source } AS ?derived)
+    }
+}
+ORDER BY DESC(?derived)
+LIMIT 1
 """
 
 RECORD_VALIDATION = """

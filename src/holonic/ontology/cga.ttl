@@ -58,7 +58,19 @@ cga:Holon a owl:Class ;
         the governed-boundaries example notebook for the full pattern
         including alignment holons and classification boundary shapes.""" .
 
+cga:TraversalSpecification a owl:Class ;
+    rdfs:subClassOf prov:Plan ;
+    rdfs:label "Traversal Specification" ;
+    skos:definition """Something that names a source holon and prescribes
+        how data leaves it: the CONSTRUCT query a traversal runs
+        (cga:constructQuery) and the layer of the source it reads
+        (cga:sourceLayer).  A traversal activity names the
+        specification it followed with prov:used and, when an agent
+        performed it, through prov:qualifiedAssociation and
+        prov:hadPlan.""" .
+
 cga:Portal a owl:Class ;
+    rdfs:subClassOf cga:TraversalSpecification ;
     rdfs:label "Portal" ;
     skos:definition """A boundary-membrane object that governs traversal
         between holons.  First-class RDF entity with its own IRI.  The
@@ -97,6 +109,19 @@ cga:SealedPortal a owl:Class ;
         fire because traversal is blocked; carrying one is flagged as
         a warning by cga:SealedPortalShape).""" .
 
+cga:PortalTemplate a owl:Class ;
+    rdfs:subClassOf cga:TraversalSpecification ;
+    rdfs:label "Portal Template" ;
+    skos:definition """A traversal specification whose target holon is
+        bound per traversal rather than at declaration.  MUST declare
+        one cga:sourceHolon and a cga:constructQuery, and MUST NOT
+        declare a cga:targetHolon (enforced by
+        cga:PortalTemplateShape).  Not a cga:Portal: path finding and
+        portal discovery never return a template.  A template is
+        declared once in the boundary graph of the holon that offers
+        it; each traversal names a target, and nothing is written to
+        the source holon's boundary.""" .
+
 cga:LayerGraph a owl:Class ;
     rdfs:label "Layer Graph" ;
     skos:definition """A named graph serving as one layer of a holon.
@@ -121,13 +146,16 @@ cga:InteriorRole a cga:LayerRole ;
 cga:BoundaryRole a cga:LayerRole ;
     rdfs:label "Boundary" ;
     skos:definition """SHACL shapes and portal definitions — the membrane.
-        The boundary layer serves two distinct roles: (1) SHACL node shapes
-        that validate what data is allowed to cross into the interior
-        (the membrane), and (2) portal declarations (cga:TransformPortal,
-        cga:IconPortal, cga:SealedPortal) that govern traversal to other
-        holons.  Both are first-class RDF in the same named graph(s).
-        The library writes portal triples via add_portal() and validates
-        the membrane via validate_membrane().""" .
+        The boundary layer holds three kinds of content: (1) SHACL node
+        shapes that validate what data is allowed to cross into the
+        interior (the membrane), (2) portal declarations
+        (cga:TransformPortal, cga:IconPortal, cga:SealedPortal) that
+        govern traversal to other holons, and (3) portal templates
+        (cga:PortalTemplate) the holon offers.  All three are first-class
+        RDF in the same named graph(s).
+        The library writes portal triples via add_portal(), template
+        triples via add_portal_template(), and validates the membrane
+        via validate_membrane().""" .
 
 cga:ProjectionRole a cga:LayerRole ;
     rdfs:label "Projection" ;
@@ -342,8 +370,10 @@ cga:layerRole     a owl:ObjectProperty ; rdfs:domain cga:LayerGraph ; rdfs:range
     skos:definition "Declares which role (interior, boundary, projection, context) a named graph plays for its holon." .
 
 # ── Portal ──
-cga:sourceHolon    a owl:ObjectProperty ; rdfs:domain cga:Portal ; rdfs:range cga:Holon ;
+cga:sourceHolon    a owl:ObjectProperty ; rdfs:domain cga:TraversalSpecification ; rdfs:range cga:Holon ;
     skos:definition "The holon that data flows from during traversal." .
+cga:sourceLayer    a owl:ObjectProperty ; rdfs:domain cga:TraversalSpecification ;
+    skos:definition "The part of the source holon that the specification's CONSTRUCT query reads: cga:ProjectionRole for the source's projection graphs, cga:InteriorRole for its interior graphs, or cga:DatasetRole for the whole dataset. Without it, the query reads the source's projection graphs if it has any and its interior graphs otherwise. Range is intentionally unspecified, because cga:DatasetRole names no layer of the source." .
 cga:targetHolon    a owl:ObjectProperty ; rdfs:domain cga:Portal ; rdfs:range cga:Holon ;
     skos:definition "The holon that data flows to during traversal." .
 cga:portalType     a owl:ObjectProperty ; rdfs:domain cga:Portal ; rdfs:range cga:PortalType ;
@@ -414,6 +444,8 @@ cga:requiresInput      a owl:ObjectProperty ; rdfs:domain cga:Capability ;
     skos:definition "Input shape or resource required by this capability. Range is intentionally unspecified (typically a SHACL shape IRI or a class IRI)." .
 cga:producesOutput     a owl:ObjectProperty ; rdfs:domain cga:Capability ;
     skos:definition "Output shape or resource produced by this capability. Range is intentionally unspecified." .
+cga:servesCapability   a owl:ObjectProperty ; rdfs:domain cga:TraversalSpecification ; rdfs:range cga:Capability ;
+    skos:definition "A capability whose input this portal or portal template carries. A specification may serve several capabilities, and a capability may be served by several specifications. Stated with the specification as subject in the graph that declares it; find_path and find_portals_from can be restricted to the portals serving one capability, and find_portal_templates to the templates serving one." .
 
 # ── Lifecycle ──
 cga:holonStatus  a owl:ObjectProperty ; rdfs:domain cga:Holon ; rdfs:range cga:HolonStatus ;
@@ -445,8 +477,10 @@ cga:membraneHealth a owl:ObjectProperty ; rdfs:domain prov:Activity ; rdfs:range
 # ── Structural ──
 cga:holonDepth      a owl:DatatypeProperty ; rdfs:domain cga:Holon ; rdfs:range xsd:integer ;
     skos:definition "Optional. Derivable from cga:memberOf chain." .
-cga:constructQuery  a owl:DatatypeProperty ; rdfs:domain cga:TransformPortal ; rdfs:range xsd:string ;
-    skos:definition "SPARQL CONSTRUCT query that reshapes source data during portal traversal. Required on TransformPortal; forbidden on IconPortal and SealedPortal." .
+cga:constructQuery  a owl:DatatypeProperty ;
+    rdfs:domain [ a owl:Class ; owl:unionOf ( cga:TraversalSpecification cga:ProjectionPipelineStep ) ] ;
+    rdfs:range xsd:string ;
+    skos:definition "SPARQL CONSTRUCT query that reshapes source data during traversal, or within a projection pipeline step. Required on TransformPortal and PortalTemplate; forbidden on IconPortal and SealedPortal." .
 cga:isTraversable   a owl:DatatypeProperty ; rdfs:domain cga:Portal ; rdfs:range xsd:boolean ;
     skos:definition "Whether this portal is currently open for traversal. False on SealedPortal. Downstream consumers may set this independently of portal subtype." .
 cga:activationEvent a owl:DatatypeProperty ; rdfs:domain cga:Portal ; rdfs:range xsd:string ;
@@ -633,8 +667,8 @@ cga:transformName a owl:DatatypeProperty ;
     skos:definition "Entry-point name of a registered Python transform (holonic.projections group)." .
 
 # Note: cga:constructQuery is reused from the portal vocabulary. Its
-# domain is widened implicitly to include ProjectionPipelineStep;
-# a single datatype property can apply to multiple class contexts.
+# domain is the union of TraversalSpecification and
+# ProjectionPipelineStep (section 6).
 
 # ── Provenance extensions for projection runs ──
 
