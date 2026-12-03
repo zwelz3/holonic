@@ -10,9 +10,18 @@ introduces. Sections are newest-first.
 ### `remove_holon` keeps layer graphs other holons register (#59)
 
 `remove_holon()` no longer deletes a layer graph that another holon also
-registers; it removes only the removed holon's binding to that graph. To empty
-a shared graph, remove every holon that registers it, or delete the graph with
-`backend.delete_graph()`.
+registers; it removes only the removed holon's binding to that graph. The kept
+graph loses a `cga:graphRole` value when no remaining holon binds the graph
+under the predicate of that role. To delete a shared graph together with its
+registry typing and metadata, remove every holon that registers it.
+`backend.delete_graph()` deletes only the graph's contents: the holons'
+bindings to the graph, its `cga:HolonicGraph` and `cga:graphRole` typing, and
+its metadata records stay in the registry.
+
+The check for another registration reads binding triples in every named graph
+and for any subject, so a binding triple outside the registry (for example in
+an export graph) keeps a layer graph after every holon that registers it is
+removed.
 
 ### `fail_on_breach` rejects injected types no shape targets (#50)
 

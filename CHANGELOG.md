@@ -116,7 +116,9 @@ All notable changes to this project will be documented in this file.
   contents for all of them, and the others stayed registered to an empty graph.
   `remove_holon` now deletes a layer graph, with its typing and metadata, only
   when no other holon registers it; otherwise it removes only the removed
-  holon's binding.
+  holon's binding. A kept graph loses a `cga:graphRole` value that no
+  remaining holon's binding backs. With `metadata_updates="eager"`, the
+  metadata of each surviving graph that held a removed portal is refreshed.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
   matched severities by suffix and dropped any result it could not classify,

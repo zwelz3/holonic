@@ -839,15 +839,23 @@ class HolonicDataset:
           immutable history)
         - A layer graph that another holon also registers, for example a
           boundary passed by IRI to :meth:`add_boundary` on several
-          holons. Its contents, typing, and metadata stay; only this
-          holon's binding to it is removed.
+          holons. Its contents, ``cga:HolonicGraph`` typing, and
+          metadata stay, and this holon's binding to it is removed. A
+          ``cga:graphRole`` value written by layer registration is
+          removed from the kept graph when no other holon binds the
+          graph under the predicate of that role.
+
+        The check for another registration reads binding triples in
+        every named graph and for any subject, so a binding triple
+        outside the registry keeps a layer graph after every holon that
+        registers it is removed.
 
         .. versionchanged:: 0.9.0
            Keeps a layer graph that another holon also registers.
 
         When ``metadata_updates="eager"``, metadata refresh fires once
-        after the full removal rather than per-layer, to avoid
-        redundant work during cascading cleanup.
+        after the full removal: for the registry, and for each graph
+        that held a removed portal and still exists.
         """
         # Existence check. Using SELECT COUNT for backend portability
         # (ASK result handling varies across backends; COUNT is uniform).
@@ -889,7 +897,7 @@ class HolonicDataset:
             self.backend.query(
                 f"""
             PREFIX cga: <urn:holonic:ontology:>
-            SELECT DISTINCT ?portal WHERE {{
+            SELECT DISTINCT ?portal ?g WHERE {{
                 GRAPH ?g {{
                     ?portal ?pred <{iri}> .
                     FILTER(?pred IN (cga:sourceHolon, cga:targetHolon))
@@ -898,7 +906,8 @@ class HolonicDataset:
             """
             )
         )
-        portal_iris = [str(r["portal"]) for r in portal_rows]
+        portal_iris = list(dict.fromkeys(str(r["portal"]) for r in portal_rows))
+        stale_graphs = {str(r["g"]) for r in portal_rows} - {self.registry_iri}
 
         # Suppress per-step metadata refresh during cascading cleanup --
         # we'll fire one consolidated refresh at the end.
@@ -917,8 +926,10 @@ class HolonicDataset:
                     holon=_bind_iri(iri),
                     graph=_bind_iri(graph_iri, "graph_iri"),
                 )
-                if not shared and self.backend.graph_exists(graph_iri):
-                    self.backend.delete_graph(graph_iri)
+                if not shared:
+                    stale_graphs.discard(graph_iri)
+                    if self.backend.graph_exists(graph_iri):
+                        self.backend.delete_graph(graph_iri)
                 self.backend.update(
                     f"""
                     PREFIX cga: <urn:holonic:ontology:>
@@ -929,7 +940,34 @@ class HolonicDataset:
                     }}
                     """
                 )
-                if not shared:
+                if shared:
+                    role_of_predicate = " ".join(
+                        f"(cga:{predicate} cga:{role})"
+                        for predicate, role in self._PREDICATE_ROLE_MAP.items()
+                    )
+                    self.backend.update(
+                        f"""
+                        PREFIX cga: <urn:holonic:ontology:>
+                        DELETE {{
+                            GRAPH <{self.registry_iri}> {{
+                                <{graph_iri}> cga:graphRole ?role .
+                            }}
+                        }}
+                        WHERE {{
+                            VALUES (?pred ?role) {{ {role_of_predicate} }}
+                            GRAPH <{self.registry_iri}> {{
+                                <{graph_iri}> cga:graphRole ?role .
+                            }}
+                            FILTER NOT EXISTS {{
+                                GRAPH ?g {{
+                                    ?other ?pred <{graph_iri}> .
+                                    FILTER(?other != <{iri}>)
+                                }}
+                            }}
+                        }}
+                        """
+                    )
+                else:
                     self.backend.update(
                         f"""
                         PREFIX cga: <urn:holonic:ontology:>
@@ -972,6 +1010,8 @@ class HolonicDataset:
 
         # 7. One consolidated metadata refresh after the cascade
         if self._metadata_updates == "eager":
+            for graph_iri in sorted(stale_graphs):
+                self._metadata.refresh_graph(graph_iri)
             self._metadata.refresh_graph(self.registry_iri)
 
         return True

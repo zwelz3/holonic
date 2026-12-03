@@ -79,10 +79,6 @@ WHERE {
 }
 """
 
-# All four layer bindings for every holon in one query (P3: collapses the
-# per-holon 4-query fan-out in iter_holons into a single scan; callers group
-# ?graph by ?holon + ?pred in Python). Constant template — no store-derived
-# IRIs, P1 cache-friendly.
 LAYER_GRAPH_REGISTERED_ELSEWHERE = """
 PREFIX cga: <urn:holonic:ontology:>
 
@@ -97,6 +93,10 @@ ASK {
 }
 """
 
+# All four layer bindings for every holon in one query (P3: collapses the
+# per-holon 4-query fan-out in iter_holons into a single scan; callers group
+# ?graph by ?holon + ?pred in Python). Constant template — no store-derived
+# IRIs, P1 cache-friendly.
 LIST_HOLON_LAYERS = """
 PREFIX cga: <urn:holonic:ontology:>
 
