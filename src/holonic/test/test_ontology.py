@@ -412,3 +412,62 @@ class TestGraphMetadataVocabulary:
                 }}
             }}
         """), f"cga:{term} must declare rdfs:domain cga:{domain}"
+
+
+class TestServesCapabilityShape:
+    """``cga:PortalShape`` checks the range of ``cga:servesCapability`` (holonic#57)."""
+
+    def _registry_report(self, ds, extra_ttl):
+        import pyshacl
+
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_portal(
+            "urn:portal:p",
+            source_iri="urn:holon:a",
+            target_iri="urn:holon:b",
+            portal_type="cga:IconPortal",
+            extra_ttl=extra_ttl,
+        )
+        conforms, _graph, text = pyshacl.validate(
+            ds.backend.get_graph(ds.registry_iri),
+            shacl_graph=ds.backend.get_graph(CGA_SHAPES_GRAPH),
+            allow_infos=True,
+            allow_warnings=True,
+        )
+        return conforms, text
+
+    def test_capability_iri_typed_capability_conforms(self, loaded_ds):
+        conforms, text = self._registry_report(
+            loaded_ds,
+            "<urn:portal:p> cga:servesCapability <urn:cap:x> .\n"
+            '<urn:cap:x> a cga:Capability ; rdfs:label "X" .',
+        )
+        assert conforms, text
+        assert "servesCapability" not in text
+
+    def test_literal_capability_is_a_violation(self, loaded_ds):
+        conforms, text = self._registry_report(
+            loaded_ds, '<urn:portal:p> cga:servesCapability "urn:cap:x" .'
+        )
+        assert not conforms
+        assert "servesCapability must name a capability by IRI" in text
+
+    def test_untyped_capability_is_a_warning(self, loaded_ds):
+        conforms, text = self._registry_report(
+            loaded_ds, "<urn:portal:p> cga:servesCapability <urn:cap:x> ."
+        )
+        assert conforms
+        assert "servesCapability should name a node typed cga:Capability" in text
+
+    def test_ontology_declares_the_range(self, loaded_ds):
+        assert loaded_ds.backend.ask(f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            PREFIX owl: <http://www.w3.org/2002/07/owl#>
+            PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+            ASK {{ GRAPH <{CGA_GRAPH}> {{
+                cga:servesCapability a owl:ObjectProperty ;
+                    rdfs:domain cga:Portal ;
+                    rdfs:range cga:Capability .
+            }} }}
+        """)

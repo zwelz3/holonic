@@ -51,6 +51,14 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **`cga:servesCapability` links a portal to the capability it serves**
+  ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
+  property has domain `cga:Portal` and range `cga:Capability`; a portal may
+  serve several capabilities. `find_path`, `find_portals_from`, and
+  `iter_portals_from` take a `capability` IRI and then use only the portals
+  serving it. `cga:ServesCapabilityShape` in `cga-shapes.ttl` reports a
+  literal value as a Violation and a value not typed `cga:Capability` as a
+  Warning (D-0.9.0-4).
 - **Untargeted-type check in membrane validation**
   ([#50](https://github.com/zwelz3/holonic/issues/50), R3.7, resolves SPEC
   OQ11). SHACL passes a node whose type no boundary shape targets, so a portal

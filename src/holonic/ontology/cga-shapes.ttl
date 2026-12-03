@@ -89,6 +89,27 @@ cga:TransformPortalShape a sh:NodeShape ;
     ] ;
     .
 
+# Targets the subjects of cga:servesCapability rather than cga:Portal,
+# because a registry holds portals typed only by their subclass and
+# carries no rdfs:subClassOf triples for sh:targetClass to follow.
+# The class check is a Warning because the capability may be typed in
+# a graph other than the one validated (a holon's interior).
+cga:ServesCapabilityShape a sh:NodeShape ;
+    sh:targetSubjectsOf cga:servesCapability ;
+    sh:property [
+        sh:path     cga:servesCapability ;
+        sh:nodeKind sh:IRI ;
+        sh:severity sh:Violation ;
+        sh:message  "servesCapability must name a capability by IRI, not by a literal or blank node."
+    ] ;
+    sh:property [
+        sh:path     cga:servesCapability ;
+        sh:class    cga:Capability ;
+        sh:severity sh:Warning ;
+        sh:message  "servesCapability should name a node typed cga:Capability in the validated graph."
+    ] ;
+    .
+
 # IconPortal is purely referential; any CONSTRUCT query on it would
 # be dead code because traversal returns an empty projection.  Flag
 # as Warning rather than Violation so downstream extensions that

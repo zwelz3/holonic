@@ -408,6 +408,7 @@ class PortalRegistry:
         *,
         limit: int | None = None,
         offset: int | None = None,
+        capability: str | None = None,
     ):
         """Yield portals originating from a holon.
 
@@ -417,21 +418,30 @@ class PortalRegistry:
             Maximum number of portals to yield.
         offset :
             Number of portals to skip.
+        capability :
+            If given, yield only portals declaring
+            ``cga:servesCapability`` this capability IRI.
 
         Yields:
         ------
         PortalInfo
 
         .. versionadded:: 0.5.0
+        .. versionchanged:: 0.9.0
+           Added ``capability``.
         """
         from holonic.client import _bind_iri
 
+        bindings = {"source": _bind_iri(source_iri, "source_iri")}
         q = Q.FIND_PORTALS_FROM
+        if capability is not None:
+            q = Q.FIND_PORTALS_FROM_SERVING
+            bindings["capability"] = _bind_iri(capability, "capability")
         if limit is not None:
             q += f"\nLIMIT {int(limit)}"
         if offset is not None:
             q += f"\nOFFSET {int(offset)}"
-        for r in self._ds.backend.query(q, source=_bind_iri(source_iri, "source_iri")):
+        for r in self._ds.backend.query(q, **bindings):
             yield PortalInfo(
                 iri=r["portal"],
                 source_iri=source_iri,
@@ -447,13 +457,16 @@ class PortalRegistry:
         *,
         limit: int | None = None,
         offset: int | None = None,
+        capability: str | None = None,
     ) -> list[PortalInfo]:
         """Discover portals originating from a holon.  Pure SPARQL.
 
         Returns a materialized list. For lazy iteration, use
         :meth:`iter_portals_from`.
         """
-        return list(self.iter_portals_from(source_iri, limit=limit, offset=offset))
+        return list(
+            self.iter_portals_from(source_iri, limit=limit, offset=offset, capability=capability)
+        )
 
     def iter_portals_to(
         self,
@@ -535,19 +548,36 @@ class PortalRegistry:
         target_iri: str,
         *,
         include_blocked: bool = False,
+        capability: str | None = None,
     ) -> list[PortalInfo] | None:
         """Find a portal chain via BFS over the SPARQL-discovered portal graph.
 
         Returns a list of PortalInfo forming a path, or None if unreachable.
         A path never crosses a ``cga:SealedPortal`` or a portal declaring
         ``cga:isTraversable false`` unless ``include_blocked`` is True.
+        With ``capability``, every portal on the path declares
+        ``cga:servesCapability`` that capability IRI.
 
         .. versionchanged:: 0.9.0
-           Skips sealed and non-traversable portals by default.
+           Skips sealed and non-traversable portals by default. Added
+           ``include_blocked`` and ``capability``.
         """
+        from holonic.client import _bind_iri
+
+        serving: set[str] | None = None
+        if capability is not None:
+            serving = {
+                str(r["portal"])
+                for r in self._ds.backend.query(
+                    Q.PORTALS_SERVING_CAPABILITY,
+                    capability=_bind_iri(capability, "capability"),
+                )
+            }
         rows = self._ds.backend.query(Q.ALL_PORTALS if include_blocked else Q.TRAVERSABLE_PORTALS)
         adj: dict[str, list[PortalInfo]] = {}
         for r in rows:
+            if serving is not None and str(r["portal"]) not in serving:
+                continue
             p = PortalInfo(
                 iri=r["portal"],
                 source_iri=r["source"],
