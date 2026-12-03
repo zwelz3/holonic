@@ -109,6 +109,23 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **Portal declarations are honored by `find_path` and `traverse`**
+  ([#58](https://github.com/zwelz3/holonic/issues/58), R4.5, R9.24).
+  `find_path` returned routes through a `cga:SealedPortal` and through a portal
+  declaring `cga:isTraversable false`, and `traverse` injected through the
+  latter. `find_path` now skips both unless called with `include_blocked=True`,
+  and `traverse_portal` raises `SealedPortalError` for a non-traversable portal
+  (the new `declared_not_traversable` attribute is then True).
+  `rollback_traversal` and `dry_run` run through `traverse_portal`, so they
+  raise the same error for a portal marked `cga:isTraversable false` after the
+  traversal was recorded. `traverse_path` traverses the portals `find_path`
+  returned; it resolved each hop again by holon pair and could select a blocked
+  portal where an open one links the same two holons. Traversing a
+  `cga:IconPortal` raised `ValueError`; it now yields an empty projection, as
+  `cga.ttl` defines, and `traverse` injects nothing, registers no interior, and
+  records no traversal activity for it. With `validate=True` and an
+  `agent_iri`, `traverse` still records the validation activity in the
+  target's context graph and registers that graph (D-0.9.0-3).
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
   matched severities by suffix and dropped any result it could not classify,

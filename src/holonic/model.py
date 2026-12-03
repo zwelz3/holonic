@@ -255,18 +255,31 @@ class SealedPortalError(HolonicError, ValueError):
     retained for backward compatibility with code that catches ``ValueError``
     from traverse_portal().
 
+    Also raised for a portal of any type that declares
+    ``cga:isTraversable false``; ``declared_not_traversable`` is then True.
+
     .. versionadded:: 0.6.0
     .. versionchanged:: 0.8.0
        Also derives from :class:`HolonicError`; existing ``except ValueError``
        handlers are unaffected.
+    .. versionchanged:: 0.9.0
+       Raised for ``cga:isTraversable false``.
     """
 
-    def __init__(self, portal_iri: str):
+    def __init__(self, portal_iri: str, *, declared_not_traversable: bool = False):
         self.portal_iri = portal_iri
-        super().__init__(
-            f"Portal {portal_iri} is sealed -- traversal is explicitly blocked. "
-            f"Reclassify to TransformPortal to enable traversal."
-        )
+        self.declared_not_traversable = declared_not_traversable
+        if declared_not_traversable:
+            message = (
+                f"Portal {portal_iri} declares cga:isTraversable false -- traversal is "
+                f"blocked. Set cga:isTraversable true to enable traversal."
+            )
+        else:
+            message = (
+                f"Portal {portal_iri} is sealed -- traversal is explicitly blocked. "
+                f"Reclassify to TransformPortal to enable traversal."
+            )
+        super().__init__(message)
 
 
 # ══════════════════════════════════════════════════════════════

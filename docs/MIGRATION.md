@@ -7,6 +7,34 @@ introduces. Sections are newest-first.
 
 ## 0.8.x → 0.9.0
 
+### `find_path` and `traverse` honor sealed, closed, and icon portals (#58)
+
+`find_path()` no longer returns a route through a `cga:SealedPortal` or a
+portal declaring `cga:isTraversable false`. Where such a portal was the only
+route, `find_path()` now returns `None` and `traverse_path()` raises
+`ValueError`. Pass `include_blocked=True` to `find_path()` to see those routes.
+
+`traverse_portal()` and `traverse()` raise `SealedPortalError` for a portal
+declaring `cga:isTraversable false`, which they previously traversed. Remove
+the declaration, or set it to `true`, to traverse such a portal.
+
+`rollback_traversal()` and `dry_run()` run the portal through
+`traverse_portal()`, so they raise `SealedPortalError` for the same portals. A
+traversal recorded while its portal was open cannot be rolled back after the
+portal is sealed or marked `cga:isTraversable false`. Roll back before
+blocking the portal, or lift the declaration for the rollback.
+
+`traverse_path()` traverses the portals that `find_path()` returned. Where a
+blocked portal and an open portal link the same two holons, it uses the open
+one. `traverse(source, target)` still resolves one portal for the pair through
+`find_portal()` and raises `SealedPortalError` if that portal is blocked.
+
+`traverse()` on a `cga:IconPortal` returns an empty graph where it raised
+`ValueError`. It injects nothing, registers no interior on the target, and
+records no traversal activity. With `validate=True` and an `agent_iri` it
+records the validation activity in the target's context graph, as for any
+other portal.
+
 ### `fail_on_breach` rejects injected types no shape targets (#50)
 
 `traverse(..., fail_on_breach=True)` now treats each node it injects whose

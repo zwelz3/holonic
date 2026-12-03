@@ -233,9 +233,46 @@ WHERE {
 }
 """
 
+TRAVERSABLE_PORTALS = """
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?portal ?source ?target ?label ?portalType
+WHERE {
+    graph ?g {
+        ?portal cga:sourceHolon ?source ;
+            cga:targetHolon ?target .
+        OPTIONAL { ?portal rdfs:label ?label }
+        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+    }
+    FILTER NOT EXISTS { GRAPH ?sealedIn { ?portal a cga:SealedPortal } }
+    FILTER NOT EXISTS {
+        GRAPH ?closedIn { ?portal cga:isTraversable ?open . FILTER(?open = false) }
+    }
+}
+"""
+
 # ──────────────────────────────────────────────────────────────
 # Portal traversal
 # ──────────────────────────────────────────────────────────────
+
+IS_SEALED_PORTAL = """
+PREFIX cga: <urn:holonic:ontology:>
+
+ASK { GRAPH ?g { ?portal a cga:SealedPortal } }
+"""
+
+IS_CLOSED_PORTAL = """
+PREFIX cga: <urn:holonic:ontology:>
+
+ASK { GRAPH ?g { ?portal cga:isTraversable ?open . FILTER(?open = false) } }
+"""
+
+IS_ICON_PORTAL = """
+PREFIX cga: <urn:holonic:ontology:>
+
+ASK { GRAPH ?g { ?portal a cga:IconPortal } }
+"""
 
 GET_PORTAL_QUERY = """
 PREFIX cga: <urn:holonic:ontology:>

@@ -533,13 +533,19 @@ class PortalRegistry:
         self,
         source_iri: str,
         target_iri: str,
+        *,
+        include_blocked: bool = False,
     ) -> list[PortalInfo] | None:
         """Find a portal chain via BFS over the SPARQL-discovered portal graph.
 
         Returns a list of PortalInfo forming a path, or None if unreachable.
+        A path never crosses a ``cga:SealedPortal`` or a portal declaring
+        ``cga:isTraversable false`` unless ``include_blocked`` is True.
+
+        .. versionchanged:: 0.9.0
+           Skips sealed and non-traversable portals by default.
         """
-        # Fetch all portals in one query
-        rows = self._ds.backend.query(Q.ALL_PORTALS)
+        rows = self._ds.backend.query(Q.ALL_PORTALS if include_blocked else Q.TRAVERSABLE_PORTALS)
         adj: dict[str, list[PortalInfo]] = {}
         for r in rows:
             p = PortalInfo(

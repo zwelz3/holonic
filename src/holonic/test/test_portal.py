@@ -2,6 +2,8 @@
 
 import pytest
 
+from holonic.model import SealedPortalError
+
 
 class TestPortalDiscovery:
     def test_find_portals_from(self, ds_with_holons):
@@ -249,3 +251,192 @@ class TestTraversalDerivationProvenance:
         assert not ds_with_holons.backend.ask(f"""
             ASK {{ GRAPH ?g {{ ?s <{self.CGA_DERIVED}> ?o }} }}
         """)
+
+
+COPY_ALL = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+
+
+def add_traversability_fixture(ds):
+    """Four routes out of ``urn:holon:src``; only the three-hop one is open.
+
+    The sealed route (one hop) and the non-traversable route (two hops) are
+    shorter than the open route to ``urn:holon:dst``, and the icon portal
+    leads to a holon with no onward portal.
+    """
+    for name in ("src", "dst", "closed-hop", "a", "b", "icon-target"):
+        ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior(f"urn:holon:{name}", "")
+    ds.add_interior("urn:holon:src", "<urn:x> a <urn:T> .")
+    ds.add_portal(
+        "urn:portal:sealed", "urn:holon:src", "urn:holon:dst", portal_type="cga:SealedPortal"
+    )
+    ds.add_portal(
+        "urn:portal:closed",
+        "urn:holon:src",
+        "urn:holon:closed-hop",
+        COPY_ALL,
+        extra_ttl="<urn:portal:closed> cga:isTraversable false .",
+    )
+    ds.add_portal("urn:portal:closed-onward", "urn:holon:closed-hop", "urn:holon:dst", COPY_ALL)
+    ds.add_portal(
+        "urn:portal:icon", "urn:holon:src", "urn:holon:icon-target", portal_type="cga:IconPortal"
+    )
+    ds.add_portal("urn:portal:open-1", "urn:holon:src", "urn:holon:a", COPY_ALL)
+    ds.add_portal("urn:portal:open-2", "urn:holon:a", "urn:holon:b", COPY_ALL)
+    ds.add_portal("urn:portal:open-3", "urn:holon:b", "urn:holon:dst", COPY_ALL)
+
+
+class TestPortalTraversability:
+    """Sealed, non-traversable, and icon portals (holonic#58)."""
+
+    AGENT = "urn:agent:test"
+
+    @pytest.fixture
+    def portals(self, ds):
+        add_traversability_fixture(ds)
+        return ds
+
+    def test_find_path_takes_only_the_open_route(self, portals):
+        path = portals.find_path("urn:holon:src", "urn:holon:dst")
+        assert [str(p.iri) for p in path] == [
+            "urn:portal:open-1",
+            "urn:portal:open-2",
+            "urn:portal:open-3",
+        ]
+
+    def test_find_path_includes_blocked_portals_on_request(self, portals):
+        path = portals.find_path("urn:holon:src", "urn:holon:dst", include_blocked=True)
+        assert [str(p.iri) for p in path] == ["urn:portal:sealed"]
+
+    def test_find_path_skips_a_non_traversable_last_hop(self, portals):
+        assert portals.find_path("urn:holon:src", "urn:holon:closed-hop") is None
+
+    def test_find_path_crosses_an_icon_portal(self, portals):
+        path = portals.find_path("urn:holon:src", "urn:holon:icon-target")
+        assert [str(p.iri) for p in path] == ["urn:portal:icon"]
+
+    def test_traverse_sealed_portal_raises(self, portals):
+        with pytest.raises(SealedPortalError) as raised:
+            portals.traverse("urn:holon:src", "urn:holon:dst")
+        assert not raised.value.declared_not_traversable
+
+    def test_traverse_non_traversable_portal_raises(self, portals):
+        with pytest.raises(SealedPortalError, match="isTraversable") as raised:
+            portals.traverse("urn:holon:src", "urn:holon:closed-hop")
+        assert raised.value.declared_not_traversable
+        assert len(portals.backend.get_graph("urn:holon:closed-hop/interior")) == 0
+
+    def test_traverse_portal_non_traversable_raises(self, portals):
+        with pytest.raises(SealedPortalError):
+            portals.traverse_portal("urn:portal:closed")
+
+    def test_traversable_true_does_not_block(self, ds):
+        ds.add_holon("urn:holon:s", "S")
+        ds.add_interior("urn:holon:s", "<urn:x> a <urn:T> .")
+        ds.add_holon("urn:holon:t", "T")
+        ds.add_portal(
+            "urn:portal:open",
+            "urn:holon:s",
+            "urn:holon:t",
+            COPY_ALL,
+            extra_ttl="<urn:portal:open> cga:isTraversable true .",
+        )
+        projected, _ = ds.traverse("urn:holon:s", "urn:holon:t")
+        assert len(projected) == 1
+        assert [str(p.iri) for p in ds.find_path("urn:holon:s", "urn:holon:t")] == [
+            "urn:portal:open"
+        ]
+
+    def test_traverse_icon_portal_returns_empty_and_writes_nothing(self, portals):
+        before = len(portals.backend.get_graph("urn:holon:icon-target/interior"))
+        projected, membrane = portals.traverse(
+            "urn:holon:src", "urn:holon:icon-target", agent_iri=self.AGENT
+        )
+        assert len(projected) == 0
+        assert membrane is not None
+        assert len(portals.backend.get_graph("urn:holon:icon-target/interior")) == before
+        assert not portals.backend.ask("""
+            PREFIX prov: <http://www.w3.org/ns/prov#>
+            ASK { GRAPH ?g { <urn:holon:icon-target> prov:wasDerivedFrom ?source } }
+        """)
+
+    def test_traverse_portal_icon_returns_empty(self, portals):
+        assert len(portals.traverse_portal("urn:portal:icon")) == 0
+
+    def test_traverse_open_portal_injects(self, portals):
+        projected, _ = portals.traverse("urn:holon:src", "urn:holon:a")
+        assert len(projected) == 1
+        assert len(portals.backend.get_graph("urn:holon:a/interior")) == 1
+
+    def test_traverse_path_follows_the_open_route(self, portals):
+        hops = portals.traverse_path("urn:holon:src", "urn:holon:dst", validate=False)
+        assert len(hops) == 3
+        assert len(portals.backend.get_graph("urn:holon:dst/interior")) == 1
+
+    def test_traverse_icon_portal_registers_no_interior(self, ds):
+        ds.add_holon("urn:holon:s", "S")
+        ds.add_interior("urn:holon:s", "<urn:x> a <urn:T> .")
+        ds.add_holon("urn:holon:t", "T")
+        ds.add_portal("urn:portal:icon", "urn:holon:s", "urn:holon:t", portal_type="cga:IconPortal")
+        ds.traverse("urn:holon:s", "urn:holon:t", agent_iri=self.AGENT)
+        assert not ds.backend.ask("""
+            PREFIX cga: <urn:holonic:ontology:>
+            ASK { GRAPH ?g { <urn:holon:t> cga:hasInterior ?interior } }
+        """)
+
+
+VIA_OPEN = "CONSTRUCT { ?s <urn:via> <urn:portal:open> } WHERE { ?s a <urn:T> }"
+
+
+def add_blocked_portal(ds, kind):
+    if kind == "sealed":
+        ds.add_portal(
+            "urn:portal:blocked", "urn:holon:s", "urn:holon:t", portal_type="cga:SealedPortal"
+        )
+    else:
+        ds.add_portal(
+            "urn:portal:blocked",
+            "urn:holon:s",
+            "urn:holon:t",
+            COPY_ALL,
+            extra_ttl="<urn:portal:blocked> cga:isTraversable false .",
+        )
+
+
+@pytest.mark.parametrize("kind", ["closed", "sealed"])
+@pytest.mark.parametrize("blocked_first", [True, False])
+class TestTraversePathFollowsFoundPortals:
+    """A blocked and an open portal between one pair of holons (holonic#58)."""
+
+    @pytest.fixture
+    def parallel(self, ds, kind, blocked_first):
+        for name in ("origin", "s", "t"):
+            ds.add_holon(f"urn:holon:{name}", name)
+            ds.add_interior(f"urn:holon:{name}", "")
+        ds.add_interior("urn:holon:origin", "<urn:x> a <urn:T> .")
+        ds.add_interior("urn:holon:s", "<urn:y> a <urn:T> .")
+        ds.add_portal("urn:portal:lead-in", "urn:holon:origin", "urn:holon:s", COPY_ALL)
+        if blocked_first:
+            add_blocked_portal(ds, kind)
+        ds.add_portal("urn:portal:open", "urn:holon:s", "urn:holon:t", VIA_OPEN)
+        if not blocked_first:
+            add_blocked_portal(ds, kind)
+        return ds
+
+    def delivered(self, ds):
+        return {
+            (str(s), str(p), str(o)) for s, p, o in ds.backend.get_graph("urn:holon:t/interior")
+        }
+
+    def test_single_hop(self, parallel):
+        hops = parallel.traverse_path("urn:holon:s", "urn:holon:t", validate=False)
+        assert len(hops) == 1
+        assert self.delivered(parallel) == {("urn:y", "urn:via", "urn:portal:open")}
+
+    def test_last_hop_of_a_longer_path(self, parallel):
+        hops = parallel.traverse_path("urn:holon:origin", "urn:holon:t", validate=False)
+        assert len(hops) == 2
+        assert self.delivered(parallel) == {
+            ("urn:x", "urn:via", "urn:portal:open"),
+            ("urn:y", "urn:via", "urn:portal:open"),
+        }

@@ -202,12 +202,13 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - acceptance: Given a boundary shape that rejects the source data, when traverse(source, target, validate=True) is called, then the target interior contains no new triples and the returned membrane result is Compromised.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestFailClosedTraversal::test_fail_on_breach_leaves_interior_byte_identical
 
-- R4.5 Multi-hop path finding (`find_path`) MUST discover a portal route from source to target. The current implementation fetches the portal adjacency list via `Q.ALL_PORTALS` and runs Python BFS. Deferred to 0.8.0: migrate to a SPARQL property-path query or cache the adjacency list across calls.
+- R4.5 Multi-hop path finding (`find_path`) MUST discover a portal route from source to target. The route MUST NOT cross a `cga:SealedPortal` or a portal declaring `cga:isTraversable false` unless the caller passes `include_blocked=True`. The current implementation fetches the portal adjacency list via `Q.TRAVERSABLE_PORTALS` (or `Q.ALL_PORTALS` with `include_blocked=True`) and runs Python BFS. Deferred to 0.8.0: migrate to a SPARQL property-path query or cache the adjacency list across calls.
   - priority: MUST
   - implementation: in-progress
   - constrains: HolonicDataset.find_path, sparql.py
-  - acceptance: Given a chain of three holons linked by portals, when find_path(source, target) is called, then a list of PortalInfo objects representing the path is returned.
+  - acceptance: Given a chain of three holons linked by portals, when find_path(source, target) is called, then a list of PortalInfo objects representing the path is returned. Given a shorter route through a sealed portal and another through a portal declaring `cga:isTraversable false`, when find_path(source, target) is called, then the open route is returned.
   - verifiedBy: src/holonic/test/test_portal.py::TestPathFinding::test_multi_hop_path
+  - verifiedBy: src/holonic/test/test_portal.py::TestPortalTraversability
 
 ## R5 Provenance
 
@@ -544,12 +545,13 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - acceptance: Given a TransformPortal, when `find_portals_from()` is called, then `portal.portal_type` contains `"urn:holonic:ontology:TransformPortal"`. Given a SealedPortal, when `get_portal()` is called, then `detail.portal_type` contains `"SealedPortal"`.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestPortalTypeInDataModel
 
-- R9.24 `traverse_portal()` MUST check the portal's RDF type before executing the CONSTRUCT query. If the portal is `cga:SealedPortal`, it MUST raise `SealedPortalError` (a `ValueError` subclass) regardless of whether the portal carries a `constructQuery`.
+- R9.24 `traverse_portal()` MUST check the portal's RDF type and `cga:isTraversable` before executing the CONSTRUCT query. If the portal is `cga:SealedPortal`, or declares `cga:isTraversable false` in any graph, it MUST raise `SealedPortalError` (a `ValueError` subclass) regardless of whether the portal carries a `constructQuery`. If the portal is `cga:IconPortal`, it MUST return an empty projection, and `traverse()` MUST NOT inject into the target, register an interior on it, or record a traversal activity. Membrane validation and its record are not affected: with `validate=True` and an `agent_iri`, `traverse()` records the validation activity in the target's context graph and registers that graph as `cga:hasContext`.
   - priority: MUST
   - implementation: verified
   - constrains: holonic/client.py (traverse_portal), holonic/model.py (SealedPortalError)
-  - acceptance: Given a SealedPortal with or without a CONSTRUCT query, when `traverse_portal()` or `traverse()` is called, then `SealedPortalError` is raised with a message identifying the portal.
+  - acceptance: Given a SealedPortal with or without a CONSTRUCT query, or a TransformPortal declaring `cga:isTraversable false`, when `traverse_portal()` or `traverse()` is called, then `SealedPortalError` is raised with a message identifying the portal. Given an IconPortal, when `traverse()` is called with an agent, then the projection is empty, the target's interior graph is unchanged, a target without a registered interior still has none, and no `prov:wasDerivedFrom` is recorded for the target.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestSealedPortalEnforcement
+  - verifiedBy: src/holonic/test/test_portal.py::TestPortalTraversability
 
 - R9.25 `traverse()` MUST register the target interior graph as `cga:hasInterior` after injection. It MUST look up existing registered interiors first and inject into the first one found; if none exist, it falls back to the `{target_iri}/interior` convention name. This ensures `validate_membrane()` can see the injected data.
   - priority: MUST
@@ -586,12 +588,13 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - acceptance: Given a portal with a CONSTRUCT query, when `update_portal(construct_query=new_query)` is called, then `get_portal()` returns the new query.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestPortalUpdate
 
-- R9.30 `traverse_path()` MUST execute multi-hop traversals by calling `find_path()` then looping `traverse()`. Raises `ValueError` if no path exists. Records provenance per hop when `agent_iri` is provided.
+- R9.30 `traverse_path()` MUST execute multi-hop traversals by calling `find_path()` and then traversing each portal of the returned path in order, with the behavior of `traverse()` for that portal. It MUST NOT resolve a hop to another portal between the same two holons. Raises `ValueError` if no path exists. Records provenance per hop when `agent_iri` is provided.
   - priority: MUST
   - implementation: verified
   - constrains: holonic/client.py (traverse_path)
-  - acceptance: Given a 3-holon chain A->B->C, when `traverse_path("A", "C")` is called, then 2 hops are executed and provenance records exist for each.
+  - acceptance: Given a 3-holon chain A->B->C, when `traverse_path("A", "C")` is called, then 2 hops are executed and provenance records exist for each. Given a blocked portal and an open portal between the same two holons, registered in either order, when `traverse_path()` is called, then the target interior holds the open portal's projection.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestTraversePath
+  - verifiedBy: src/holonic/test/test_portal.py::TestTraversePathFollowsFoundPortals
 
 - R9.31 `dry_run()` MUST simulate a traversal without mutating state. Runs the CONSTRUCT, merges with existing interiors in memory, validates against boundary shapes, and returns `(projected_graph, membrane_result)`.
   - priority: MUST

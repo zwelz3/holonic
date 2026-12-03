@@ -94,12 +94,16 @@ CONSTRUCT, merges with the target's existing interior in memory, and
 validates against boundary shapes. Nothing is written to the dataset.
 
 **Multi-hop traversal.** `traverse_path(source, target)` discovers
-the shortest portal path and executes `traverse()` for each hop.
+the shortest portal path and traverses each portal of that path as
+`traverse()` does.
 Supports `fail_on_breach` and provenance recording per hop.
 
 **Sealed portals.** `SealedPortalError` is raised when traversal is
-attempted on a `cga:SealedPortal`. Use `update_portal(portal_type=
-"cga:SealedPortal")` to seal a portal without removing it.
+attempted on a `cga:SealedPortal` or on a portal declaring
+`cga:isTraversable false`. Use `update_portal(portal_type=
+"cga:SealedPortal")` to seal a portal without removing it. `find_path()`
+skips both kinds unless called with `include_blocked=True`. Traversing a
+`cga:IconPortal` yields an empty graph and writes nothing to the target.
 
 **Batch validation.** `validate_all()` validates every holon's
 membrane and returns `dict[str, MembraneResult]`.
