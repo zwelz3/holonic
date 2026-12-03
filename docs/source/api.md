@@ -97,12 +97,16 @@ CONSTRUCT, merges with the target's existing interior in memory, and
 validates against boundary shapes. Nothing is written to the dataset.
 
 **Multi-hop traversal.** `traverse_path(source, target)` discovers
-the shortest portal path and executes `traverse()` for each hop.
+the shortest portal path and traverses each portal of that path as
+`traverse()` does.
 Supports `fail_on_breach` and provenance recording per hop.
 
 **Sealed portals.** `SealedPortalError` is raised when traversal is
-attempted on a `cga:SealedPortal`. Use `update_portal(portal_type=
-"cga:SealedPortal")` to seal a portal without removing it.
+attempted on a `cga:SealedPortal` or on a portal declaring
+`cga:isTraversable false`. Use `update_portal(portal_type=
+"cga:SealedPortal")` to seal a portal without removing it. `find_path()`
+skips both kinds unless called with `include_blocked=True`. Traversing a
+`cga:IconPortal` yields an empty graph and writes nothing to the target.
 
 **Batch validation.** `validate_all()` validates every holon's
 membrane and returns `dict[str, MembraneResult]`.
@@ -118,8 +122,11 @@ recent `TraversalRecord`. `derivation_chain(holon_iri)` walks
 `prov:wasDerivedFrom` backward to list upstream holons.
 
 **Rollback.** `rollback_traversal(activity_iri)` undoes a traversal
-by re-running the portal's CONSTRUCT and removing the projected
-triples from the target interior.
+by re-running the CONSTRUCT of the portal or portal template the
+activity used and removing the projected triples from the target
+interior. Since 0.9.0 it reads the specification from the activity's
+`prov:used`; an activity recorded earlier falls back to the direct
+portal between its source and target.
 
 **Staleness tracking.** `freshness(holon_iri)` returns a `timedelta`
 since the last traversal. `is_stale(holon_iri, max_age=)` returns a
@@ -127,8 +134,9 @@ boolean. `stale_holons(max_age=)` returns all stale holons.
 
 **Source layer scoping.** Portal CONSTRUCTs default to projection
 scope when projections exist (prevents PII leaking from raw
-interiors). Force full-dataset access via
-`cga:sourceLayer cga:InteriorRole` on the portal.
+interiors). `cga:sourceLayer cga:InteriorRole` scopes to the source's
+interior graphs, and `cga:sourceLayer cga:DatasetRole` forces
+full-dataset access.
 
 **Batch context manager.** `with ds.batch():` suppresses per-write
 metadata refresh and fires one consolidated refresh on exit. This is the
@@ -189,6 +197,32 @@ reported at Info unless the holon's boundary declares
 nodes it injected as violations by default. `cga:permitsType` in the boundary
 exempts a class and its subclasses.
 
+**Portal templates (0.9.0).** A `cga:PortalTemplate` names a source
+holon and a CONSTRUCT query and leaves the target unbound.
+`add_portal_template(iri, holon_iri, source_iri, construct_query, *,
+source_layer=None, capabilities=(), ...)` writes it to the boundary
+graph of `holon_iri`, the holon that offers it, and mirrors it into the
+registry. `traverse_template(iri, target_iri, ...)` takes the same
+keywords as `traverse()`: it runs the query against the source, injects
+into the target, validates, rolls back on breach, and records an activity
+that names the template. Nothing is written to the source holon's graphs,
+so concurrent traversals into per-run target holons leave no portals
+behind. `find_portal_templates(capability=)` and
+`get_portal_template(iri)` discover templates, and
+`remove_portal_template(iri)` removes one. Templates are not portals:
+`find_path()` and the `find_portals_*()` methods never return them,
+`traverse_portal()` raises `ValueError` for one, and `remove_portal()`
+returns `False` for one.
+
+**Traversal provenance (0.9.0).** A traversal activity, by portal or
+template, records `prov:used` both the source holon and the
+specification, and a `prov:qualifiedAssociation` whose `prov:agent` is
+the agent and whose `prov:hadPlan` is the specification.
+`collect_audit_trail()`, `get_activity()`, and `last_traversal()` report
+the source holon as the source. `rollback_traversal()` re-runs the
+specification the activity names. It raises `ValueError` and removes
+nothing when that portal or template has been removed.
+
 ## Store Protocol (0.4.0)
 
 ```{eval-rst}
@@ -210,6 +244,9 @@ exempts a class and its subclasses.
    :members:
 
 .. autoclass:: holonic.PortalInfo
+   :members:
+
+.. autoclass:: holonic.PortalTemplateInfo
    :members:
 
 .. autoclass:: holonic.MembraneResult

@@ -1169,3 +1169,75 @@ Specified as R3.7. OQ11 is resolved.
 **Rationale.** Restricting the strict check to injected nodes stops the case `fail_on_breach` exists for (a portal delivering the wrong type) without reinterpreting data that was already accepted. Reporting at Info elsewhere makes the gap visible without changing health.
 
 **Implications.** A holon whose portals inject auxiliary node types (measurement records, provenance nodes) needs either shapes that target them or `cga:permitsType` declarations before it uses `fail_on_breach`.
+
+### D-0.9.0-3 -- Path finding and traversal honor sealed, closed, and icon portals
+
+**Context.** `find_path` built its adjacency from every registered portal, so it returned routes through a `cga:SealedPortal` and through a portal declaring `cga:isTraversable false`. `traverse_portal` checked only `cga:SealedPortal` and injected through a non-traversable portal. On a `cga:IconPortal`, whose definition in `cga.ttl` states that traversal returns an empty projection, it raised `ValueError` because the portal has no CONSTRUCT query (holonic#58).
+
+**Decision.**
+
+- `find_path` reads `Q.TRAVERSABLE_PORTALS`, which excludes a portal that any graph types `cga:SealedPortal` or marks `cga:isTraversable false`. `include_blocked=True` reads `Q.ALL_PORTALS` as before, for discovery.
+- `traverse_portal` raises `SealedPortalError` for both declarations, checked in every graph. For `cga:isTraversable false` the error's `declared_not_traversable` attribute is True and the message names the property.
+- `traverse_portal` returns an empty graph for a `cga:IconPortal`. `traverse` then injects nothing, registers no interior on the target, stores no projection hash, and records no traversal activity, because that activity asserts `prov:wasDerivedFrom` from source to target. Validation and its record run as requested.
+- `find_path` keeps icon portals, since the ontology defines them as traversable.
+
+Specified in R4.5 and R9.24.
+
+**Alternatives considered.** (a) A new exception class for `cga:isTraversable false`; rejected because callers that already catch `SealedPortalError` would let such a traversal error escape, and the issue asks for the same error. (b) Exclude icon portals from `find_path`; rejected because it changes which holons are reachable for navigation, which is the role the ontology gives an icon portal. (c) Change the ontology to state that an icon portal cannot be traversed; rejected because the empty-projection definition already describes a usable behavior and the code was what disagreed. (d) Filter blocked portals in Python after `Q.ALL_PORTALS`; rejected because the per-frontier rewrite of `find_path` in holonic#41 can bind its `VALUES` clause into `Q.TRAVERSABLE_PORTALS` and keep the exclusion in SPARQL (R4.2).
+
+**Implications.** A path through an icon portal carries no data across that hop, so `traverse_path` over such a path delivers nothing past it.
+
+`Q.TRAVERSABLE_PORTALS`, `Q.IS_SEALED_PORTAL`, `Q.IS_CLOSED_PORTAL`, and `Q.IS_ICON_PORTAL` match the exact `rdf:type` and run without inference. A portal typed only as a subclass of `cga:SealedPortal` or `cga:IconPortal` is treated as an ordinary portal.
+
+Only the `xsd:boolean` value `false` of `cga:isTraversable` blocks a portal. A plain literal `"false"` or the integer `0` leaves it open, and no shape constrains the datatype.
+
+`traverse_path` traverses the portals `find_path` returned, by portal IRI. `traverse(source, target)` resolves one portal for the pair through `find_portal`, so with a blocked and an open portal between the same two holons it raises `SealedPortalError` when `find_portal` returns the blocked one.
+
+`rollback_traversal` and `dry_run` run through `traverse_portal`. They raise `SealedPortalError` for a portal that was sealed or marked `cga:isTraversable false` after the traversal was recorded.
+
+### D-0.9.0-4 -- A portal names the capability it serves
+
+**Context.** `cga:Capability` states a service with `cga:requiresInput` and `cga:producesOutput`, and a `cga:TransformPortal` carries data between holons. No term linked the two, so a reader of the registry could not tell which portals carry a capability's input, and `find_path` could not be restricted to them (holonic#57).
+
+**Decision.**
+
+- `cga:servesCapability` is an object property with domain `cga:Portal` and range `cga:Capability`. A portal may serve several capabilities, and a capability may be served by several portals. A portal declares it through `add_portal(extra_ttl=...)`, which writes it to the portal's graph and the registry.
+- `find_path`, `find_portals_from`, and `iter_portals_from` take `capability`. `find_portals_from` restricts in its SPARQL query, so `limit` and `offset` page within the capability. `find_path` reads the set of serving portals with one SPARQL query and builds its adjacency from those portals only. Both queries read `cga:servesCapability` from a graph that also states the portal's `cga:sourceHolon` and `cga:targetHolon`, so a copy of the triple in another graph does not make the portal serve the capability.
+- `cga:ServesCapabilityShape` targets the subjects of `cga:servesCapability`. A non-IRI value is a Violation. A value not typed `cga:Capability` in the validated graph is a Warning, because a capability may be typed in a holon's interior rather than in the registry.
+- `cga:requiresInput` keeps its unspecified range.
+
+Specified as R4.6.
+
+**Alternatives considered.** (a) Link from the capability's input instead, by giving `cga:requiresInput` a node (input holon, query, contributed shape) that points at the portal; deferred because it changes the meaning of an existing property, and `cga:servesCapability` does not preclude it. (b) Target `cga:Portal` in the shape; rejected because a registry holds portals typed only by their subclass and has no `rdfs:subClassOf` triples, so `sh:targetClass cga:Portal` selects none of them. (c) A Violation for an untyped capability; rejected because registry validation would then fail for every capability declared in a holon's interior.
+
+**Implications.** The term is an addition to the graph contract; no emitted triple changes for a portal that does not declare it.
+
+### D-0.9.0-5 -- A portal template is traversed into a target bound per call
+
+**Context.** A portal names its source and target, and `add_portal` writes it to the source holon's boundary graph. A consumer that creates a working holon per run (zwelz3/weft decision 0010) therefore writes a portal into the boundary graph of each source holon a run reads and removes it afterwards. Two concurrent runs against one store see each other's portals, and a run that fails before cleanup leaves its portals behind (holonic#60).
+
+**Decision.**
+
+- `cga:TraversalSpecification`, a subclass of `prov:Plan`, names a source holon and prescribes how data leaves it. `cga:Portal` becomes its subclass, with the target bound at declaration. The new `cga:PortalTemplate` is its other subclass, with the target bound per traversal. A template is not a `cga:Portal`, so `cga:PortalShape` does not require a target of it.
+- `cga:sourceHolon` and `cga:servesCapability` take the domain `cga:TraversalSpecification`. `cga:constructQuery` takes the union of `cga:TraversalSpecification` and `cga:ProjectionPipelineStep` as its domain, because pipeline steps already carry it. `cga:sourceLayer`, which `traverse_portal` read without a declaration, is declared with domain `cga:TraversalSpecification` and no range, because its value `cga:DatasetRole` names no layer of the source.
+- `add_portal_template` writes the template to the boundary graph of a holon the caller names (the holon that offers the capability) and mirrors it into the registry, as `add_portal` does. A capability's templates are found by `?t cga:servesCapability ?c ; a cga:PortalTemplate`; no property is added to `cga:Capability`, and `cga:requiresInput` is unchanged.
+- `traverse_template(template, target)` runs the template's CONSTRUCT through the scoping `traverse_portal` uses, then the steps `traverse` runs after its CONSTRUCT: hash comparison, injection, layer registration, validation, fail-closed rollback, the projection hash, provenance, and the traversal hooks. Both methods share one private helper for those steps. Nothing is written to the source holon's graphs.
+- Every portal discovery template and both `find_path` adjacency templates exclude a resource typed `cga:PortalTemplate`, so a template that wrongly carries `cga:targetHolon` is still not returned. `cga:PortalTemplateShape` reports that template, a template without `cga:constructQuery`, and a template without exactly one `cga:sourceHolon` IRI as Violations. It also reports a `cga:sourceLayer` that is not an IRI, is not one of `cga:ProjectionRole`, `cga:InteriorRole`, and `cga:DatasetRole`, or has more than one value as a Violation. It targets `cga:PortalTemplate` by class, which selects templates because `add_portal_template` asserts that class directly.
+- A traversal activity records `prov:used` the specification alongside the source holon, and `prov:qualifiedAssociation` to a `prov:Association` with `prov:agent` the agent and `prov:hadPlan` the specification. `prov:wasAssociatedWith` stays. The association is minted as `urn:prov:association:<id>`, with the activity's `<id>`, rather than as a blank node: holonic's provenance contains no blank nodes, and a minted IRI survives export and a later `DELETE DATA`.
+- `rollback_traversal` selects the specification as the activity's `prov:used` value that declares `cga:sourceHolon` in some graph. A registry carries no `rdfs:subClassOf` triples, so a portal typed `cga:TransformPortal` is not found by `a cga:TraversalSpecification`, while every specification declares `cga:sourceHolon`. An activity names a specification when it has a `prov:qualifiedAssociation` with a `prov:hadPlan`, or a `prov:used` value other than the source holon its target `prov:wasDerivedFrom`. An activity that names none was recorded before 0.9.0 and falls back to the direct portal from its source to its target. An activity that names a specification no graph declares with `cga:sourceHolon`, because the portal or template was removed, raises `ValueError` and removes nothing, since the direct portal between the pair is not the specification the activity followed. `get_activity` and `last_traversal` prefer the `prov:used` value the target `prov:wasDerivedFrom`, which is how `COLLECT_TRAVERSALS` already paired source and target.
+
+Specified in R4.7 and R5.5, with R4.6 and R9.34 amended.
+
+**Alternatives considered.** (a) Make `cga:PortalTemplate` a subclass of `cga:Portal`; rejected because `cga:PortalShape` requires a `cga:targetHolon` and every portal reader would need to exclude the subclass. (b) Write a transient portal into the source boundary inside `traverse_template` and remove it after; rejected because that is the residue and interference the issue describes. (c) Copy `<specification> a cga:TraversalSpecification` into the context graph so rollback selects by type within one graph; rejected because it duplicates a registry assertion into every context graph, and `remove_portal` deletes a portal's subject triples from every graph, which would erase the copy. (d) Locate the specification through `prov:hadPlan`; rejected as the rollback anchor because PROV-O requires an agent on the association, while `prov:used` holds for any activity. (e) A blank-node association; rejected for the reasons above.
+
+**Upper-ontology alignment.** OQ10 places upper-ontology alignment in optional modules, and no alignment module exists in `src/holonic/ontology/`, so `cga.ttl` gains no BFO or CCO term. The intended mapping for that module is: `cga:TraversalSpecification` as a subclass of the CCO class labeled "Directive Information Content Entity"; a traversal activity as a BFO "process"; and the specification related to the activity by the CCO property labeled "prescribes". The IRIs are to be verified against the CCO and BFO releases the module pins.
+
+**Implications.** Each change to the graph contract adds a triple or widens a declaration:
+
+- A portal written by `add_portal` keeps every class it inferred before, since `cga:targetHolon` keeps the domain `cga:Portal`, and gains `cga:TraversalSpecification` and `prov:Plan`. One inference is removed: a resource carrying `cga:constructQuery` is no longer inferred to be a `cga:TransformPortal`. That inference was false for pipeline steps and for icon or sealed portals carrying a query, and no library operation applies RDFS inference to the registry.
+- A SPARQL reader outside holonic that selects `?activity prov:used ?source` for a traversal now receives two rows per activity recorded from 0.9.0, one of them the specification. `MIGRATION.md` gives the join that selects the source.
+- `cga:PortalTemplateShape` requires at least one `cga:constructQuery`, and `traverse_template` runs the first the store returns, as `traverse_portal` does for a portal.
+- `remove_holon` removes a template whose `cga:sourceHolon` is the removed holon, through the same query that removes its portals. A template declared in the removed holon's boundary graph with another source keeps its registry mirror; `remove_portal_template` removes it. Such a template stays discoverable and traversable after the holon whose boundary graph holds it is removed.
+- `traverse_portal` raises `ValueError` for a resource that any graph types `cga:PortalTemplate`, and `remove_portal` returns `False` for it. This is the rule by which portal discovery excludes a template. `remove_portal_template` returns `False` for a resource that no graph types `cga:PortalTemplate`.
+- `traverse_template` does not read `cga:isTraversable`, `cga:SealedPortal`, or `cga:IconPortal` declared on a template, so a template carrying any of them is traversed and injects.
+- `traverse_template` does not require the target to be a registered holon. For an unregistered target IRI it injects into `<target>/interior` and registers that graph with `cga:hasInterior`.

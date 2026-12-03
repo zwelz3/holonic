@@ -29,6 +29,7 @@ import holonic.sparql as Q
 _FILLS = {
     "activity_iri": "urn:x:1",
     "agent_iri": "urn:x:1",
+    "association_iri": "urn:x:1",
     "class_iri": "urn:x:1",
     "context_graph": "urn:x:1",
     "from_holon": "urn:x:1",
@@ -38,6 +39,7 @@ _FILLS = {
     "registry_iri": "urn:x:1",
     "source_iri": "urn:x:1",
     "spec_iri": "urn:x:1",
+    "specification_iri": "urn:x:1",
     "target_iri": "urn:x:1",
     "role": "InteriorRole",
     "graph_values": "<urn:g:1>",

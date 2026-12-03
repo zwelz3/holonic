@@ -7,6 +7,50 @@ introduces. Sections are newest-first.
 
 ## 0.8.x → 0.9.0
 
+### Traversal activities use their portal or template (#60)
+
+A traversal activity recorded by `traverse()`, `traverse_template()`, or
+`record_traversal()` now carries two `prov:used` values, the source holon and
+the portal or template, and a qualified association:
+
+```turtle
+<urn:prov:traversal:abc> prov:used <urn:holon:source> , <urn:portal:p> ;
+    prov:qualifiedAssociation <urn:prov:association:abc> .
+<urn:prov:association:abc> a prov:Association ;
+    prov:agent <urn:agent:a> ;
+    prov:hadPlan <urn:portal:p> .
+```
+
+A SPARQL query of your own that reads `?activity prov:used ?source` for a
+traversal now matches the portal too. Select the source holon by the
+derivation the activity records in the same graph:
+
+```sparql
+GRAPH ?g {
+    ?activity prov:used ?source ; prov:generated ?target .
+    ?target prov:wasDerivedFrom ?source .
+}
+```
+
+`collect_audit_trail()`, `get_activity()`, and `last_traversal()` already
+select the source this way. `rollback_traversal()` reads the portal from the
+activity, so where two portals join the same pair of holons it re-runs the one
+the activity used rather than whichever `find_portal()` returned. Activities
+recorded before 0.9.0 roll back as before. An activity recorded from 0.9.0
+whose portal or template has since been removed raises `ValueError` and
+removes nothing. Roll back before removing the portal or template.
+
+`cga:sourceHolon` and `cga:servesCapability` now have the domain
+`cga:TraversalSpecification`, a superclass of `cga:Portal`, and
+`cga:constructQuery` has the domain `cga:TraversalSpecification` or
+`cga:ProjectionPipelineStep`. Under RDFS inference a portal keeps every class
+it had, since `cga:targetHolon` still has the domain `cga:Portal`, except that
+carrying `cga:constructQuery` no longer implies `cga:TransformPortal`.
+
+Per-run portals can be replaced by portal templates: declare the template once
+with `add_portal_template()` and call `traverse_template(template, target)` in
+each run instead of `add_portal()`, `traverse()`, and `remove_portal()`.
+
 ### `remove_holon` keeps layer graphs other holons register (#59)
 
 `remove_holon()` no longer deletes a layer graph that another holon also
@@ -22,6 +66,34 @@ The check for another registration reads binding triples in every named graph
 and for any subject, so a binding triple outside the registry (for example in
 an export graph) keeps a layer graph after every holon that registers it is
 removed.
+
+### `find_path` and `traverse` honor sealed, closed, and icon portals (#58)
+
+`find_path()` no longer returns a route through a `cga:SealedPortal` or a
+portal declaring `cga:isTraversable false`. Where such a portal was the only
+route, `find_path()` now returns `None` and `traverse_path()` raises
+`ValueError`. Pass `include_blocked=True` to `find_path()` to see those routes.
+
+`traverse_portal()` and `traverse()` raise `SealedPortalError` for a portal
+declaring `cga:isTraversable false`, which they previously traversed. Remove
+the declaration, or set it to `true`, to traverse such a portal.
+
+`rollback_traversal()` and `dry_run()` run the portal through
+`traverse_portal()`, so they raise `SealedPortalError` for the same portals. A
+traversal recorded while its portal was open cannot be rolled back after the
+portal is sealed or marked `cga:isTraversable false`. Roll back before
+blocking the portal, or lift the declaration for the rollback.
+
+`traverse_path()` traverses the portals that `find_path()` returned. Where a
+blocked portal and an open portal link the same two holons, it uses the open
+one. `traverse(source, target)` still resolves one portal for the pair through
+`find_portal()` and raises `SealedPortalError` if that portal is blocked.
+
+`traverse()` on a `cga:IconPortal` returns an empty graph where it raised
+`ValueError`. It injects nothing, registers no interior on the target, and
+records no traversal activity. With `validate=True` and an `agent_iri` it
+records the validation activity in the target's context graph, as for any
+other portal.
 
 ### `fail_on_breach` rejects injected types no shape targets (#50)
 

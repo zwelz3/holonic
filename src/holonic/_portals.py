@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import logging
 from collections import deque
+from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
 from holonic import sparql as Q
@@ -36,12 +37,39 @@ from holonic import sparql as Q
 # body executes. It must also be the *same* object the facade's wrapper
 # forwards, because "was this argument passed?" is an identity check.
 from holonic.client import _SENTINEL  # noqa: E402
-from holonic.model import PortalInfo
+from holonic.model import PortalInfo, PortalTemplateInfo
 
 if TYPE_CHECKING:
     from holonic.client import HolonicDataset
 
 log = logging.getLogger(__name__)
+
+
+def _split_prefixes(extra_ttl: str | None) -> tuple[str, str]:
+    """Split caller Turtle into its ``@prefix`` lines and the remaining body.
+
+    The prefix lines go at the top of the combined block, because Turtle
+    requires a prefix declaration before any triple that uses it.
+    """
+    prefixes = ""
+    body = ""
+    for line in (extra_ttl or "").splitlines():
+        stripped = line.strip()
+        if stripped.lower().startswith("@prefix") and stripped.endswith("."):
+            prefixes += line + "\n"
+        else:
+            body += line + "\n"
+    return prefixes, body
+
+
+def _template_info(template_iri: str, row: dict) -> PortalTemplateInfo:
+    return PortalTemplateInfo(
+        iri=template_iri,
+        source_iri=row["source"],
+        label=row.get("label"),
+        construct_query=row.get("query"),
+        source_layer=row.get("layer"),
+    )
 
 
 class PortalRegistry:
@@ -151,18 +179,7 @@ class PortalRegistry:
         # TODO to_pithy_id
         lbl = label or f"{source_iri} -> {target_iri}"
 
-        # Extract any @prefix lines from extra_ttl so they can be placed
-        # at the top of the combined Turtle block (prefix declarations
-        # must precede any triples in Turtle syntax).
-        extra_prefixes = ""
-        extra_body = ""
-        if extra_ttl:
-            for line in extra_ttl.splitlines():
-                stripped = line.strip()
-                if stripped.lower().startswith("@prefix") and stripped.endswith("."):
-                    extra_prefixes += line + "\n"
-                else:
-                    extra_body += line + "\n"
+        extra_prefixes, extra_body = _split_prefixes(extra_ttl)
 
         ttl = f"""
             @prefix cga:  <urn:holonic:ontology:> .
@@ -185,6 +202,92 @@ class PortalRegistry:
         self._ds.backend.parse_into(self._ds.registry_iri, ttl, "turtle")
         self._ds._maybe_refresh(graph_iri)
         return portal_iri
+
+    def add_portal_template(
+        self,
+        template_iri: str,
+        holon_iri: str,
+        source_iri: str,
+        construct_query: str,
+        *,
+        source_layer: str | None = None,
+        capabilities: Iterable[str] = (),
+        extra_ttl: str | None = None,
+        label: str | None = None,
+        graph_iri: str | None = None,
+    ) -> str:
+        """Declare a portal template in the boundary graph of ``holon_iri``.
+
+        See :meth:`holonic.client.HolonicDataset.add_portal_template`.
+
+        .. versionadded:: 0.9.0
+        """
+        from holonic.client import _escape_ttl, _type_term, _validate_iri
+
+        _validate_iri(template_iri, "template_iri")
+        _validate_iri(holon_iri, "holon_iri")
+        _validate_iri(source_iri, "source_iri")
+        capability_iris = list(capabilities)
+        for capability in capability_iris:
+            _validate_iri(capability, "capabilities")
+        if graph_iri:
+            _validate_iri(graph_iri, "graph_iri")
+        graph_iri = graph_iri or f"{holon_iri}/boundary"
+        lbl = label or f"{source_iri} -> ?"
+        extra_prefixes, extra_body = _split_prefixes(extra_ttl)
+        escaped_query = construct_query.replace("\\", "\\\\").replace('"', '\\"')
+
+        ttl = f"""
+            @prefix cga:  <urn:holonic:ontology:> .
+            @prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+            {extra_prefixes}
+            <{template_iri}> a cga:PortalTemplate ;
+                cga:sourceHolon <{source_iri}> ;
+                rdfs:label "{_escape_ttl(lbl)}\""""
+        ttl += f' ;\n                cga:constructQuery """{escaped_query}"""'
+        if source_layer is not None:
+            ttl += f" ;\n                cga:sourceLayer {_type_term(source_layer, 'source_layer')}"
+        for capability in capability_iris:
+            ttl += f" ;\n                cga:servesCapability <{capability}>"
+        ttl += " .\n"
+        if extra_body.strip():
+            ttl += extra_body + "\n"
+
+        self._ds.backend.parse_into(graph_iri, ttl, "turtle")
+        self._ds.backend.parse_into(self._ds.registry_iri, ttl, "turtle")
+        self._ds._maybe_refresh(graph_iri)
+        return template_iri
+
+    def find_portal_templates(self, *, capability: str | None = None) -> list[PortalTemplateInfo]:
+        """Discover portal templates, optionally those serving ``capability``.
+
+        .. versionadded:: 0.9.0
+        """
+        from holonic.client import _bind_iri
+
+        if capability is None:
+            rows = self._ds.backend.query(Q.FIND_PORTAL_TEMPLATES)
+        else:
+            rows = self._ds.backend.query(
+                Q.FIND_PORTAL_TEMPLATES_SERVING,
+                capability=_bind_iri(capability, "capability"),
+            )
+        templates: dict[str, PortalTemplateInfo] = {}
+        for r in rows:
+            templates.setdefault(str(r["template"]), _template_info(str(r["template"]), r))
+        return list(templates.values())
+
+    def get_portal_template(self, template_iri: str) -> PortalTemplateInfo | None:
+        """Return the template declared at ``template_iri``, or None.
+
+        .. versionadded:: 0.9.0
+        """
+        from holonic.client import _bind_iri
+
+        rows = self._ds.backend.query(
+            Q.GET_PORTAL_TEMPLATE, template=_bind_iri(template_iri, "template_iri")
+        )
+        return _template_info(template_iri, rows[0]) if rows else None
 
     def remove_portal(self, portal_iri: str) -> bool:
         """Remove a portal from the dataset.
@@ -218,13 +321,44 @@ class PortalRegistry:
 
         When ``metadata_updates="eager"``, metadata for each affected
         graph is refreshed after the removal.
+
+        .. versionchanged:: 0.9.0
+           Returns ``False`` and removes nothing for an IRI that any
+           graph types ``cga:PortalTemplate``.
         """
-        # Find every graph containing triples about this portal
+        from holonic.client import _bind_iri
+
+        if self._ds.backend.ask(Q.IS_PORTAL_TEMPLATE, template=_bind_iri(portal_iri, "portal_iri")):
+            return False
+        return self.remove_traversal_specification(portal_iri)
+
+    def remove_portal_template(self, template_iri: str) -> bool:
+        """Remove a portal template's triples from every graph that holds them.
+
+        Returns ``False`` and removes nothing when no graph types
+        ``template_iri`` ``cga:PortalTemplate``.
+
+        .. versionadded:: 0.9.0
+        """
+        from holonic.client import _bind_iri
+
+        if not self._ds.backend.ask(
+            Q.IS_PORTAL_TEMPLATE, template=_bind_iri(template_iri, "template_iri")
+        ):
+            return False
+        return self.remove_traversal_specification(template_iri)
+
+    def remove_traversal_specification(self, specification_iri: str) -> bool:
+        """Remove a portal's or template's triples, whichever the IRI names.
+
+        Returns ``True`` if any graph held triples with ``specification_iri``
+        as subject.
+        """
         rows = list(
             self._ds.backend.query(
                 f"""
             SELECT DISTINCT ?g WHERE {{
-                GRAPH ?g {{ <{portal_iri}> ?p ?o }}
+                GRAPH ?g {{ <{specification_iri}> ?p ?o }}
             }}
             """
             )
@@ -234,12 +368,12 @@ class PortalRegistry:
 
         affected_graphs = [str(r["g"]) for r in rows]
 
-        # Delete all triples with the portal as subject in each graph
+        # Delete all triples with the specification as subject in each graph
         for g in affected_graphs:
             self._ds.backend.update(
                 f"""
                 DELETE WHERE {{
-                    GRAPH <{g}> {{ <{portal_iri}> ?p ?o }}
+                    GRAPH <{g}> {{ <{specification_iri}> ?p ?o }}
                 }}
                 """
             )
@@ -252,7 +386,7 @@ class PortalRegistry:
             self._ds.backend.update(
                 f"""
                 DELETE WHERE {{
-                    GRAPH <{self._ds.registry_iri}> {{ <{portal_iri}> ?p ?o }}
+                    GRAPH <{self._ds.registry_iri}> {{ <{specification_iri}> ?p ?o }}
                 }}
                 """
             )
@@ -408,6 +542,7 @@ class PortalRegistry:
         *,
         limit: int | None = None,
         offset: int | None = None,
+        capability: str | None = None,
     ):
         """Yield portals originating from a holon.
 
@@ -417,21 +552,30 @@ class PortalRegistry:
             Maximum number of portals to yield.
         offset :
             Number of portals to skip.
+        capability :
+            If given, yield only portals declaring
+            ``cga:servesCapability`` this capability IRI.
 
         Yields:
         ------
         PortalInfo
 
         .. versionadded:: 0.5.0
+        .. versionchanged:: 0.9.0
+           Added ``capability``.
         """
         from holonic.client import _bind_iri
 
+        bindings = {"source": _bind_iri(source_iri, "source_iri")}
         q = Q.FIND_PORTALS_FROM
+        if capability is not None:
+            q = Q.FIND_PORTALS_FROM_SERVING
+            bindings["capability"] = _bind_iri(capability, "capability")
         if limit is not None:
             q += f"\nLIMIT {int(limit)}"
         if offset is not None:
             q += f"\nOFFSET {int(offset)}"
-        for r in self._ds.backend.query(q, source=_bind_iri(source_iri, "source_iri")):
+        for r in self._ds.backend.query(q, **bindings):
             yield PortalInfo(
                 iri=r["portal"],
                 source_iri=source_iri,
@@ -447,13 +591,16 @@ class PortalRegistry:
         *,
         limit: int | None = None,
         offset: int | None = None,
+        capability: str | None = None,
     ) -> list[PortalInfo]:
         """Discover portals originating from a holon.  Pure SPARQL.
 
         Returns a materialized list. For lazy iteration, use
         :meth:`iter_portals_from`.
         """
-        return list(self.iter_portals_from(source_iri, limit=limit, offset=offset))
+        return list(
+            self.iter_portals_from(source_iri, limit=limit, offset=offset, capability=capability)
+        )
 
     def iter_portals_to(
         self,
@@ -533,15 +680,38 @@ class PortalRegistry:
         self,
         source_iri: str,
         target_iri: str,
+        *,
+        include_blocked: bool = False,
+        capability: str | None = None,
     ) -> list[PortalInfo] | None:
         """Find a portal chain via BFS over the SPARQL-discovered portal graph.
 
         Returns a list of PortalInfo forming a path, or None if unreachable.
+        A path never crosses a ``cga:SealedPortal`` or a portal declaring
+        ``cga:isTraversable false`` unless ``include_blocked`` is True.
+        With ``capability``, every portal on the path declares
+        ``cga:servesCapability`` that capability IRI.
+
+        .. versionchanged:: 0.9.0
+           Skips sealed and non-traversable portals by default. Added
+           ``include_blocked`` and ``capability``.
         """
-        # Fetch all portals in one query
-        rows = self._ds.backend.query(Q.ALL_PORTALS)
+        from holonic.client import _bind_iri
+
+        serving: set[str] | None = None
+        if capability is not None:
+            serving = {
+                str(r["portal"])
+                for r in self._ds.backend.query(
+                    Q.PORTALS_SERVING_CAPABILITY,
+                    capability=_bind_iri(capability, "capability"),
+                )
+            }
+        rows = self._ds.backend.query(Q.ALL_PORTALS if include_blocked else Q.TRAVERSABLE_PORTALS)
         adj: dict[str, list[PortalInfo]] = {}
         for r in rows:
+            if serving is not None and str(r["portal"]) not in serving:
+                continue
             p = PortalInfo(
                 iri=r["portal"],
                 source_iri=r["source"],

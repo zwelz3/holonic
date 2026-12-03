@@ -186,3 +186,66 @@ class TestFusekiRoundTrip:
         graphs = backend.list_named_graphs()
         assert "urn:g:alpha" in graphs
         assert "urn:g:beta" in graphs
+
+
+class TestFusekiPortalTraversability:
+    """Portal declarations hold on Fuseki as on rdflib (holonic#58)."""
+
+    def test_find_path_and_traverse_honor_portal_declarations(self, backend):
+        from holonic import HolonicDataset
+        from holonic.model import SealedPortalError
+        from holonic.test.test_portal import add_traversability_fixture
+
+        ds = HolonicDataset(backend)
+        add_traversability_fixture(ds)
+
+        path = ds.find_path("urn:holon:src", "urn:holon:dst")
+        assert [str(p.iri) for p in path] == [
+            "urn:portal:open-1",
+            "urn:portal:open-2",
+            "urn:portal:open-3",
+        ]
+        with pytest.raises(SealedPortalError):
+            ds.traverse("urn:holon:src", "urn:holon:dst")
+        with pytest.raises(SealedPortalError):
+            ds.traverse("urn:holon:src", "urn:holon:closed-hop")
+        projected, _ = ds.traverse("urn:holon:src", "urn:holon:icon-target")
+        assert len(projected) == 0
+        projected, _ = ds.traverse("urn:holon:src", "urn:holon:a")
+        assert len(projected) == 1
+
+
+class TestFusekiPortalTemplates:
+    """Template traversal, its provenance, and rollback hold on Fuseki (holonic#60)."""
+
+    def test_template_traversals_inject_record_and_roll_back(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_portal import (
+            TEMPLATE,
+            activity_into,
+            add_template_fixture,
+            graph_triples,
+        )
+
+        ds = HolonicDataset(backend)
+        add_template_fixture(ds)
+        assert [t.iri for t in ds.find_portal_templates(capability="urn:cap:review")] == [TEMPLATE]
+
+        for target in ("urn:holon:run-1", "urn:holon:run-2"):
+            ds.traverse_template(TEMPLATE, target, agent_iri="urn:agent:run")
+            assert len(graph_triples(ds, f"{target}/interior")) == 2
+        assert not ds.backend.graph_exists("urn:holon:records/boundary")
+        assert ds.find_path("urn:holon:records", "urn:holon:run-1") is None
+        assert ds.backend.ask(f"""
+            PREFIX prov: <http://www.w3.org/ns/prov#>
+            ASK {{ GRAPH <urn:holon:run-1/context> {{
+                ?activity prov:used <{TEMPLATE}> ;
+                    prov:qualifiedAssociation ?association .
+                ?association prov:hadPlan <{TEMPLATE}> .
+            }} }}
+        """)
+        assert ds.last_traversal("urn:holon:run-1").source_iri == "urn:holon:records"
+
+        assert ds.rollback_traversal(activity_into(ds, "urn:holon:run-1")) == 2
+        assert graph_triples(ds, "urn:holon:run-1/interior") == set()
+        assert len(graph_triples(ds, "urn:holon:run-2/interior")) == 2

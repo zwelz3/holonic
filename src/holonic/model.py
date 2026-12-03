@@ -149,6 +149,27 @@ class PortalInfo(_DictMixin):
 
 
 @dataclass
+class PortalTemplateInfo(_DictMixin):
+    """Descriptor for a discovered portal template.
+
+    A template names its source holon and CONSTRUCT query but no target;
+    :meth:`HolonicDataset.traverse_template` binds the target.
+
+    .. versionadded:: 0.9.0
+    """
+
+    iri: str
+    source_iri: str
+    label: str | None = None
+    construct_query: str | None = None
+    source_layer: str | None = None
+
+    def __repr__(self) -> str:
+        lbl = self.label or self.iri.rsplit(":", 1)[-1]
+        return f"PortalTemplate({lbl}: {self.source_iri} -> ?)"
+
+
+@dataclass
 class HolonInfo(_DictMixin):
     """Descriptor for a discovered holon."""
 
@@ -255,18 +276,31 @@ class SealedPortalError(HolonicError, ValueError):
     retained for backward compatibility with code that catches ``ValueError``
     from traverse_portal().
 
+    Also raised for a portal of any type that declares
+    ``cga:isTraversable false``; ``declared_not_traversable`` is then True.
+
     .. versionadded:: 0.6.0
     .. versionchanged:: 0.8.0
        Also derives from :class:`HolonicError`; existing ``except ValueError``
        handlers are unaffected.
+    .. versionchanged:: 0.9.0
+       Raised for ``cga:isTraversable false``.
     """
 
-    def __init__(self, portal_iri: str):
+    def __init__(self, portal_iri: str, *, declared_not_traversable: bool = False):
         self.portal_iri = portal_iri
-        super().__init__(
-            f"Portal {portal_iri} is sealed -- traversal is explicitly blocked. "
-            f"Reclassify to TransformPortal to enable traversal."
-        )
+        self.declared_not_traversable = declared_not_traversable
+        if declared_not_traversable:
+            message = (
+                f"Portal {portal_iri} declares cga:isTraversable false -- traversal is "
+                f"blocked. Set cga:isTraversable true to enable traversal."
+            )
+        else:
+            message = (
+                f"Portal {portal_iri} is sealed -- traversal is explicitly blocked. "
+                f"Reclassify to TransformPortal to enable traversal."
+            )
+        super().__init__(message)
 
 
 # ══════════════════════════════════════════════════════════════

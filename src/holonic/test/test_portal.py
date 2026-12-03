@@ -2,6 +2,8 @@
 
 import pytest
 
+from holonic.model import SealedPortalError
+
 
 class TestPortalDiscovery:
     def test_find_portals_from(self, ds_with_holons):
@@ -249,3 +251,648 @@ class TestTraversalDerivationProvenance:
         assert not ds_with_holons.backend.ask(f"""
             ASK {{ GRAPH ?g {{ ?s <{self.CGA_DERIVED}> ?o }} }}
         """)
+
+
+COPY_ALL = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+
+
+def add_traversability_fixture(ds):
+    """Four routes out of ``urn:holon:src``; only the three-hop one is open.
+
+    The sealed route (one hop) and the non-traversable route (two hops) are
+    shorter than the open route to ``urn:holon:dst``, and the icon portal
+    leads to a holon with no onward portal.
+    """
+    for name in ("src", "dst", "closed-hop", "a", "b", "icon-target"):
+        ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior(f"urn:holon:{name}", "")
+    ds.add_interior("urn:holon:src", "<urn:x> a <urn:T> .")
+    ds.add_portal(
+        "urn:portal:sealed", "urn:holon:src", "urn:holon:dst", portal_type="cga:SealedPortal"
+    )
+    ds.add_portal(
+        "urn:portal:closed",
+        "urn:holon:src",
+        "urn:holon:closed-hop",
+        COPY_ALL,
+        extra_ttl="<urn:portal:closed> cga:isTraversable false .",
+    )
+    ds.add_portal("urn:portal:closed-onward", "urn:holon:closed-hop", "urn:holon:dst", COPY_ALL)
+    ds.add_portal(
+        "urn:portal:icon", "urn:holon:src", "urn:holon:icon-target", portal_type="cga:IconPortal"
+    )
+    ds.add_portal("urn:portal:open-1", "urn:holon:src", "urn:holon:a", COPY_ALL)
+    ds.add_portal("urn:portal:open-2", "urn:holon:a", "urn:holon:b", COPY_ALL)
+    ds.add_portal("urn:portal:open-3", "urn:holon:b", "urn:holon:dst", COPY_ALL)
+
+
+class TestPortalTraversability:
+    """Sealed, non-traversable, and icon portals (holonic#58)."""
+
+    AGENT = "urn:agent:test"
+
+    @pytest.fixture
+    def portals(self, ds):
+        add_traversability_fixture(ds)
+        return ds
+
+    def test_find_path_takes_only_the_open_route(self, portals):
+        path = portals.find_path("urn:holon:src", "urn:holon:dst")
+        assert [str(p.iri) for p in path] == [
+            "urn:portal:open-1",
+            "urn:portal:open-2",
+            "urn:portal:open-3",
+        ]
+
+    def test_find_path_includes_blocked_portals_on_request(self, portals):
+        path = portals.find_path("urn:holon:src", "urn:holon:dst", include_blocked=True)
+        assert [str(p.iri) for p in path] == ["urn:portal:sealed"]
+
+    def test_find_path_skips_a_non_traversable_last_hop(self, portals):
+        assert portals.find_path("urn:holon:src", "urn:holon:closed-hop") is None
+
+    def test_find_path_crosses_an_icon_portal(self, portals):
+        path = portals.find_path("urn:holon:src", "urn:holon:icon-target")
+        assert [str(p.iri) for p in path] == ["urn:portal:icon"]
+
+    def test_traverse_sealed_portal_raises(self, portals):
+        with pytest.raises(SealedPortalError) as raised:
+            portals.traverse("urn:holon:src", "urn:holon:dst")
+        assert not raised.value.declared_not_traversable
+
+    def test_traverse_non_traversable_portal_raises(self, portals):
+        with pytest.raises(SealedPortalError, match="isTraversable") as raised:
+            portals.traverse("urn:holon:src", "urn:holon:closed-hop")
+        assert raised.value.declared_not_traversable
+        assert len(portals.backend.get_graph("urn:holon:closed-hop/interior")) == 0
+
+    def test_traverse_portal_non_traversable_raises(self, portals):
+        with pytest.raises(SealedPortalError):
+            portals.traverse_portal("urn:portal:closed")
+
+    def test_traversable_true_does_not_block(self, ds):
+        ds.add_holon("urn:holon:s", "S")
+        ds.add_interior("urn:holon:s", "<urn:x> a <urn:T> .")
+        ds.add_holon("urn:holon:t", "T")
+        ds.add_portal(
+            "urn:portal:open",
+            "urn:holon:s",
+            "urn:holon:t",
+            COPY_ALL,
+            extra_ttl="<urn:portal:open> cga:isTraversable true .",
+        )
+        projected, _ = ds.traverse("urn:holon:s", "urn:holon:t")
+        assert len(projected) == 1
+        assert [str(p.iri) for p in ds.find_path("urn:holon:s", "urn:holon:t")] == [
+            "urn:portal:open"
+        ]
+
+    def test_traverse_icon_portal_returns_empty_and_writes_nothing(self, portals):
+        before = len(portals.backend.get_graph("urn:holon:icon-target/interior"))
+        projected, membrane = portals.traverse(
+            "urn:holon:src", "urn:holon:icon-target", agent_iri=self.AGENT
+        )
+        assert len(projected) == 0
+        assert membrane is not None
+        assert len(portals.backend.get_graph("urn:holon:icon-target/interior")) == before
+        assert not portals.backend.ask("""
+            PREFIX prov: <http://www.w3.org/ns/prov#>
+            ASK { GRAPH ?g { <urn:holon:icon-target> prov:wasDerivedFrom ?source } }
+        """)
+
+    def test_traverse_portal_icon_returns_empty(self, portals):
+        assert len(portals.traverse_portal("urn:portal:icon")) == 0
+
+    def test_traverse_open_portal_injects(self, portals):
+        projected, _ = portals.traverse("urn:holon:src", "urn:holon:a")
+        assert len(projected) == 1
+        assert len(portals.backend.get_graph("urn:holon:a/interior")) == 1
+
+    def test_traverse_path_follows_the_open_route(self, portals):
+        hops = portals.traverse_path("urn:holon:src", "urn:holon:dst", validate=False)
+        assert len(hops) == 3
+        assert len(portals.backend.get_graph("urn:holon:dst/interior")) == 1
+
+    def test_traverse_icon_portal_registers_no_interior(self, ds):
+        ds.add_holon("urn:holon:s", "S")
+        ds.add_interior("urn:holon:s", "<urn:x> a <urn:T> .")
+        ds.add_holon("urn:holon:t", "T")
+        ds.add_portal("urn:portal:icon", "urn:holon:s", "urn:holon:t", portal_type="cga:IconPortal")
+        ds.traverse("urn:holon:s", "urn:holon:t", agent_iri=self.AGENT)
+        assert not ds.backend.ask("""
+            PREFIX cga: <urn:holonic:ontology:>
+            ASK { GRAPH ?g { <urn:holon:t> cga:hasInterior ?interior } }
+        """)
+
+
+VIA_OPEN = "CONSTRUCT { ?s <urn:via> <urn:portal:open> } WHERE { ?s a <urn:T> }"
+
+
+def add_blocked_portal(ds, kind):
+    if kind == "sealed":
+        ds.add_portal(
+            "urn:portal:blocked", "urn:holon:s", "urn:holon:t", portal_type="cga:SealedPortal"
+        )
+    else:
+        ds.add_portal(
+            "urn:portal:blocked",
+            "urn:holon:s",
+            "urn:holon:t",
+            COPY_ALL,
+            extra_ttl="<urn:portal:blocked> cga:isTraversable false .",
+        )
+
+
+@pytest.mark.parametrize("kind", ["closed", "sealed"])
+@pytest.mark.parametrize("blocked_first", [True, False])
+class TestTraversePathFollowsFoundPortals:
+    """A blocked and an open portal between one pair of holons (holonic#58)."""
+
+    @pytest.fixture
+    def parallel(self, ds, kind, blocked_first):
+        for name in ("origin", "s", "t"):
+            ds.add_holon(f"urn:holon:{name}", name)
+            ds.add_interior(f"urn:holon:{name}", "")
+        ds.add_interior("urn:holon:origin", "<urn:x> a <urn:T> .")
+        ds.add_interior("urn:holon:s", "<urn:y> a <urn:T> .")
+        ds.add_portal("urn:portal:lead-in", "urn:holon:origin", "urn:holon:s", COPY_ALL)
+        if blocked_first:
+            add_blocked_portal(ds, kind)
+        ds.add_portal("urn:portal:open", "urn:holon:s", "urn:holon:t", VIA_OPEN)
+        if not blocked_first:
+            add_blocked_portal(ds, kind)
+        return ds
+
+    def delivered(self, ds):
+        return {
+            (str(s), str(p), str(o)) for s, p, o in ds.backend.get_graph("urn:holon:t/interior")
+        }
+
+    def test_single_hop(self, parallel):
+        hops = parallel.traverse_path("urn:holon:s", "urn:holon:t", validate=False)
+        assert len(hops) == 1
+        assert self.delivered(parallel) == {("urn:y", "urn:via", "urn:portal:open")}
+
+    def test_last_hop_of_a_longer_path(self, parallel):
+        hops = parallel.traverse_path("urn:holon:origin", "urn:holon:t", validate=False)
+        assert len(hops) == 2
+        assert self.delivered(parallel) == {
+            ("urn:x", "urn:via", "urn:portal:open"),
+            ("urn:y", "urn:via", "urn:portal:open"),
+        }
+
+
+class TestCapabilityPortals:
+    """Portals restricted to the capability they serve (holonic#57)."""
+
+    COPY_ALL = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+
+    @pytest.fixture
+    def capabilities(self, ds):
+        """Two capabilities read from one source holon.
+
+        Review reaches ``work`` in one hop; assess reaches it in two, through
+        ``hop``, and alone reaches ``side``.
+        """
+        for name in ("src", "hop", "work", "side"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        for iri, source, target, capability in (
+            ("urn:portal:review", "src", "work", "review"),
+            ("urn:portal:assess-1", "src", "hop", "assess"),
+            ("urn:portal:assess-2", "hop", "work", "assess"),
+            ("urn:portal:assess-side", "src", "side", "assess"),
+        ):
+            ds.add_portal(
+                iri,
+                f"urn:holon:{source}",
+                f"urn:holon:{target}",
+                self.COPY_ALL,
+                extra_ttl=f"<{iri}> cga:servesCapability <urn:cap:{capability}> .",
+            )
+        return ds
+
+    def test_find_path_without_capability_takes_the_shortest_route(self, capabilities):
+        path = capabilities.find_path("urn:holon:src", "urn:holon:work")
+        assert [str(p.iri) for p in path] == ["urn:portal:review"]
+
+    def test_find_path_keeps_only_the_capability_portals(self, capabilities):
+        path = capabilities.find_path(
+            "urn:holon:src", "urn:holon:work", capability="urn:cap:assess"
+        )
+        assert [str(p.iri) for p in path] == ["urn:portal:assess-1", "urn:portal:assess-2"]
+
+    def test_find_path_without_a_serving_route_returns_none(self, capabilities):
+        assert (
+            capabilities.find_path("urn:holon:src", "urn:holon:side", capability="urn:cap:review")
+            is None
+        )
+
+    def test_find_portals_from_filters_by_capability(self, capabilities):
+        review = capabilities.find_portals_from("urn:holon:src", capability="urn:cap:review")
+        assess = capabilities.find_portals_from("urn:holon:src", capability="urn:cap:assess")
+        assert [str(p.iri) for p in review] == ["urn:portal:review"]
+        assert sorted(str(p.iri) for p in assess) == [
+            "urn:portal:assess-1",
+            "urn:portal:assess-side",
+        ]
+
+    def test_find_portals_from_pages_within_the_capability(self, capabilities):
+        page = capabilities.find_portals_from(
+            "urn:holon:src", capability="urn:cap:assess", limit=1, offset=1
+        )
+        assert len(page) == 1
+        assert str(page[0].iri) in {"urn:portal:assess-1", "urn:portal:assess-side"}
+
+    def test_serving_stated_outside_the_declaring_graph_is_ignored(self, capabilities):
+        capabilities.add_interior(
+            "urn:holon:side",
+            "<urn:portal:review> <urn:holonic:ontology:servesCapability> <urn:cap:assess> .",
+        )
+        expected = ["urn:portal:assess-1", "urn:portal:assess-side"]
+        found = capabilities.find_portals_from("urn:holon:src", capability="urn:cap:assess")
+        iterated = capabilities.iter_portals_from("urn:holon:src", capability="urn:cap:assess")
+        path = capabilities.find_path(
+            "urn:holon:src", "urn:holon:work", capability="urn:cap:assess"
+        )
+        assert sorted(str(p.iri) for p in found) == expected
+        assert sorted(str(p.iri) for p in iterated) == expected
+        assert [str(p.iri) for p in path] == ["urn:portal:assess-1", "urn:portal:assess-2"]
+
+    @pytest.mark.parametrize("declaring_graph", ["urn:holon:src/boundary", None])
+    def test_serving_stated_later_in_a_declaring_graph_matches(self, ds, declaring_graph):
+        ds.add_holon("urn:holon:src", "src")
+        ds.add_holon("urn:holon:work", "work")
+        ds.add_portal("urn:portal:late", "urn:holon:src", "urn:holon:work", self.COPY_ALL)
+        ds.backend.parse_into(
+            declaring_graph or ds.registry_iri,
+            "<urn:portal:late> <urn:holonic:ontology:servesCapability> <urn:cap:late> .",
+            "turtle",
+        )
+        found = ds.find_portals_from("urn:holon:src", capability="urn:cap:late")
+        iterated = ds.iter_portals_from("urn:holon:src", capability="urn:cap:late")
+        path = ds.find_path("urn:holon:src", "urn:holon:work", capability="urn:cap:late")
+        assert [str(p.iri) for p in found] == ["urn:portal:late"]
+        assert [str(p.iri) for p in iterated] == ["urn:portal:late"]
+        assert [str(p.iri) for p in path] == ["urn:portal:late"]
+
+    def test_unknown_capability_finds_nothing(self, capabilities):
+        assert capabilities.find_portals_from("urn:holon:src", capability="urn:cap:none") == []
+        assert (
+            capabilities.find_path("urn:holon:src", "urn:holon:work", capability="urn:cap:none")
+            is None
+        )
+
+
+TEMPLATE = "urn:template:records"
+TEMPLATE_QUERY = "CONSTRUCT { ?r a <urn:ex:Input> } WHERE { ?r a <urn:ex:Record> }"
+PROV = "http://www.w3.org/ns/prov#"
+
+
+def add_template_fixture(ds):
+    """A source holon read by a template that a separate service holon offers.
+
+    ``run-1`` and ``run-2`` stand for per-run working holons; nothing in the
+    fixture links them to the source.
+    """
+    ds.add_holon("urn:holon:records", "Records")
+    ds.add_interior(
+        "urn:holon:records",
+        "<urn:rec:1> a <urn:ex:Record> . <urn:rec:2> a <urn:ex:Record> .",
+    )
+    ds.add_holon("urn:holon:review", "Review service")
+    for name in ("run-1", "run-2"):
+        ds.add_holon(f"urn:holon:{name}", name)
+    ds.add_portal_template(
+        TEMPLATE,
+        "urn:holon:review",
+        "urn:holon:records",
+        TEMPLATE_QUERY,
+        capabilities=["urn:cap:review"],
+    )
+
+
+def graph_triples(ds, graph_iri):
+    if not ds.backend.graph_exists(graph_iri):
+        return set()
+    return set(ds.backend.get_graph(graph_iri))
+
+
+def activity_into(ds, target_iri):
+    rows = ds.backend.query(f"""
+        PREFIX prov: <{PROV}>
+        SELECT ?activity WHERE {{
+            GRAPH ?g {{ ?activity a prov:Activity ; prov:generated <{target_iri}> }}
+        }}
+    """)
+    assert len(rows) == 1
+    return str(rows[0]["activity"])
+
+
+class TestPortalTemplates:
+    """A template traversed into targets bound per call (holonic#60)."""
+
+    AGENT = "urn:agent:run"
+
+    @pytest.fixture
+    def templated(self, ds):
+        add_template_fixture(ds)
+        return ds
+
+    def test_declaration_is_discoverable_by_capability(self, templated):
+        templated.add_portal_template(
+            "urn:template:other",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            source_layer="cga:InteriorRole",
+            capabilities=["urn:cap:other"],
+        )
+        assert [t.iri for t in templated.find_portal_templates()] == [
+            "urn:template:other",
+            TEMPLATE,
+        ]
+        serving = templated.find_portal_templates(capability="urn:cap:review")
+        assert [t.iri for t in serving] == [TEMPLATE]
+        assert serving[0].source_iri == "urn:holon:records"
+        assert serving[0].construct_query == TEMPLATE_QUERY
+        other = templated.get_portal_template("urn:template:other")
+        assert other.source_layer == "urn:holonic:ontology:InteriorRole"
+        assert templated.get_portal_template("urn:template:missing") is None
+
+    def test_declaration_is_written_to_the_offering_holon(self, templated):
+        assert templated.backend.ask(f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            ASK {{ GRAPH <urn:holon:review/boundary> {{
+                <{TEMPLATE}> a cga:PortalTemplate ;
+                    cga:sourceHolon <urn:holon:records> ;
+                    cga:servesCapability <urn:cap:review> .
+            }} }}
+        """)
+        assert not templated.backend.graph_exists("urn:holon:records/boundary")
+
+    def test_traversals_into_two_targets_inject_into_each(self, templated):
+        for target in ("urn:holon:run-1", "urn:holon:run-2"):
+            projected, _ = templated.traverse_template(TEMPLATE, target, agent_iri=self.AGENT)
+            assert len(projected) == 2
+            assert len(graph_triples(templated, f"{target}/interior")) == 2
+
+    def test_traversals_leave_no_residue_in_the_source_or_declaration(self, templated):
+        """Two runs of one template, as two concurrent working holons would."""
+        records = {
+            g: graph_triples(templated, g)
+            for g in ("urn:holon:records/boundary", "urn:holon:records/interior")
+        }
+        declaration = graph_triples(templated, "urn:holon:review/boundary")
+        registry = graph_triples(templated, templated.registry_iri)
+
+        templated.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
+        templated.traverse_template(TEMPLATE, "urn:holon:run-2", agent_iri=self.AGENT)
+
+        for graph_iri, before in records.items():
+            assert graph_triples(templated, graph_iri) == before
+        assert graph_triples(templated, "urn:holon:review/boundary") == declaration
+        assert not templated.backend.ask("""
+            PREFIX cga: <urn:holonic:ontology:>
+            ASK { GRAPH ?g { ?portal cga:targetHolon ?target } }
+        """)
+        added = graph_triples(templated, templated.registry_iri) - registry
+        assert all(str(s).startswith("urn:holon:run-") for s, _, _ in added)
+        assert not {TEMPLATE, "urn:holon:records"} & {str(o) for _, _, o in added}
+
+    def test_activity_names_the_template_target_and_plan(self, templated):
+        templated.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
+        assert templated.backend.ask(f"""
+            PREFIX prov: <{PROV}>
+            ASK {{ GRAPH <urn:holon:run-1/context> {{
+                ?activity a prov:Activity ;
+                    prov:used <{TEMPLATE}> , <urn:holon:records> ;
+                    prov:generated <urn:holon:run-1> ;
+                    prov:wasAssociatedWith <{self.AGENT}> ;
+                    prov:qualifiedAssociation ?association .
+                ?association a prov:Association ;
+                    prov:agent <{self.AGENT}> ;
+                    prov:hadPlan <{TEMPLATE}> .
+                <urn:holon:run-1> prov:wasDerivedFrom <urn:holon:records> .
+            }} }}
+        """)
+
+    def test_audit_reads_the_source_holon_not_the_template(self, templated):
+        templated.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
+        trail = templated.collect_audit_trail(kind="traversal")
+        assert [(t.source_iri, t.target_iri) for t in trail.traversals] == [
+            ("urn:holon:records", "urn:holon:run-1")
+        ]
+        activity = templated.get_activity(trail.traversals[0].activity_iri)
+        assert activity.source_iri == "urn:holon:records"
+        assert templated.last_traversal("urn:holon:run-1").source_iri == "urn:holon:records"
+
+    def test_rollback_removes_one_targets_injection(self, templated):
+        templated.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
+        templated.traverse_template(TEMPLATE, "urn:holon:run-2", agent_iri=self.AGENT)
+        removed = templated.rollback_traversal(activity_into(templated, "urn:holon:run-1"))
+        assert removed == 2
+        assert graph_triples(templated, "urn:holon:run-1/interior") == set()
+        assert len(graph_triples(templated, "urn:holon:run-2/interior")) == 2
+
+    def test_fail_on_breach_removes_the_injection(self, templated):
+        from holonic.model import MembraneBreachError
+
+        templated.add_boundary(
+            "urn:holon:run-1",
+            "<urn:shape:Input> a sh:NodeShape ; sh:targetClass <urn:ex:Input> ; "
+            "sh:property [ sh:path rdfs:label ; sh:minCount 1 ] .",
+        )
+        with pytest.raises(MembraneBreachError):
+            templated.traverse_template(TEMPLATE, "urn:holon:run-1", fail_on_breach=True)
+        assert graph_triples(templated, "urn:holon:run-1/interior") == set()
+
+    def test_source_layer_selects_the_interior_over_a_projection(self, templated):
+        templated.add_projection("urn:holon:records", "<urn:rec:public> a <urn:ex:Record> .")
+        projected, _ = templated.traverse_template(TEMPLATE, "urn:holon:run-1", validate=False)
+        assert {str(s) for s in projected.subjects()} == {"urn:rec:public"}
+
+        templated.add_portal_template(
+            "urn:template:interior",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            source_layer="cga:InteriorRole",
+        )
+        projected, _ = templated.traverse_template(
+            "urn:template:interior", "urn:holon:run-2", validate=False
+        )
+        assert {str(s) for s in projected.subjects()} == {"urn:rec:1", "urn:rec:2"}
+
+    def test_discovery_and_path_finding_never_return_a_template(self, templated):
+        templated.add_portal_template(
+            "urn:template:malformed",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            extra_ttl="<urn:template:malformed> cga:targetHolon <urn:holon:run-1> .",
+        )
+        assert templated.find_portals_from("urn:holon:records") == []
+        assert templated.find_portals_to("urn:holon:run-1") == []
+        assert templated.find_portal("urn:holon:records", "urn:holon:run-1") is None
+        assert templated.find_path("urn:holon:records", "urn:holon:run-1") is None
+        assert (
+            templated.find_path("urn:holon:records", "urn:holon:run-1", include_blocked=True)
+            is None
+        )
+        assert templated.list_portals() == []
+        with pytest.raises(ValueError, match="No direct portal"):
+            templated.traverse("urn:holon:records", "urn:holon:run-1")
+
+    def test_traverse_template_rejects_a_portal(self, ds_with_holons):
+        with pytest.raises(ValueError, match="Portal template urn:portal:src-to-tgt not found"):
+            ds_with_holons.traverse_template("urn:portal:src-to-tgt", "urn:holon:target")
+
+    def test_remove_holon_removes_templates_reading_it(self, templated):
+        templated.remove_holon("urn:holon:records")
+        assert templated.find_portal_templates() == []
+
+    def test_remove_portal_template(self, templated):
+        assert templated.remove_portal_template(TEMPLATE)
+        assert templated.find_portal_templates() == []
+        assert not templated.remove_portal_template(TEMPLATE)
+
+    def test_capability_stated_outside_the_declaring_graph_is_ignored(self, templated):
+        templated.add_portal_template(
+            "urn:template:other", "urn:holon:review", "urn:holon:records", TEMPLATE_QUERY
+        )
+        templated.add_interior(
+            "urn:holon:run-1",
+            "<urn:template:other> <urn:holonic:ontology:servesCapability> <urn:cap:review> .",
+        )
+        serving = templated.find_portal_templates(capability="urn:cap:review")
+        assert [t.iri for t in serving] == [TEMPLATE]
+
+    @pytest.mark.parametrize("declaring_graph", ["urn:holon:review/boundary", None])
+    def test_capability_stated_later_in_a_declaring_graph_matches(self, templated, declaring_graph):
+        templated.backend.parse_into(
+            declaring_graph or templated.registry_iri,
+            f"<{TEMPLATE}> <urn:holonic:ontology:servesCapability> <urn:cap:late> .",
+            "turtle",
+        )
+        serving = templated.find_portal_templates(capability="urn:cap:late")
+        assert [t.iri for t in serving] == [TEMPLATE]
+
+    def test_traverse_portal_rejects_a_template(self, templated):
+        with pytest.raises(ValueError, match="is a cga:PortalTemplate.*traverse_template"):
+            templated.traverse_portal(TEMPLATE, inject_into="urn:holon:run-1/interior")
+        assert graph_triples(templated, "urn:holon:run-1/interior") == set()
+
+    def test_remove_portal_leaves_a_template(self, templated):
+        assert not templated.remove_portal(TEMPLATE)
+        assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE]
+
+    def test_remove_portal_template_leaves_a_portal(self, ds_with_holons):
+        assert not ds_with_holons.remove_portal_template("urn:portal:src-to-tgt")
+        assert ds_with_holons.find_portal("urn:holon:source", "urn:holon:target") is not None
+
+
+class TestTraversalSpecificationProvenance:
+    """A portal traversal names its portal, and old activities still roll back."""
+
+    AGENT = "urn:agent:test"
+
+    OTHER_QUERY = "CONSTRUCT { ?r <urn:ex:other> 'x' } WHERE { ?r a <urn:ex:Record> }"
+
+    def test_portal_traversal_names_the_portal(self, ds_with_holons):
+        ds_with_holons.traverse(
+            "urn:holon:source", "urn:holon:target", validate=False, agent_iri=self.AGENT
+        )
+        assert ds_with_holons.backend.ask(f"""
+            PREFIX prov: <{PROV}>
+            ASK {{ GRAPH <urn:holon:target/context> {{
+                ?activity prov:used <urn:portal:src-to-tgt> , <urn:holon:source> ;
+                    prov:generated <urn:holon:target> ;
+                    prov:qualifiedAssociation ?association .
+                ?association a prov:Association ;
+                    prov:agent <{self.AGENT}> ;
+                    prov:hadPlan <urn:portal:src-to-tgt> .
+            }} }}
+        """)
+
+    def test_rollback_uses_the_recorded_portal(self, ds_with_holons):
+        """Two portals join one pair; rollback re-runs the one the activity used."""
+        ds_with_holons.add_interior("urn:holon:target", "")
+        ds_with_holons.add_portal(
+            "urn:portal:names-only",
+            "urn:holon:source",
+            "urn:holon:target",
+            "PREFIX src: <urn:src:> CONSTRUCT { ?r <urn:x:named> ?n } WHERE { ?r src:name ?n }",
+        )
+        activity = ds_with_holons.record_traversal(
+            "urn:portal:names-only", "urn:holon:source", "urn:holon:target", self.AGENT
+        )
+        ds_with_holons.traverse_portal(
+            "urn:portal:names-only", inject_into="urn:holon:target/interior"
+        )
+        ds_with_holons.traverse_portal(
+            "urn:portal:src-to-tgt", inject_into="urn:holon:target/interior"
+        )
+        before = len(graph_triples(ds_with_holons, "urn:holon:target/interior"))
+
+        assert ds_with_holons.rollback_traversal(activity) == 2
+        assert len(graph_triples(ds_with_holons, "urn:holon:target/interior")) == before - 2
+
+    def test_rollback_of_an_activity_recorded_before_0_9_0(self, ds_with_holons):
+        ds_with_holons.traverse("urn:holon:source", "urn:holon:target", validate=False)
+        assert len(graph_triples(ds_with_holons, "urn:holon:target/interior")) > 0
+        ds_with_holons.backend.update(f"""
+            PREFIX prov: <{PROV}>
+            INSERT DATA {{ GRAPH <urn:holon:target/context> {{
+                <urn:prov:traversal:legacy> a prov:Activity ;
+                    prov:wasAssociatedWith <{self.AGENT}> ;
+                    prov:used <urn:holon:source> ;
+                    prov:generated <urn:holon:target> .
+                <urn:holon:target> prov:wasDerivedFrom <urn:holon:source> .
+            }} }}
+        """)
+        ds_with_holons.rollback_traversal("urn:prov:traversal:legacy")
+        assert graph_triples(ds_with_holons, "urn:holon:target/interior") == set()
+
+    def test_rollback_of_a_removed_template_removes_nothing(self, ds):
+        """A direct portal joins the same pair; rollback must not re-run it."""
+        add_template_fixture(ds)
+        ds.add_portal("urn:portal:other", "urn:holon:records", "urn:holon:run-1", self.OTHER_QUERY)
+        ds.traverse_template(TEMPLATE, "urn:holon:run-1", validate=False, agent_iri=self.AGENT)
+        activity = activity_into(ds, "urn:holon:run-1")
+        ds.traverse_portal("urn:portal:other", inject_into="urn:holon:run-1/interior")
+        before = graph_triples(ds, "urn:holon:run-1/interior")
+        assert len(before) == 4
+        ds.remove_portal_template(TEMPLATE)
+
+        with pytest.raises(ValueError, match=f"{activity} names specification {TEMPLATE}"):
+            ds.rollback_traversal(activity)
+        assert graph_triples(ds, "urn:holon:run-1/interior") == before
+
+    def test_rollback_of_a_removed_portal_removes_nothing(self, ds):
+        """The activity used a portal since removed; another joins the pair."""
+        add_template_fixture(ds)
+        ds.add_portal("urn:portal:p1", "urn:holon:records", "urn:holon:run-1", TEMPLATE_QUERY)
+        ds.traverse("urn:holon:records", "urn:holon:run-1", validate=False, agent_iri=self.AGENT)
+        activity = activity_into(ds, "urn:holon:run-1")
+        ds.remove_portal("urn:portal:p1")
+        ds.add_portal("urn:portal:p2", "urn:holon:records", "urn:holon:run-1", self.OTHER_QUERY)
+        ds.traverse_portal("urn:portal:p2", inject_into="urn:holon:run-1/interior")
+        before = graph_triples(ds, "urn:holon:run-1/interior")
+        assert len(before) == 4
+
+        with pytest.raises(ValueError, match=f"{activity} names specification urn:portal:p1"):
+            ds.rollback_traversal(activity)
+        assert graph_triples(ds, "urn:holon:run-1/interior") == before
+
+    def test_rollback_of_a_removed_specification_without_another_portal_raises(self, ds):
+        add_template_fixture(ds)
+        ds.traverse_template(TEMPLATE, "urn:holon:run-1", validate=False, agent_iri=self.AGENT)
+        activity = activity_into(ds, "urn:holon:run-1")
+        ds.remove_portal_template(TEMPLATE)
+        with pytest.raises(ValueError, match="names specification"):
+            ds.rollback_traversal(activity)
+        assert len(graph_triples(ds, "urn:holon:run-1/interior")) == 2
+
+    def test_rollback_of_an_unknown_activity_raises(self, ds_with_holons):
+        with pytest.raises(ValueError, match="not found"):
+            ds_with_holons.rollback_traversal("urn:prov:traversal:none")
