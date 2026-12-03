@@ -202,8 +202,8 @@ WHERE {
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal cga:constructQuery ?query }
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+        ?portal cga:servesCapability ?capability .
     }
-    graph ?servesIn { ?portal cga:servesCapability ?capability }
     FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
@@ -213,7 +213,11 @@ PREFIX cga: <urn:holonic:ontology:>
 
 SELECT DISTINCT ?portal
 WHERE {
-    graph ?g { ?portal cga:servesCapability ?capability }
+    graph ?g {
+        ?portal cga:sourceHolon ?source ;
+            cga:targetHolon ?target ;
+            cga:servesCapability ?capability .
+    }
 }
 """
 

@@ -1202,7 +1202,7 @@ Only the `xsd:boolean` value `false` of `cga:isTraversable` blocks a portal. A p
 **Decision.**
 
 - `cga:servesCapability` is an object property with domain `cga:Portal` and range `cga:Capability`. A portal may serve several capabilities, and a capability may be served by several portals. A portal declares it through `add_portal(extra_ttl=...)`, which writes it to the portal's graph and the registry.
-- `find_path`, `find_portals_from`, and `iter_portals_from` take `capability`. `find_portals_from` restricts in its SPARQL query, so `limit` and `offset` page within the capability. `find_path` reads the set of serving portals with one SPARQL query and builds its adjacency from those portals only.
+- `find_path`, `find_portals_from`, and `iter_portals_from` take `capability`. `find_portals_from` restricts in its SPARQL query, so `limit` and `offset` page within the capability. `find_path` reads the set of serving portals with one SPARQL query and builds its adjacency from those portals only. Both queries read `cga:servesCapability` from a graph that also states the portal's `cga:sourceHolon` and `cga:targetHolon`, so a copy of the triple in another graph does not make the portal serve the capability.
 - `cga:ServesCapabilityShape` targets the subjects of `cga:servesCapability`. A non-IRI value is a Violation. A value not typed `cga:Capability` in the validated graph is a Warning, because a capability may be typed in a holon's interior rather than in the registry.
 - `cga:requiresInput` keeps its unspecified range.
 
