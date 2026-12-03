@@ -6,6 +6,18 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **A traversal activity names the portal or template it followed**
+  ([#60](https://github.com/zwelz3/holonic/issues/60), R5.5). The activity
+  `traverse`, `traverse_template`, and `record_traversal` write gains
+  `prov:used <specification>` beside `prov:used <source>`, and a
+  `prov:qualifiedAssociation` to a `prov:Association` with `prov:agent` and
+  `prov:hadPlan <specification>`. `rollback_traversal` reads the portal or
+  template from that `prov:used` value, so it rolls back template traversals
+  and re-runs the portal the activity used where two portals join one pair;
+  an activity recorded before this change falls back to the direct portal
+  lookup. `get_activity` and `last_traversal` still report the source holon.
+  `cga:constructQuery` declares the union of `cga:TraversalSpecification` and
+  `cga:ProjectionPipelineStep` as its domain (was `cga:TransformPortal`).
 - **Adopted specl 1.0 from PyPI** (`pixi.toml`), replacing a git pin that
   resolved to 0.2.0. This crosses two graph contracts and two item-IRI
   relocations, so `docs/SPEC.md` was migrated to **contract 2**:
@@ -51,6 +63,21 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **Portal templates** ([#60](https://github.com/zwelz3/holonic/issues/60),
+  R4.7). A `cga:PortalTemplate` names a source holon and a CONSTRUCT query
+  and leaves the target unbound. `add_portal_template` writes one to the
+  boundary graph of the holon that offers it, and `traverse_template(template,
+  target)` runs the query against the source, injects into the target,
+  validates, and records provenance with the options `traverse` takes,
+  writing nothing to the source holon's graphs. `find_portal_templates`,
+  `get_portal_template`, and `remove_portal_template` complete the surface,
+  with `PortalTemplateInfo` as the descriptor. The new class
+  `cga:TraversalSpecification` (a `prov:Plan`) is the superclass of
+  `cga:Portal` and `cga:PortalTemplate`; `cga:sourceHolon`,
+  `cga:servesCapability`, and the newly declared `cga:sourceLayer` take it as
+  their domain. `cga:PortalTemplateShape` reports a template carrying a
+  `cga:targetHolon` as a Violation, and portal discovery and `find_path`
+  never return a template (D-0.9.0-5).
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
   property has domain `cga:Portal` and range `cga:Capability`; a portal may

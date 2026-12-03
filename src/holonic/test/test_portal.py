@@ -441,3 +441,282 @@ class TestCapabilityPortals:
             capabilities.find_path("urn:holon:src", "urn:holon:work", capability="urn:cap:none")
             is None
         )
+
+
+TEMPLATE = "urn:template:records"
+TEMPLATE_QUERY = "CONSTRUCT { ?r a <urn:ex:Input> } WHERE { ?r a <urn:ex:Record> }"
+PROV = "http://www.w3.org/ns/prov#"
+
+
+def add_template_fixture(ds):
+    """A source holon read by a template that a separate service holon offers.
+
+    ``run-1`` and ``run-2`` stand for per-run working holons; nothing in the
+    fixture links them to the source.
+    """
+    ds.add_holon("urn:holon:records", "Records")
+    ds.add_interior(
+        "urn:holon:records",
+        "<urn:rec:1> a <urn:ex:Record> . <urn:rec:2> a <urn:ex:Record> .",
+    )
+    ds.add_holon("urn:holon:review", "Review service")
+    for name in ("run-1", "run-2"):
+        ds.add_holon(f"urn:holon:{name}", name)
+    ds.add_portal_template(
+        TEMPLATE,
+        "urn:holon:review",
+        "urn:holon:records",
+        TEMPLATE_QUERY,
+        capabilities=["urn:cap:review"],
+    )
+
+
+def graph_triples(ds, graph_iri):
+    if not ds.backend.graph_exists(graph_iri):
+        return set()
+    return set(ds.backend.get_graph(graph_iri))
+
+
+def activity_into(ds, target_iri):
+    rows = ds.backend.query(f"""
+        PREFIX prov: <{PROV}>
+        SELECT ?activity WHERE {{
+            GRAPH ?g {{ ?activity a prov:Activity ; prov:generated <{target_iri}> }}
+        }}
+    """)
+    assert len(rows) == 1
+    return str(rows[0]["activity"])
+
+
+class TestPortalTemplates:
+    """A template traversed into targets bound per call (holonic#60)."""
+
+    AGENT = "urn:agent:run"
+
+    @pytest.fixture
+    def templated(self, ds):
+        add_template_fixture(ds)
+        return ds
+
+    def test_declaration_is_discoverable_by_capability(self, templated):
+        templated.add_portal_template(
+            "urn:template:other",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            source_layer="cga:InteriorRole",
+            capabilities=["urn:cap:other"],
+        )
+        assert [t.iri for t in templated.find_portal_templates()] == [
+            "urn:template:other",
+            TEMPLATE,
+        ]
+        serving = templated.find_portal_templates(capability="urn:cap:review")
+        assert [t.iri for t in serving] == [TEMPLATE]
+        assert serving[0].source_iri == "urn:holon:records"
+        assert serving[0].construct_query == TEMPLATE_QUERY
+        other = templated.get_portal_template("urn:template:other")
+        assert other.source_layer == "urn:holonic:ontology:InteriorRole"
+        assert templated.get_portal_template("urn:template:missing") is None
+
+    def test_declaration_is_written_to_the_offering_holon(self, templated):
+        assert templated.backend.ask(f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            ASK {{ GRAPH <urn:holon:review/boundary> {{
+                <{TEMPLATE}> a cga:PortalTemplate ;
+                    cga:sourceHolon <urn:holon:records> ;
+                    cga:servesCapability <urn:cap:review> .
+            }} }}
+        """)
+        assert not templated.backend.graph_exists("urn:holon:records/boundary")
+
+    def test_traversals_into_two_targets_inject_into_each(self, templated):
+        for target in ("urn:holon:run-1", "urn:holon:run-2"):
+            projected, _ = templated.traverse_template(TEMPLATE, target, agent_iri=self.AGENT)
+            assert len(projected) == 2
+            assert len(graph_triples(templated, f"{target}/interior")) == 2
+
+    def test_traversals_leave_no_residue_in_the_source_or_declaration(self, templated):
+        """Two runs of one template, as two concurrent working holons would."""
+        records = {
+            g: graph_triples(templated, g)
+            for g in ("urn:holon:records/boundary", "urn:holon:records/interior")
+        }
+        declaration = graph_triples(templated, "urn:holon:review/boundary")
+        registry = graph_triples(templated, templated.registry_iri)
+
+        templated.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
+        templated.traverse_template(TEMPLATE, "urn:holon:run-2", agent_iri=self.AGENT)
+
+        for graph_iri, before in records.items():
+            assert graph_triples(templated, graph_iri) == before
+        assert graph_triples(templated, "urn:holon:review/boundary") == declaration
+        assert not templated.backend.ask("""
+            PREFIX cga: <urn:holonic:ontology:>
+            ASK { GRAPH ?g { ?portal cga:targetHolon ?target } }
+        """)
+        added = graph_triples(templated, templated.registry_iri) - registry
+        assert all(str(s).startswith("urn:holon:run-") for s, _, _ in added)
+        assert not {TEMPLATE, "urn:holon:records"} & {str(o) for _, _, o in added}
+
+    def test_activity_names_the_template_target_and_plan(self, templated):
+        templated.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
+        assert templated.backend.ask(f"""
+            PREFIX prov: <{PROV}>
+            ASK {{ GRAPH <urn:holon:run-1/context> {{
+                ?activity a prov:Activity ;
+                    prov:used <{TEMPLATE}> , <urn:holon:records> ;
+                    prov:generated <urn:holon:run-1> ;
+                    prov:wasAssociatedWith <{self.AGENT}> ;
+                    prov:qualifiedAssociation ?association .
+                ?association a prov:Association ;
+                    prov:agent <{self.AGENT}> ;
+                    prov:hadPlan <{TEMPLATE}> .
+                <urn:holon:run-1> prov:wasDerivedFrom <urn:holon:records> .
+            }} }}
+        """)
+
+    def test_audit_reads_the_source_holon_not_the_template(self, templated):
+        templated.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
+        trail = templated.collect_audit_trail(kind="traversal")
+        assert [(t.source_iri, t.target_iri) for t in trail.traversals] == [
+            ("urn:holon:records", "urn:holon:run-1")
+        ]
+        activity = templated.get_activity(trail.traversals[0].activity_iri)
+        assert activity.source_iri == "urn:holon:records"
+        assert templated.last_traversal("urn:holon:run-1").source_iri == "urn:holon:records"
+
+    def test_rollback_removes_one_targets_injection(self, templated):
+        templated.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
+        templated.traverse_template(TEMPLATE, "urn:holon:run-2", agent_iri=self.AGENT)
+        removed = templated.rollback_traversal(activity_into(templated, "urn:holon:run-1"))
+        assert removed == 2
+        assert graph_triples(templated, "urn:holon:run-1/interior") == set()
+        assert len(graph_triples(templated, "urn:holon:run-2/interior")) == 2
+
+    def test_fail_on_breach_removes_the_injection(self, templated):
+        from holonic.model import MembraneBreachError
+
+        templated.add_boundary(
+            "urn:holon:run-1",
+            "<urn:shape:Input> a sh:NodeShape ; sh:targetClass <urn:ex:Input> ; "
+            "sh:property [ sh:path rdfs:label ; sh:minCount 1 ] .",
+        )
+        with pytest.raises(MembraneBreachError):
+            templated.traverse_template(TEMPLATE, "urn:holon:run-1", fail_on_breach=True)
+        assert graph_triples(templated, "urn:holon:run-1/interior") == set()
+
+    def test_source_layer_selects_the_interior_over_a_projection(self, templated):
+        templated.add_projection("urn:holon:records", "<urn:rec:public> a <urn:ex:Record> .")
+        projected, _ = templated.traverse_template(TEMPLATE, "urn:holon:run-1", validate=False)
+        assert {str(s) for s in projected.subjects()} == {"urn:rec:public"}
+
+        templated.add_portal_template(
+            "urn:template:interior",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            source_layer="cga:InteriorRole",
+        )
+        projected, _ = templated.traverse_template(
+            "urn:template:interior", "urn:holon:run-2", validate=False
+        )
+        assert {str(s) for s in projected.subjects()} == {"urn:rec:1", "urn:rec:2"}
+
+    def test_discovery_and_path_finding_never_return_a_template(self, templated):
+        templated.add_portal_template(
+            "urn:template:malformed",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            extra_ttl="<urn:template:malformed> cga:targetHolon <urn:holon:run-1> .",
+        )
+        assert templated.find_portals_from("urn:holon:records") == []
+        assert templated.find_portals_to("urn:holon:run-1") == []
+        assert templated.find_portal("urn:holon:records", "urn:holon:run-1") is None
+        assert templated.find_path("urn:holon:records", "urn:holon:run-1") is None
+        assert (
+            templated.find_path("urn:holon:records", "urn:holon:run-1", include_blocked=True)
+            is None
+        )
+        assert templated.list_portals() == []
+        with pytest.raises(ValueError, match="No direct portal"):
+            templated.traverse("urn:holon:records", "urn:holon:run-1")
+
+    def test_traverse_template_rejects_a_portal(self, ds_with_holons):
+        with pytest.raises(ValueError, match="Portal template urn:portal:src-to-tgt not found"):
+            ds_with_holons.traverse_template("urn:portal:src-to-tgt", "urn:holon:target")
+
+    def test_remove_holon_removes_templates_reading_it(self, templated):
+        templated.remove_holon("urn:holon:records")
+        assert templated.find_portal_templates() == []
+
+    def test_remove_portal_template(self, templated):
+        assert templated.remove_portal_template(TEMPLATE)
+        assert templated.find_portal_templates() == []
+        assert not templated.remove_portal_template(TEMPLATE)
+
+
+class TestTraversalSpecificationProvenance:
+    """A portal traversal names its portal, and old activities still roll back."""
+
+    AGENT = "urn:agent:test"
+
+    def test_portal_traversal_names_the_portal(self, ds_with_holons):
+        ds_with_holons.traverse(
+            "urn:holon:source", "urn:holon:target", validate=False, agent_iri=self.AGENT
+        )
+        assert ds_with_holons.backend.ask(f"""
+            PREFIX prov: <{PROV}>
+            ASK {{ GRAPH <urn:holon:target/context> {{
+                ?activity prov:used <urn:portal:src-to-tgt> , <urn:holon:source> ;
+                    prov:generated <urn:holon:target> ;
+                    prov:qualifiedAssociation ?association .
+                ?association a prov:Association ;
+                    prov:agent <{self.AGENT}> ;
+                    prov:hadPlan <urn:portal:src-to-tgt> .
+            }} }}
+        """)
+
+    def test_rollback_uses_the_recorded_portal(self, ds_with_holons):
+        """Two portals join one pair; rollback re-runs the one the activity used."""
+        ds_with_holons.add_interior("urn:holon:target", "")
+        ds_with_holons.add_portal(
+            "urn:portal:names-only",
+            "urn:holon:source",
+            "urn:holon:target",
+            "PREFIX src: <urn:src:> CONSTRUCT { ?r <urn:x:named> ?n } WHERE { ?r src:name ?n }",
+        )
+        activity = ds_with_holons.record_traversal(
+            "urn:portal:names-only", "urn:holon:source", "urn:holon:target", self.AGENT
+        )
+        ds_with_holons.traverse_portal(
+            "urn:portal:names-only", inject_into="urn:holon:target/interior"
+        )
+        ds_with_holons.traverse_portal(
+            "urn:portal:src-to-tgt", inject_into="urn:holon:target/interior"
+        )
+        before = len(graph_triples(ds_with_holons, "urn:holon:target/interior"))
+
+        assert ds_with_holons.rollback_traversal(activity) == 2
+        assert len(graph_triples(ds_with_holons, "urn:holon:target/interior")) == before - 2
+
+    def test_rollback_of_an_activity_recorded_before_0_9_0(self, ds_with_holons):
+        ds_with_holons.traverse("urn:holon:source", "urn:holon:target", validate=False)
+        assert len(graph_triples(ds_with_holons, "urn:holon:target/interior")) > 0
+        ds_with_holons.backend.update(f"""
+            PREFIX prov: <{PROV}>
+            INSERT DATA {{ GRAPH <urn:holon:target/context> {{
+                <urn:prov:traversal:legacy> a prov:Activity ;
+                    prov:wasAssociatedWith <{self.AGENT}> ;
+                    prov:used <urn:holon:source> ;
+                    prov:generated <urn:holon:target> .
+                <urn:holon:target> prov:wasDerivedFrom <urn:holon:source> .
+            }} }}
+        """)
+        ds_with_holons.rollback_traversal("urn:prov:traversal:legacy")
+        assert graph_triples(ds_with_holons, "urn:holon:target/interior") == set()
+
+    def test_rollback_of_an_unknown_activity_raises(self, ds_with_holons):
+        with pytest.raises(ValueError, match="not found"):
+            ds_with_holons.rollback_traversal("urn:prov:traversal:none")

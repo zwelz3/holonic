@@ -110,6 +110,33 @@ cga:ServesCapabilityShape a sh:NodeShape ;
     ] ;
     .
 
+# add_portal_template types a template cga:PortalTemplate directly, so
+# sh:targetClass selects it without rdfs:subClassOf triples.
+cga:PortalTemplateShape a sh:NodeShape ;
+    sh:targetClass cga:PortalTemplate ;
+    sh:property [
+        sh:path     cga:sourceHolon ;
+        sh:minCount 1 ;
+        sh:maxCount 1 ;
+        sh:nodeKind sh:IRI ;
+        sh:severity sh:Violation ;
+        sh:message  "PortalTemplate must have exactly one sourceHolon, named by IRI."
+    ] ;
+    sh:property [
+        sh:path     cga:constructQuery ;
+        sh:minCount 1 ;
+        sh:datatype xsd:string ;
+        sh:severity sh:Violation ;
+        sh:message  "PortalTemplate must have a constructQuery."
+    ] ;
+    sh:property [
+        sh:path     cga:targetHolon ;
+        sh:maxCount 0 ;
+        sh:severity sh:Violation ;
+        sh:message  "PortalTemplate must not have a targetHolon; each traversal binds its target."
+    ] ;
+    .
+
 # IconPortal is purely referential; any CONSTRUCT query on it would
 # be dead code because traversal returns an empty projection.  Flag
 # as Warning rather than Violation so downstream extensions that

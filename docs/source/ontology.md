@@ -29,7 +29,9 @@ vocabulary that defines the structural concepts for holonic RDF systems.
 | Class | Description |
 |-------|-------------|
 | `cga:Holon` | Entity with four-layer named-graph structure |
-| `cga:Portal` | Governed traversal mechanism between holons |
+| `cga:TraversalSpecification` | Names a source holon and prescribes how data leaves it; subclass of `prov:Plan` (0.9.0) |
+| `cga:Portal` | Governed traversal mechanism between holons; a TraversalSpecification whose target is bound at declaration |
+| `cga:PortalTemplate` | TraversalSpecification whose target is bound per traversal; not a Portal (0.9.0) |
 | `cga:TransformPortal` | Portal carrying a SPARQL CONSTRUCT query (reshapes data during traversal) |
 | `cga:IconPortal` | Portal declaring a referential relationship with no transformation (traversal returns an empty projection) |
 | `cga:SealedPortal` | Portal whose traversal is currently blocked; IRI persists for discovery and future re-opening |
@@ -50,6 +52,8 @@ The three portal subclasses differ in whether they carry a `cga:constructQuery` 
 | `cga:IconPortal` | **forbidden** (maxCount 0) | Returns empty projection; relationship is purely referential | Warning if present |
 | `cga:SealedPortal` | **forbidden** (maxCount 0) | Traversal blocked entirely; any query would never fire | Warning if present |
 
+A `cga:PortalTemplate` must carry one `cga:sourceHolon` and a `cga:constructQuery` and must not carry a `cga:targetHolon`; `cga:PortalTemplateShape` reports each breach as a Violation. `traverse_template()` binds the target for one traversal.
+
 Downstream extensions may declare subclasses of `cga:TransformPortal` that substitute a domain-specific transformation predicate (for example, a reference to a learned function) for `cga:constructQuery`. Such subclasses override the query requirement with their own SHACL shape; the ontology does not force every portal to carry a SPARQL query.
 
 ## Key Properties
@@ -67,11 +71,12 @@ Downstream extensions may declare subclasses of `cga:TransformPortal` that subst
 
 | Property | Domain → Range | Description |
 |----------|---------------|-------------|
-| `cga:sourceHolon` | Portal → Holon | Traversal origin (all subtypes) |
-| `cga:targetHolon` | Portal → Holon | Traversal destination (all subtypes) |
-| `cga:constructQuery` | TransformPortal → string | SPARQL CONSTRUCT query (required for TransformPortal; forbidden on IconPortal and SealedPortal by SHACL shape) |
+| `cga:sourceHolon` | TraversalSpecification → Holon | Traversal origin (all portal subtypes and templates; domain widened from Portal in 0.9.0) |
+| `cga:targetHolon` | Portal → Holon | Traversal destination (all portal subtypes; never on a template) |
+| `cga:sourceLayer` | TraversalSpecification → layer role | Part of the source the query reads: `cga:ProjectionRole`, `cga:InteriorRole`, or `cga:DatasetRole` for the whole dataset (declared in 0.9.0) |
+| `cga:constructQuery` | TraversalSpecification or ProjectionPipelineStep → string | SPARQL CONSTRUCT query (required for TransformPortal and PortalTemplate; forbidden on IconPortal and SealedPortal by SHACL shape) |
 | `cga:memberOf` | Holon → Holon | Holarchy containment |
-| `cga:servesCapability` | Portal → Capability | A capability whose input the portal carries; `find_path` and `find_portals_from` filter on it (0.9.0) |
+| `cga:servesCapability` | TraversalSpecification → Capability | A capability whose input the portal or template carries; `find_path`, `find_portals_from`, and `find_portal_templates` filter on it (0.9.0) |
 
 ### Derivation (distinguished in 0.3.2)
 

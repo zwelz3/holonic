@@ -64,17 +64,54 @@ class ProvenanceLog:
         context_graph: str | None = None,
     ) -> str:
         """Record a portal traversal as a PROV-O Activity via SPARQL UPDATE."""
+        from holonic.client import _validate_iri
+
+        _validate_iri(portal_iri, "portal_iri")
+        return self.record_traversal_activity(
+            portal_iri,
+            source_iri,
+            target_iri,
+            agent_iri,
+            label=f"Portal traversal via {portal_iri}",
+            context_graph=context_graph,
+        )
+
+    def record_traversal_activity(
+        self,
+        specification_iri: str,
+        source_iri: str,
+        target_iri: str,
+        agent_iri: str,
+        *,
+        label: str,
+        context_graph: str | None = None,
+    ) -> str:
+        """Write a traversal activity that followed a portal or portal template.
+
+        Writes into ``context_graph`` (default ``<target>/context``): the
+        activity, typed ``prov:Activity``, with ``rdfs:label``,
+        ``prov:wasAssociatedWith`` the agent, ``prov:used`` both the source
+        holon and the specification, ``prov:generated`` the target, and
+        ``prov:startedAtTime``; a ``prov:Association`` linked by
+        ``prov:qualifiedAssociation`` with ``prov:agent`` and
+        ``prov:hadPlan`` the specification; and ``<target>
+        prov:wasDerivedFrom <source>``. Returns the activity IRI and raises
+        :class:`ValueError` for an unsafe IRI.
+
+        .. versionadded:: 0.9.0
+        """
         from holonic.client import _escape_ttl, _validate_iri
 
         # Every value below is interpolated into a SPARQL UPDATE template:
-        # the four IRIs land inside <...> slots and portal_iri is embedded
-        # in a quoted label. Validate the IRIs (reject <>"{} whitespace) and
-        # escape the label so neither can break out of its slot.
-        _validate_iri(portal_iri, "portal_iri")
+        # the IRIs land inside <...> slots and the label is a quoted literal.
+        # Validate the IRIs (reject <>"{} whitespace) and escape the label so
+        # neither can break out of its slot.
+        _validate_iri(specification_iri, "specification_iri")
         _validate_iri(source_iri, "source_iri")
         _validate_iri(target_iri, "target_iri")
         _validate_iri(agent_iri, "agent_iri")
-        activity_iri = f"urn:prov:traversal:{uuid.uuid4().hex[:12]}"
+        activity_id = uuid.uuid4().hex[:12]
+        activity_iri = f"urn:prov:traversal:{activity_id}"
         context_graph = context_graph or f"{target_iri}/context"
         _validate_iri(context_graph, "context_graph")
         ts = datetime.now(UTC).isoformat()
@@ -82,9 +119,11 @@ class ProvenanceLog:
         update = Q.RECORD_TRAVERSAL.format(
             context_graph=context_graph,
             activity_iri=activity_iri,
-            label=_escape_ttl(f"Portal traversal via {portal_iri}"),
+            association_iri=f"urn:prov:association:{activity_id}",
+            label=_escape_ttl(label),
             agent_iri=agent_iri,
             source_iri=source_iri,
+            specification_iri=specification_iri,
             target_iri=target_iri,
             timestamp=ts,
         )
@@ -366,6 +405,7 @@ class ProvenanceLog:
                     <{activity_iri}> a prov:Activity ;
                         prov:used ?source ;
                         prov:generated ?target .
+                    BIND(EXISTS {{ ?target prov:wasDerivedFrom ?source }} AS ?derived)
                     OPTIONAL {{
                         <{activity_iri}> prov:wasAssociatedWith ?agent
                     }}
@@ -376,7 +416,9 @@ class ProvenanceLog:
                         <{activity_iri}> prov:startedAtTime ?timestamp
                     }}
                 }}
-            }} LIMIT 1
+            }}
+            ORDER BY DESC(?derived)
+            LIMIT 1
         """)
         if rows:
             r = rows[0]
@@ -431,7 +473,9 @@ class ProvenanceLog:
         .. versionadded:: 0.6.0
         """
         # Provenance pattern: activity prov:generated <target>,
-        # prov:used <source>, stored in target's context graph.
+        # prov:used <source>, stored in target's context graph. The activity
+        # also uses its specification (0.9.0); the source is the used entity
+        # the target was derived from, so that row sorts first.
         q = f"""
             PREFIX prov: <http://www.w3.org/ns/prov#>
             PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
@@ -442,12 +486,13 @@ class ProvenanceLog:
                     ?activity a prov:Activity ;
                         prov:generated <{holon_iri}> ;
                         prov:used ?source .
+                    BIND(EXISTS {{ <{holon_iri}> prov:wasDerivedFrom ?source }} AS ?derived)
                     OPTIONAL {{ ?activity prov:wasAssociatedWith ?agent }}
                     OPTIONAL {{ ?activity rdfs:label ?label }}
                     OPTIONAL {{ ?activity prov:startedAtTime ?timestamp }}
                 }}
             }}
-            ORDER BY DESC(?timestamp)
+            ORDER BY DESC(?timestamp) DESC(?derived)
             LIMIT 1
         """
         rows = self._ds.backend.query(q)
@@ -500,10 +545,14 @@ class ProvenanceLog:
     def rollback_traversal(self, activity_iri: str) -> int:
         """Undo a traversal by removing the triples it injected.
 
-        Looks up the target holon from the provenance activity,
-        re-runs the portal's CONSTRUCT query to reconstruct what
-        was injected, and removes those triples from the target
-        interior.
+        Reads the specification the activity followed from its
+        ``prov:used`` value that declares ``cga:sourceHolon`` (a
+        ``cga:TraversalSpecification``: a portal or a portal template),
+        re-runs that specification's CONSTRUCT query to reconstruct what
+        was injected, and removes those triples from the interior graphs of
+        the activity's ``prov:generated`` target. An activity recorded
+        before 0.9.0 names no specification; its portal is the direct
+        portal from its source holon to its target.
 
         Parameters
         ----------
@@ -515,37 +564,46 @@ class ProvenanceLog:
         int
             Number of triples removed.
 
+        Raises:
+        ------
+        ValueError
+            If the activity is not found, or no portal or template can be
+            found for it.
+
         .. versionadded:: 0.6.0
+        .. versionchanged:: 0.9.0
+           Reads the specification from ``prov:used``, so template
+           traversals roll back and a portal is no longer looked up by its
+           source and target.
         """
         from holonic.client import _bind_iri
 
-        # Find the source (prov:used) and target (prov:generated)
-        q = f"""
-            PREFIX prov: <http://www.w3.org/ns/prov#>
-            SELECT ?source ?target WHERE {{
-                GRAPH ?g {{
-                    <{activity_iri}> a prov:Activity ;
-                        prov:used ?source ;
-                        prov:generated ?target .
-                }}
-            }}
-            LIMIT 1
-        """
-        rows = self._ds.backend.query(q)
-        if not rows:
-            raise ValueError(f"Activity {activity_iri} not found")
-
-        source_iri = rows[0]["source"]
-        target_iri = rows[0]["target"]
-
-        # Find the portal and re-run its CONSTRUCT to get the projected triples
-        portal = self._ds.find_portal(source_iri, target_iri)
-        if portal is None:
-            raise ValueError(
-                f"Cannot find portal from {source_iri} to {target_iri} for activity {activity_iri}"
-            )
-
-        projected = self._ds.traverse_portal(portal.iri, inject_into=None)
+        activity = _bind_iri(activity_iri, "activity_iri")
+        rows = self._ds.backend.query(Q.TRAVERSAL_SPECIFICATION, activity=activity)
+        if rows:
+            specification_iri = rows[0]["specification"]
+            target_iri = rows[0]["target"]
+            if self._ds.backend.ask(
+                Q.IS_PORTAL_TEMPLATE, template=_bind_iri(specification_iri, "specification_iri")
+            ):
+                projected = self._ds._traversal._run_specification(
+                    specification_iri, "Portal template", unscoped_portals_allowed=False
+                )
+            else:
+                projected = self._ds.traverse_portal(specification_iri, inject_into=None)
+        else:
+            rows = self._ds.backend.query(Q.TRAVERSAL_ENDPOINTS, activity=activity)
+            if not rows:
+                raise ValueError(f"Activity {activity_iri} not found")
+            source_iri = rows[0]["source"]
+            target_iri = rows[0]["target"]
+            portal = self._ds.find_portal(source_iri, target_iri)
+            if portal is None:
+                raise ValueError(
+                    f"Cannot find portal from {source_iri} to {target_iri} "
+                    f"for activity {activity_iri}"
+                )
+            projected = self._ds.traverse_portal(portal.iri, inject_into=None)
 
         # Remove the projected triples from the target interior
         interior_rows = self._ds.backend.query(Q.GET_HOLON_INTERIORS, holon=_bind_iri(target_iri))

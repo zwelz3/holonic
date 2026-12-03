@@ -39,9 +39,7 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import uuid
 from collections.abc import Iterable
-from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
 from rdflib import RDF, Dataset, Graph, URIRef
@@ -51,7 +49,6 @@ from holonic.model import (
     MembraneBreachError,
     MembraneHealth,
     MembraneResult,
-    PortalInfo,
     UntargetedNode,
 )
 
@@ -105,6 +102,104 @@ class TraversalEngine:
 
         return self._ds.backend.ask(Q.IS_ICON_PORTAL, portal=_bind_iri(portal_iri, "portal_iri"))
 
+    def _run_specification(
+        self,
+        specification_iri: str,
+        kind: str,
+        *,
+        unscoped_portals_allowed: bool,
+    ) -> Graph:
+        """Run a portal's or template's CONSTRUCT against its scoped source.
+
+        ``kind`` ("Portal" or "Portal template") names the specification in
+        error messages. Raises :class:`ValueError` when the specification has
+        no CONSTRUCT query or its source cannot be scoped.
+        """
+        from holonic.client import _bind_iri, _run_construct_on_graph
+
+        rows = self._ds.backend.query(
+            Q.GET_PORTAL_QUERY, portal=_bind_iri(specification_iri, "specification_iri")
+        )
+        if not rows:
+            raise ValueError(f"{kind} {specification_iri} not found or has no CONSTRUCT query")
+
+        construct_query = rows[0]["query"]
+
+        # Source layer scoping: determine what the CONSTRUCT runs against.
+        #
+        # Priority:
+        #   1. Explicit cga:sourceLayer on the specification -> honor it
+        #      (DatasetRole -> whole dataset; ProjectionRole/InteriorRole
+        #      -> that layer of the source holon)
+        #   2. No explicit layer, source has projection graphs -> scope to
+        #      projections (the governed view; raw interiors may carry PII)
+        #   3. No explicit layer, no projections -> scope to the source's
+        #      own interior graphs
+        #   4. Nothing to scope to AND no opt-in -> raise (fail-closed)
+        #
+        # BREAKING in 0.8.0 (S5): a portal is NEVER silently widened to the
+        # whole dataset. Previously a source with no projections ran its
+        # CONSTRUCT against every graph, leaking other holons' interiors.
+        # Whole-dataset traversal now requires cga:sourceLayer cga:DatasetRole
+        # or unscoped_portals_allowed=True. See MIGRATION.md.
+
+        # Get source holon IRI for projection lookup
+        source_rows = self._ds.backend.query(f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            SELECT ?source WHERE {{
+                GRAPH ?g {{ <{specification_iri}> cga:sourceHolon ?source }}
+            }} LIMIT 1
+        """)
+        source_iri_for_scope = source_rows[0]["source"] if source_rows else None
+
+        # Check explicit sourceLayer
+        scope_rows = self._ds.backend.query(f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            SELECT ?layer WHERE {{
+                GRAPH ?g {{ <{specification_iri}> cga:sourceLayer ?layer }}
+            }} LIMIT 1
+        """)
+        explicit_layer = str(scope_rows[0]["layer"]) if scope_rows else None
+
+        def _graphs_for(holon: str, template: str) -> list[str]:
+            return [r["graph"] for r in self._ds.backend.query(template, holon=_bind_iri(holon))]
+
+        scope_graphs: list[str] = []
+        run_whole_dataset = unscoped_portals_allowed
+
+        if explicit_layer and "DatasetRole" in explicit_layer:
+            run_whole_dataset = True
+        elif source_iri_for_scope and explicit_layer and "InteriorRole" in explicit_layer:
+            scope_graphs = _graphs_for(source_iri_for_scope, Q.GET_HOLON_INTERIORS)
+        elif source_iri_for_scope and explicit_layer and "ProjectionRole" in explicit_layer:
+            scope_graphs = _graphs_for(source_iri_for_scope, Q.GET_HOLON_PROJECTIONS)
+        elif source_iri_for_scope:
+            # No explicit layer: prefer projections (the governed view),
+            # else fall back to the source's own interior. Never the whole
+            # dataset by default.
+            scope_graphs = _graphs_for(source_iri_for_scope, Q.GET_HOLON_PROJECTIONS)
+            if not scope_graphs:
+                scope_graphs = _graphs_for(source_iri_for_scope, Q.GET_HOLON_INTERIORS)
+
+        if run_whole_dataset:
+            projected = self._ds.backend.construct(construct_query)
+        elif scope_graphs:
+            # Named graphs are preserved (not merged into one Graph) so a
+            # CONSTRUCT carrying `GRAPH ?g { ... }` still resolves -- scoping
+            # narrows visibility, not the query model. See _scoped_dataset.
+            projected = _run_construct_on_graph(self._scoped_dataset(scope_graphs), construct_query)
+        else:
+            raise ValueError(
+                f"{kind} {specification_iri} cannot be scoped: its source holon "
+                f"{source_iri_for_scope!r} has no projection or interior graphs, "
+                "and whole-dataset traversal was not explicitly permitted. "
+                f"Declare `cga:sourceLayer cga:DatasetRole` on the {kind.lower()}, or "
+                "call with unscoped_portals_allowed=True, to opt into the legacy "
+                "whole-dataset behaviour."
+            )
+
+        return projected
+
     def traverse_portal(
         self,
         portal_iri: str,
@@ -150,7 +245,7 @@ class TraversalEngine:
         rdflib.Graph
             The projected triples.
         """
-        from holonic.client import _bind_iri, _run_construct_on_graph, _validate_iri
+        from holonic.client import _bind_iri, _validate_iri
         from holonic.model import SealedPortalError
 
         _validate_iri(portal_iri, "portal_iri")
@@ -168,85 +263,9 @@ class TraversalEngine:
             return Graph()
 
         log.debug("traverse_portal(%s)", portal_iri)
-        # Fetch the CONSTRUCT query from the portal definition
-        rows = self._ds.backend.query(Q.GET_PORTAL_QUERY, portal=portal)
-        if not rows:
-            raise ValueError(f"Portal {portal_iri} not found or has no CONSTRUCT query")
-
-        construct_query = rows[0]["query"]
-
-        # Source layer scoping: determine what the CONSTRUCT runs against.
-        #
-        # Priority:
-        #   1. Explicit cga:sourceLayer on the portal -> honor it
-        #      (DatasetRole -> whole dataset; ProjectionRole/InteriorRole
-        #      -> that layer of the source holon)
-        #   2. No explicit layer, source has projection graphs -> scope to
-        #      projections (the governed view; raw interiors may carry PII)
-        #   3. No explicit layer, no projections -> scope to the source's
-        #      own interior graphs
-        #   4. Nothing to scope to AND no opt-in -> raise (fail-closed)
-        #
-        # BREAKING in 0.8.0 (S5): a portal is NEVER silently widened to the
-        # whole dataset. Previously a source with no projections ran its
-        # CONSTRUCT against every graph, leaking other holons' interiors.
-        # Whole-dataset traversal now requires cga:sourceLayer cga:DatasetRole
-        # or unscoped_portals_allowed=True. See MIGRATION.md.
-
-        # Get source holon IRI for projection lookup
-        source_rows = self._ds.backend.query(f"""
-            PREFIX cga: <urn:holonic:ontology:>
-            SELECT ?source WHERE {{
-                GRAPH ?g {{ <{portal_iri}> cga:sourceHolon ?source }}
-            }} LIMIT 1
-        """)
-        source_iri_for_scope = source_rows[0]["source"] if source_rows else None
-
-        # Check explicit sourceLayer
-        scope_rows = self._ds.backend.query(f"""
-            PREFIX cga: <urn:holonic:ontology:>
-            SELECT ?layer WHERE {{
-                GRAPH ?g {{ <{portal_iri}> cga:sourceLayer ?layer }}
-            }} LIMIT 1
-        """)
-        explicit_layer = str(scope_rows[0]["layer"]) if scope_rows else None
-
-        def _graphs_for(holon: str, template: str) -> list[str]:
-            return [r["graph"] for r in self._ds.backend.query(template, holon=_bind_iri(holon))]
-
-        scope_graphs: list[str] = []
-        run_whole_dataset = unscoped_portals_allowed
-
-        if explicit_layer and "DatasetRole" in explicit_layer:
-            run_whole_dataset = True
-        elif source_iri_for_scope and explicit_layer and "InteriorRole" in explicit_layer:
-            scope_graphs = _graphs_for(source_iri_for_scope, Q.GET_HOLON_INTERIORS)
-        elif source_iri_for_scope and explicit_layer and "ProjectionRole" in explicit_layer:
-            scope_graphs = _graphs_for(source_iri_for_scope, Q.GET_HOLON_PROJECTIONS)
-        elif source_iri_for_scope:
-            # No explicit layer: prefer projections (the governed view),
-            # else fall back to the source's own interior. Never the whole
-            # dataset by default.
-            scope_graphs = _graphs_for(source_iri_for_scope, Q.GET_HOLON_PROJECTIONS)
-            if not scope_graphs:
-                scope_graphs = _graphs_for(source_iri_for_scope, Q.GET_HOLON_INTERIORS)
-
-        if run_whole_dataset:
-            projected = self._ds.backend.construct(construct_query)
-        elif scope_graphs:
-            # Named graphs are preserved (not merged into one Graph) so a
-            # CONSTRUCT carrying `GRAPH ?g { ... }` still resolves -- scoping
-            # narrows visibility, not the query model. See _scoped_dataset.
-            projected = _run_construct_on_graph(self._scoped_dataset(scope_graphs), construct_query)
-        else:
-            raise ValueError(
-                f"Portal {portal_iri} cannot be scoped: its source holon "
-                f"{source_iri_for_scope!r} has no projection or interior graphs, "
-                "and whole-dataset traversal was not explicitly permitted. "
-                "Declare `cga:sourceLayer cga:DatasetRole` on the portal, or "
-                "call with unscoped_portals_allowed=True, to opt into the legacy "
-                "whole-dataset behaviour."
-            )
+        projected = self._run_specification(
+            portal_iri, "Portal", unscoped_portals_allowed=unscoped_portals_allowed
+        )
 
         if inject_into and projected:
             self._ds.backend.post_graph(inject_into, projected)
@@ -358,7 +377,8 @@ class TraversalEngine:
     def _record_traversal_outcome(
         self,
         *,
-        portal: PortalInfo,
+        specification_iri: str,
+        kind: str,
         source_iri: str,
         target_iri: str,
         agent_iri: str,
@@ -372,38 +392,14 @@ class TraversalEngine:
         validation, since a traversal activity asserts that the target was
         derived from the source.
         """
-        from holonic.client import _escape_ttl, _validate_iri
-
-        if carried_data and is_noop:
-            # Record a no-op traversal with explicit label. Same injection
-            # surface as record_traversal() -- validate the interpolated IRIs
-            # and escape the portal IRI embedded in the label before it
-            # reaches the UPDATE template.
-            _validate_iri(agent_iri, "agent_iri")
-            _validate_iri(source_iri, "source_iri")
-            _validate_iri(target_iri, "target_iri")
-            activity_iri = f"urn:prov:traversal:{uuid.uuid4().hex[:12]}"
-            context_graph = f"{target_iri}/context"
-            _validate_iri(context_graph, "context_graph")
-            ts = datetime.now(UTC).isoformat()
-            noop_label = _escape_ttl(f"no-op: source unchanged (portal {portal.iri})")
-            update = Q.RECORD_TRAVERSAL.format(
-                context_graph=context_graph,
-                activity_iri=activity_iri,
-                label=noop_label,
-                agent_iri=agent_iri,
-                source_iri=source_iri,
-                target_iri=target_iri,
-                timestamp=ts,
+        if carried_data:
+            label = (
+                f"no-op: source unchanged ({kind.lower()} {specification_iri})"
+                if is_noop
+                else f"{kind} traversal via {specification_iri}"
             )
-            self._ds.backend.update(update)
-            self._ds._register_layer(target_iri, context_graph, "hasContext")
-        elif carried_data:
-            self._ds.record_traversal(
-                portal_iri=portal.iri,
-                source_iri=source_iri,
-                target_iri=target_iri,
-                agent_iri=agent_iri,
+            self._ds._provenance.record_traversal_activity(
+                specification_iri, source_iri, target_iri, agent_iri, label=label
             )
         if membrane_result:
             self._ds.record_validation(
@@ -411,6 +407,103 @@ class TraversalEngine:
                 health=membrane_result.health,
                 agent_iri=agent_iri,
             )
+
+    def _deliver(
+        self,
+        *,
+        specification_iri: str,
+        kind: str,
+        source_iri: str,
+        target_iri: str,
+        projected: Graph,
+        carries_data: bool,
+        inject: bool,
+        validate: bool,
+        fail_on_breach: bool,
+        agent_iri: str | None,
+    ) -> MembraneResult | None:
+        """Inject a projection into the target, validate, and record it.
+
+        Shared by :meth:`traverse` and :meth:`traverse_template`: hash
+        comparison, injection, layer registration, membrane validation,
+        fail-closed rollback, the projection hash, provenance, and the
+        traversal hooks. Writes to the target's interior and context graphs
+        and to the registry only, never to the source holon's graphs.
+
+        Raises :class:`MembraneBreachError` when ``fail_on_breach`` is True
+        and validation reports COMPROMISED, after removing what it injected.
+        """
+        if fail_on_breach:
+            validate = True
+
+        target_interior = (
+            self._resolve_target_interior(target_iri) if inject and carries_data else None
+        )
+        proj_hash = self._projection_hash(projected)
+
+        # Hash-compare: skip injection when the projection is unchanged.
+        # Only tracked when agent_iri is provided (hash is a provenance concern).
+        is_noop = False
+        if inject and target_interior and proj_hash and agent_iri:
+            if self._stored_projection_hash(target_iri) == proj_hash:
+                is_noop = True
+
+        # Inject, capturing exactly the triples we add so a breach rollback
+        # can remove only those (C2: never a whole-graph put_graph that would
+        # clobber a concurrent writer's triples in the same interior).
+        injected_delta: Graph | None = None
+        if inject and target_interior and projected and not is_noop:
+            injected_delta = self._inject_projection(
+                target_interior, projected, snapshot=fail_on_breach
+            )
+
+        # Ensure the target interior graph is registered as cga:hasInterior.
+        if target_interior:
+            self._ds._register_layer(target_iri, target_interior, "hasInterior")
+
+        membrane_result = None
+        if validate:
+            if fail_on_breach:
+                # Check the injected nodes for untargeted types at Violation
+                # severity by default (holonic#50): SHACL passes a node no
+                # shape targets, so a portal injecting the wrong type would
+                # otherwise leave the membrane INTACT.
+                membrane_result = self._ds._membrane.validate_membrane(
+                    target_iri, injected=injected_delta if injected_delta is not None else Graph()
+                )
+            else:
+                membrane_result = self._ds.validate_membrane(target_iri)
+
+            # Fail-closed: remove exactly what this call injected and raise.
+            # The projection hash is written *after* this check (below), so a
+            # rolled-back breach never poisons the no-op cache (E2): a retry
+            # after fixing the boundary re-injects instead of reporting a
+            # phantom no-op.
+            if fail_on_breach and membrane_result.health == MembraneHealth.COMPROMISED:
+                if target_interior and injected_delta is not None:
+                    self._rollback_injection(target_interior, injected_delta)
+                raise MembraneBreachError(membrane_result)
+
+        # Persist the projection hash only once validation has passed (E2).
+        if inject and target_interior and proj_hash and agent_iri and not is_noop:
+            self._store_projection_hash(target_iri, proj_hash)
+
+        if agent_iri:
+            self._record_traversal_outcome(
+                specification_iri=specification_iri,
+                kind=kind,
+                source_iri=source_iri,
+                target_iri=target_iri,
+                agent_iri=agent_iri,
+                is_noop=is_noop,
+                carried_data=carries_data,
+                membrane_result=membrane_result,
+            )
+
+        for hook in self._ds._on_traversal:
+            hook(source_iri, target_iri, projected, membrane_result)
+
+        return membrane_result
 
     def traverse(
         self,
@@ -462,89 +555,75 @@ class TraversalEngine:
             If the portal is a ``cga:SealedPortal`` or declares
             ``cga:isTraversable false``.
         """
-        if fail_on_breach:
-            validate = True
-
         portal = self._ds.find_portal(source_iri, target_iri)
         if portal is None:
             raise ValueError(f"No direct portal from {source_iri} to {target_iri}")
         log.debug("traverse(%s -> %s) via %s", source_iri, target_iri, portal.iri)
 
-        # Run the CONSTRUCT without injecting first (for hash comparison).
         projected = self.traverse_portal(
             portal.iri,
             inject_into=None,
             unscoped_portals_allowed=unscoped_portals_allowed,
         )
-        proj_hash = self._projection_hash(projected)
-        carries_data = not self._is_icon_portal(portal.iri)
-
-        target_interior = (
-            self._resolve_target_interior(target_iri) if inject and carries_data else None
+        membrane_result = self._deliver(
+            specification_iri=portal.iri,
+            kind="Portal",
+            source_iri=source_iri,
+            target_iri=target_iri,
+            projected=projected,
+            carries_data=not self._is_icon_portal(portal.iri),
+            inject=inject,
+            validate=validate,
+            fail_on_breach=fail_on_breach,
+            agent_iri=agent_iri,
         )
+        return projected, membrane_result
 
-        # Hash-compare: skip injection when the projection is unchanged.
-        # Only tracked when agent_iri is provided (hash is a provenance concern).
-        is_noop = False
-        if inject and target_interior and proj_hash and agent_iri:
-            if self._stored_projection_hash(target_iri) == proj_hash:
-                is_noop = True
+    def traverse_template(
+        self,
+        template_iri: str,
+        target_iri: str,
+        *,
+        inject: bool = True,
+        validate: bool = True,
+        fail_on_breach: bool = False,
+        agent_iri: str | None = None,
+        unscoped_portals_allowed: bool = False,
+    ) -> tuple[Graph, MembraneResult | None]:
+        """Traverse a portal template into a target bound for this call.
 
-        # Inject, capturing exactly the triples we add so a breach rollback
-        # can remove only those (C2: never a whole-graph put_graph that would
-        # clobber a concurrent writer's triples in the same interior).
-        injected_delta: Graph | None = None
-        if inject and target_interior and projected and not is_noop:
-            injected_delta = self._inject_projection(
-                target_interior, projected, snapshot=fail_on_breach
+        See :meth:`holonic.client.HolonicDataset.traverse_template`.
+
+        .. versionadded:: 0.9.0
+        """
+        from holonic.client import _validate_iri
+
+        _validate_iri(target_iri, "target_iri")
+        template = self._ds._portals.get_portal_template(template_iri)
+        if template is None:
+            raise ValueError(
+                f"Portal template {template_iri} not found: no graph types it "
+                "cga:PortalTemplate with a cga:sourceHolon"
             )
+        log.debug("traverse_template(%s -> %s)", template_iri, target_iri)
 
-        # Ensure the target interior graph is registered as cga:hasInterior.
-        if target_interior:
-            self._ds._register_layer(target_iri, target_interior, "hasInterior")
-
-        membrane_result = None
-        if validate:
-            if fail_on_breach:
-                # Check the injected nodes for untargeted types at Violation
-                # severity by default (holonic#50): SHACL passes a node no
-                # shape targets, so a portal injecting the wrong type would
-                # otherwise leave the membrane INTACT.
-                membrane_result = self._ds._membrane.validate_membrane(
-                    target_iri, injected=injected_delta if injected_delta is not None else Graph()
-                )
-            else:
-                membrane_result = self._ds.validate_membrane(target_iri)
-
-            # Fail-closed: remove exactly what this call injected and raise.
-            # The projection hash is written *after* this check (below), so a
-            # rolled-back breach never poisons the no-op cache (E2): a retry
-            # after fixing the boundary re-injects instead of reporting a
-            # phantom no-op.
-            if fail_on_breach and membrane_result.health == MembraneHealth.COMPROMISED:
-                if target_interior and injected_delta is not None:
-                    self._rollback_injection(target_interior, injected_delta)
-                raise MembraneBreachError(membrane_result)
-
-        # Persist the projection hash only once validation has passed (E2).
-        if inject and target_interior and proj_hash and agent_iri and not is_noop:
-            self._store_projection_hash(target_iri, proj_hash)
-
-        if agent_iri:
-            self._record_traversal_outcome(
-                portal=portal,
-                source_iri=source_iri,
-                target_iri=target_iri,
-                agent_iri=agent_iri,
-                is_noop=is_noop,
-                carried_data=carries_data,
-                membrane_result=membrane_result,
-            )
-
-        # Fire notification hooks
-        for hook in self._ds._on_traversal:
-            hook(source_iri, target_iri, projected, membrane_result)
-
+        projected = self._run_specification(
+            template_iri,
+            "Portal template",
+            unscoped_portals_allowed=unscoped_portals_allowed,
+        )
+        membrane_result = self._deliver(
+            specification_iri=template_iri,
+            kind="Portal template",
+            source_iri=template.source_iri,
+            target_iri=target_iri,
+            projected=projected,
+            carries_data=True,
+            inject=inject,
+            validate=validate,
+            fail_on_breach=fail_on_breach,
+            agent_iri=agent_iri,
+        )
         return projected, membrane_result
 
     def traverse_path(

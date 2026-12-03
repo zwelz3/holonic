@@ -149,6 +149,27 @@ class PortalInfo(_DictMixin):
 
 
 @dataclass
+class PortalTemplateInfo(_DictMixin):
+    """Descriptor for a discovered portal template.
+
+    A template names its source holon and CONSTRUCT query but no target;
+    :meth:`HolonicDataset.traverse_template` binds the target.
+
+    .. versionadded:: 0.9.0
+    """
+
+    iri: str
+    source_iri: str
+    label: str | None = None
+    construct_query: str | None = None
+    source_layer: str | None = None
+
+    def __repr__(self) -> str:
+        lbl = self.label or self.iri.rsplit(":", 1)[-1]
+        return f"PortalTemplate({lbl}: {self.source_iri} -> ?)"
+
+
+@dataclass
 class HolonInfo(_DictMixin):
     """Descriptor for a discovered holon."""
 

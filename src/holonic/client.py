@@ -40,6 +40,7 @@ from holonic.model import (
     MembraneHealth,
     MembraneResult,
     PortalInfo,
+    PortalTemplateInfo,
     ShapeViolation,
     SurfaceReport,
     TraversalRecord,
@@ -1371,6 +1372,122 @@ class HolonicDataset:
         return self._portals.remove_portal(portal_iri)
 
     # ══════════════════════════════════════════════════════════
+    # Portal templates (0.9.0)
+    # ══════════════════════════════════════════════════════════
+
+    def add_portal_template(
+        self,
+        template_iri: str,
+        holon_iri: str,
+        source_iri: str,
+        construct_query: str,
+        *,
+        source_layer: str | None = None,
+        capabilities: Iterable[str] = (),
+        extra_ttl: str | None = None,
+        label: str | None = None,
+        graph_iri: str | None = None,
+    ) -> str:
+        """Declare a portal template in the boundary graph of ``holon_iri``.
+
+        A template is a ``cga:PortalTemplate``: it names its source holon
+        and CONSTRUCT query and leaves the target unbound.
+        :meth:`traverse_template` binds a target for each traversal and
+        writes nothing to the source holon's boundary graph. Templates are
+        not portals; :meth:`find_path` and the ``find_portals_*`` methods
+        never return them.
+
+        Parameters
+        ----------
+        template_iri :
+            IRI for the template resource.
+        holon_iri :
+            The holon that offers the template, typically the holon that
+            provides the capability it serves. The template is written to
+            this holon's boundary graph and mirrored into the registry.
+        source_iri :
+            IRI of the source holon whose data the query reads.
+        construct_query :
+            SPARQL CONSTRUCT query run against the source on each traversal.
+        source_layer :
+            ``cga:sourceLayer`` value as a prefixed name or IRI:
+            ``"cga:ProjectionRole"``, ``"cga:InteriorRole"``, or
+            ``"cga:DatasetRole"``. Without it the query reads the source's
+            projection graphs if any, else its interior graphs, as for a
+            portal.
+        capabilities :
+            Capability IRIs the template serves, each written as
+            ``cga:servesCapability``.
+        extra_ttl :
+            Additional Turtle appended to the template block, as for
+            :meth:`add_portal`.
+        label :
+            Human-readable label. Defaults to ``"<source> -> ?"``.
+        graph_iri :
+            Explicit graph to write to. Defaults to
+            ``"<holon_iri>/boundary"``.
+
+        Returns:
+        -------
+        str
+            The template's IRI.
+
+        Raises:
+        ------
+        ValueError
+            If an IRI is unsafe or ``source_layer`` is neither a prefixed
+            name nor a safe IRI.
+
+        .. versionadded:: 0.9.0
+        """
+        return self._portals.add_portal_template(
+            template_iri,
+            holon_iri,
+            source_iri,
+            construct_query,
+            source_layer=source_layer,
+            capabilities=capabilities,
+            extra_ttl=extra_ttl,
+            label=label,
+            graph_iri=graph_iri,
+        )
+
+    def remove_portal_template(self, template_iri: str) -> bool:
+        """Remove a portal template's triples from every graph that holds them.
+
+        Returns ``True`` if the template existed, ``False`` otherwise.
+        Provenance activities that used the template are kept.
+
+        .. versionadded:: 0.9.0
+        """
+        return self._portals.remove_portal(template_iri)
+
+    def find_portal_templates(self, *, capability: str | None = None) -> list[PortalTemplateInfo]:
+        """Discover portal templates.  Pure SPARQL.
+
+        Parameters
+        ----------
+        capability :
+            If given, return only templates declaring
+            ``cga:servesCapability`` this capability IRI.
+
+        Returns:
+        -------
+        list[PortalTemplateInfo]
+            One entry per template, ordered by IRI.
+
+        .. versionadded:: 0.9.0
+        """
+        return self._portals.find_portal_templates(capability=capability)
+
+    def get_portal_template(self, template_iri: str) -> PortalTemplateInfo | None:
+        """Return the portal template at ``template_iri``, or None.
+
+        .. versionadded:: 0.9.0
+        """
+        return self._portals.get_portal_template(template_iri)
+
+    # ══════════════════════════════════════════════════════════
     # Portal discovery (SPARQL-driven)
     # ══════════════════════════════════════════════════════════
 
@@ -1666,6 +1783,75 @@ class HolonicDataset:
             unscoped_portals_allowed=unscoped_portals_allowed,
         )
 
+    def traverse_template(
+        self,
+        template_iri: str,
+        target_iri: str,
+        *,
+        inject: bool = True,
+        validate: bool = True,
+        fail_on_breach: bool = False,
+        agent_iri: str | None = None,
+        unscoped_portals_allowed: bool = False,
+    ) -> tuple[Graph, MembraneResult | None]:
+        """Traverse a portal template into a target bound for this call.
+
+        Runs the template's CONSTRUCT against its source holon, scoped as
+        :meth:`traverse_portal` scopes a portal's (``cga:sourceLayer``,
+        else the source's projections, else its interiors), then injects,
+        validates, and records as :meth:`traverse` does. Nothing is
+        written to the source holon's graphs or to the template's
+        declaration, so traversals of one template into different targets
+        leave no state behind them but their own target's.
+
+        Parameters
+        ----------
+        template_iri :
+            IRI of a ``cga:PortalTemplate``.
+        target_iri :
+            The holon to inject into.
+        inject :
+            If True, inject projected triples into the target's first interior.
+        validate :
+            If True, validate the target membrane after injection.
+        fail_on_breach :
+            If True and validation returns COMPROMISED, remove the injected
+            triples and raise :class:`MembraneBreachError`. Implies
+            ``validate=True``.
+        agent_iri :
+            If provided, record a PROV-O traversal activity in the target's
+            context graph that names the template with ``prov:used`` and
+            with ``prov:qualifiedAssociation`` / ``prov:hadPlan``, and
+            enable the projection-hash no-op check.
+        unscoped_portals_allowed :
+            Run the CONSTRUCT against the whole dataset, as for
+            :meth:`traverse_portal`.
+
+        Returns:
+        -------
+        (projected_graph, membrane_result_or_none)
+
+        Raises:
+        ------
+        ValueError
+            If ``template_iri`` is not a ``cga:PortalTemplate`` with a
+            ``cga:sourceHolon``, carries no CONSTRUCT query, or cannot be
+            scoped.
+        MembraneBreachError
+            If ``fail_on_breach=True`` and the target is COMPROMISED.
+
+        .. versionadded:: 0.9.0
+        """
+        return self._traversal.traverse_template(
+            template_iri,
+            target_iri,
+            inject=inject,
+            validate=validate,
+            fail_on_breach=fail_on_breach,
+            agent_iri=agent_iri,
+            unscoped_portals_allowed=unscoped_portals_allowed,
+        )
+
     def traverse_path(
         self,
         source_iri: str,
@@ -1799,7 +1985,18 @@ class HolonicDataset:
         *,
         context_graph: str | None = None,
     ) -> str:
-        """Record a portal traversal as a PROV-O Activity via SPARQL UPDATE."""
+        """Record a portal traversal as a PROV-O Activity via SPARQL UPDATE.
+
+        The activity uses both ``source_iri`` and ``portal_iri``
+        (``prov:used``), generates ``target_iri``, and carries a
+        ``prov:qualifiedAssociation`` whose ``prov:agent`` is ``agent_iri``
+        and whose ``prov:hadPlan`` is ``portal_iri``. Returns the activity
+        IRI.
+
+        .. versionchanged:: 0.9.0
+           Also records ``prov:used`` the portal and the qualified
+           association.
+        """
         return self._provenance.record_traversal(
             portal_iri,
             source_iri,
@@ -2705,10 +2902,13 @@ class HolonicDataset:
     def rollback_traversal(self, activity_iri: str) -> int:
         """Undo a traversal by removing the triples it injected.
 
-        Looks up the target holon from the provenance activity,
-        re-runs the portal's CONSTRUCT query to reconstruct what
-        was injected, and removes those triples from the target
-        interior.
+        Reads the portal or portal template the activity followed from its
+        ``prov:used`` value that declares ``cga:sourceHolon``, re-runs
+        that specification's CONSTRUCT query to reconstruct what was
+        injected, and removes those triples from the interior of the
+        activity's ``prov:generated`` target. An activity recorded before
+        0.9.0 names no specification; its portal is the direct portal from
+        its source holon to its target.
 
         Parameters
         ----------
@@ -2720,7 +2920,16 @@ class HolonicDataset:
         int
             Number of triples removed.
 
+        Raises:
+        ------
+        ValueError
+            If the activity is not found, or no portal or template can be
+            found for it.
+
         .. versionadded:: 0.6.0
+        .. versionchanged:: 0.9.0
+           Rolls back template traversals and reads the portal from the
+           activity rather than from its source and target.
         """
         return self._provenance.rollback_traversal(activity_iri)
 

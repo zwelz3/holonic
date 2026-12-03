@@ -7,12 +7,13 @@ and the shapes graph validates a minimal conformant holon registry.
 from pathlib import Path
 
 import pytest
-from rdflib import Graph
+from rdflib import Graph, Namespace, URIRef
 
 from holonic import HolonicDataset, RdflibBackend
 
 CGA_GRAPH = "urn:holonic:ontology:cga"
 CGA_SHAPES_GRAPH = "urn:holonic:ontology:cga-shapes"
+SH = Namespace("http://www.w3.org/ns/shacl#")
 
 
 @pytest.fixture
@@ -467,7 +468,113 @@ class TestServesCapabilityShape:
             PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
             ASK {{ GRAPH <{CGA_GRAPH}> {{
                 cga:servesCapability a owl:ObjectProperty ;
-                    rdfs:domain cga:Portal ;
+                    rdfs:domain cga:TraversalSpecification ;
                     rdfs:range cga:Capability .
+            }} }}
+        """)
+
+
+class TestPortalTemplateShape:
+    """``cga:PortalTemplateShape`` fires on templates as the library writes them (holonic#60)."""
+
+    QUERY = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+
+    def _registry_report(self, ds):
+        import pyshacl
+
+        return pyshacl.validate(
+            ds.backend.get_graph(ds.registry_iri),
+            shacl_graph=ds.backend.get_graph(CGA_SHAPES_GRAPH),
+            allow_infos=True,
+            allow_warnings=True,
+        )
+
+    def _add_template(self, ds, extra_ttl=None):
+        ds.add_holon("urn:holon:src", "Source")
+        ds.add_holon("urn:holon:offer", "Offering holon")
+        ds.add_portal_template(
+            "urn:template:t",
+            "urn:holon:offer",
+            "urn:holon:src",
+            self.QUERY,
+            extra_ttl=extra_ttl,
+        )
+
+    def test_template_from_add_portal_template_conforms(self, loaded_ds):
+        self._add_template(loaded_ds)
+        conforms, _graph, text = self._registry_report(loaded_ds)
+        assert conforms, text
+        assert "PortalTemplate" not in text
+
+    def test_template_with_a_target_is_a_violation(self, loaded_ds):
+        self._add_template(
+            loaded_ds, extra_ttl="<urn:template:t> cga:targetHolon <urn:holon:src> ."
+        )
+        conforms, report, text = self._registry_report(loaded_ds)
+        assert not conforms
+        assert "PortalTemplate must not have a targetHolon" in text
+        assert (None, SH.focusNode, URIRef("urn:template:t")) in report
+
+    def test_template_without_query_or_with_two_sources_is_a_violation(self, loaded_ds):
+        loaded_ds.backend.parse_into(
+            loaded_ds.registry_iri,
+            "@prefix cga: <urn:holonic:ontology:> .\n"
+            "<urn:template:bad> a cga:PortalTemplate ;\n"
+            "    cga:sourceHolon <urn:holon:a> , <urn:holon:b> .\n",
+            "turtle",
+        )
+        conforms, _graph, text = self._registry_report(loaded_ds)
+        assert not conforms
+        assert "PortalTemplate must have a constructQuery" in text
+        assert "PortalTemplate must have exactly one sourceHolon" in text
+
+    def test_portal_shape_does_not_fire_on_a_template(self, loaded_ds):
+        self._add_template(loaded_ds)
+        _conforms, _graph, text = self._registry_report(loaded_ds)
+        assert "Portal must have exactly one targetHolon" not in text
+
+
+class TestTraversalSpecificationVocabulary:
+    """Portals and templates share a superclass and its properties (holonic#60)."""
+
+    @pytest.mark.parametrize(
+        "subject,predicate,obj",
+        [
+            ("TraversalSpecification", "subClassOf", "http://www.w3.org/ns/prov#Plan"),
+            ("Portal", "subClassOf", "urn:holonic:ontology:TraversalSpecification"),
+            ("PortalTemplate", "subClassOf", "urn:holonic:ontology:TraversalSpecification"),
+            ("sourceHolon", "domain", "urn:holonic:ontology:TraversalSpecification"),
+            ("sourceLayer", "domain", "urn:holonic:ontology:TraversalSpecification"),
+            ("servesCapability", "domain", "urn:holonic:ontology:TraversalSpecification"),
+        ],
+    )
+    def test_axiom(self, loaded_ds, subject, predicate, obj):
+        assert loaded_ds.backend.ask(f"""
+            ASK {{ GRAPH <{CGA_GRAPH}> {{
+                <urn:holonic:ontology:{subject}>
+                    <http://www.w3.org/2000/01/rdf-schema#{predicate}> <{obj}> .
+            }} }}
+        """)
+
+    def test_template_is_not_a_portal(self, loaded_ds):
+        assert not loaded_ds.backend.ask(f"""
+            ASK {{ GRAPH <{CGA_GRAPH}> {{
+                <urn:holonic:ontology:PortalTemplate>
+                    <http://www.w3.org/2000/01/rdf-schema#subClassOf>
+                    <urn:holonic:ontology:Portal> .
+            }} }}
+        """)
+
+    def test_construct_query_domain_covers_specifications_and_pipeline_steps(self, loaded_ds):
+        assert loaded_ds.backend.ask(f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            PREFIX owl: <http://www.w3.org/2002/07/owl#>
+            PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+            PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+            ASK {{ GRAPH <{CGA_GRAPH}> {{
+                cga:constructQuery rdfs:domain ?union .
+                ?union owl:unionOf ?list .
+                ?list rdf:rest*/rdf:first cga:TraversalSpecification .
+                ?list rdf:rest*/rdf:first cga:ProjectionPipelineStep .
             }} }}
         """)

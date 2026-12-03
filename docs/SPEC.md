@@ -210,7 +210,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_portal.py::TestPathFinding::test_multi_hop_path
   - verifiedBy: src/holonic/test/test_portal.py::TestPortalTraversability
 
-- R4.6 The ontology MUST declare `cga:servesCapability`, an object property with domain `cga:Portal` and range `cga:Capability`, linking a portal to each capability whose input it carries. `cga-shapes.ttl` MUST report a Violation when a value of `cga:servesCapability` is not an IRI, and a Warning when the value is not typed `cga:Capability` in the validated graph. `find_path`, `find_portals_from`, and `iter_portals_from` MUST accept a `capability` IRI and then use only portals that declare `cga:servesCapability` with that value.
+- R4.6 The ontology MUST declare `cga:servesCapability`, an object property with domain `cga:TraversalSpecification` (R4.7) and range `cga:Capability`, linking a portal or portal template to each capability whose input it carries. `cga-shapes.ttl` MUST report a Violation when a value of `cga:servesCapability` is not an IRI, and a Warning when the value is not typed `cga:Capability` in the validated graph. `find_path`, `find_portals_from`, and `iter_portals_from` MUST accept a `capability` IRI and then use only portals that declare `cga:servesCapability` with that value.
   - priority: MUST
   - implementation: verified
   - constrains: HolonicDataset.find_path, HolonicDataset.find_portals_from, HolonicDataset.iter_portals_from, holonic/ontology/cga.ttl (cga:servesCapability), holonic/ontology/cga-shapes.ttl (cga:ServesCapabilityShape)
@@ -218,12 +218,21 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_portal.py::TestCapabilityPortals
   - verifiedBy: src/holonic/test/test_ontology.py::TestServesCapabilityShape
 
+- R4.7 The ontology MUST declare `cga:TraversalSpecification`, a subclass of `prov:Plan`, as the superclass of `cga:Portal` (target bound at declaration) and of `cga:PortalTemplate` (target bound per traversal), and MUST give `cga:sourceHolon`, `cga:sourceLayer`, and `cga:servesCapability` the domain `cga:TraversalSpecification`. `cga:PortalTemplate` MUST NOT be a subclass of `cga:Portal`. `add_portal_template` MUST write a `cga:PortalTemplate` carrying one `cga:sourceHolon`, a `cga:constructQuery`, and no `cga:targetHolon` to the boundary graph of the holon the caller names. `traverse_template(template, target)` MUST run the template's CONSTRUCT against its source holon, scoped as `traverse_portal` scopes a portal's, inject the result into the target, validate and fail closed as `traverse` does, and write nothing to the source holon's graphs. `find_path`, `find_portal`, `find_portals_from`, and `find_portals_to` MUST NOT return a template. `cga-shapes.ttl` MUST report a Violation for a template that carries a `cga:targetHolon`, carries no `cga:constructQuery`, or does not carry exactly one `cga:sourceHolon` IRI.
+  - priority: MUST
+  - implementation: verified
+  - constrains: HolonicDataset.add_portal_template, HolonicDataset.traverse_template, HolonicDataset.find_portal_templates, holonic/ontology/cga.ttl (cga:PortalTemplate), holonic/ontology/cga-shapes.ttl (cga:PortalTemplateShape)
+  - acceptance: Given a template traversed into two different target holons, when both traversals complete, then each target's interior holds the projection and the source holon's boundary graph is unchanged. Given a template that carries a `cga:targetHolon`, when `find_path` is called from its source, then the template is not on the path, and when the registry is validated against `cga-shapes.ttl`, then a Violation is reported.
+  - verifiedBy: src/holonic/test/test_portal.py::TestPortalTemplates
+  - verifiedBy: src/holonic/test/test_ontology.py::TestPortalTemplateShape
+  - verifiedBy: src/holonic/test/test_ontology.py::TestTraversalSpecificationVocabulary
+
 ## R5 Provenance
 
 - R5.1 Every governed traversal and membrane validation MUST emit a `prov:Activity` into the target holon's context graph, including `prov:wasAssociatedWith`, `prov:used`, `prov:generated`, and `prov:startedAtTime`.
   - priority: MUST
   - implementation: verified
-  - constrains: HolonicDataset.traverse, HolonicDataset.record_traversal, HolonicDataset.record_validation
+  - constrains: HolonicDataset.traverse, HolonicDataset.traverse_template, HolonicDataset.record_traversal, HolonicDataset.record_validation
   - acceptance: Given traverse(source, target, agent_iri="urn:agent:x"), when the context graph is queried, then a prov:Activity exists with all four listed predicates populated.
   - verifiedBy: src/holonic/test/test_audit.py::TestCollectAuditTrail::test_traverse_then_collect
 
@@ -248,6 +257,15 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_ontology.py::TestSplitMergeActivities::test_instance_carries_used_and_generated
   - constrains: cga.ttl
   - acceptance: Given a HolonSplit instance, when SPARQL queries its rdf:type chain, then prov:Activity appears in the class hierarchy and both prov:used and prov:generated are declared.
+
+- R5.5 A traversal activity, by portal or by template, MUST record `prov:used` the specification it followed (the portal or template IRI) as well as the source holon, and MUST record `prov:qualifiedAssociation` to a `prov:Association` whose `prov:agent` is the activity's agent and whose `prov:hadPlan` is the specification. `rollback_traversal` MUST locate the specification through the activity's `prov:used` value that declares `cga:sourceHolon`; for an activity that names no specification (recorded before 0.9.0) it MUST fall back to the direct portal from the source holon to the target. `collect_audit_trail`, `get_activity`, and `last_traversal` MUST report the source holon as a traversal's source, not the specification.
+  - priority: MUST
+  - implementation: verified
+  - constrains: HolonicDataset.record_traversal, HolonicDataset.rollback_traversal, HolonicDataset.get_activity, HolonicDataset.last_traversal, sparql.py (RECORD_TRAVERSAL)
+  - acceptance: Given traverse_template(template, target, agent_iri=a), when the target's context graph is queried, then an activity uses the template and the source holon, generates the target, and has a qualified association with agent a and plan the template. Given two portals between one pair of holons and an activity naming one of them, when rollback_traversal is called, then only that portal's projection is removed. Given an activity recorded without a specification, when rollback_traversal is called, then the injected triples are removed.
+  - verifiedBy: src/holonic/test/test_portal.py::TestPortalTemplates::test_activity_names_the_template_target_and_plan
+  - verifiedBy: src/holonic/test/test_portal.py::TestPortalTemplates::test_audit_reads_the_source_holon_not_the_template
+  - verifiedBy: src/holonic/test/test_portal.py::TestTraversalSpecificationProvenance
 
 ## R6 Console Model
 
@@ -624,14 +642,15 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - acceptance: Given holons A and B with different vocabularies, when `compose(["A", "B"])` is called, then the returned graph contains triples from both holons' interiors.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestCompositionViews
 
-- R9.34 `rollback_traversal(activity_iri)` MUST undo a traversal by re-running the portal's CONSTRUCT and removing the projected triples from the target interior. Returns the number of triples removed.
+- R9.34 `rollback_traversal(activity_iri)` MUST undo a traversal by re-running the CONSTRUCT of the portal or portal template the activity used (R5.5) and removing the projected triples from the target interior. Returns the number of triples removed.
   - priority: MUST
   - implementation: verified
   - constrains: holonic/client.py (rollback_traversal)
   - acceptance: Given a recorded traversal, when `rollback_traversal(activity_iri)` is called, then the target interior is empty.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestRollback
+  - verifiedBy: src/holonic/test/test_portal.py::TestPortalTemplates::test_rollback_removes_one_targets_injection
 
-- R9.35 `traverse_portal()` MUST support source layer scoping. When a portal declares `cga:sourceLayer cga:ProjectionRole`, the CONSTRUCT runs against projection graphs only. When no `sourceLayer` is declared but the source holon has projection graphs, the CONSTRUCT defaults to projection scope. Portals can force full-dataset access via `cga:sourceLayer cga:InteriorRole`.
+- R9.35 `traverse_portal()` MUST support source layer scoping. When a portal declares `cga:sourceLayer cga:ProjectionRole`, the CONSTRUCT runs against projection graphs only. When no `sourceLayer` is declared but the source holon has projection graphs, the CONSTRUCT defaults to projection scope. Portals can force full-dataset access via `cga:sourceLayer cga:DatasetRole`; `cga:sourceLayer cga:InteriorRole` scopes the CONSTRUCT to the source's interior graphs.
   - priority: MUST
   - implementation: verified
   - constrains: holonic/client.py (traverse_portal)
@@ -875,7 +894,7 @@ and joinable only by string equality.
 src/holonic/
 ├── __init__.py            re-exports HolonicDataset, models, ontology loaders
 ├── client.py              HolonicDataset — the primary API surface
-├── model.py               HolonInfo, PortalInfo, MembraneResult, ShapeViolation, AuditTrail, SurfaceReport
+├── model.py               HolonInfo, PortalInfo, PortalTemplateInfo, MembraneResult, ShapeViolation, AuditTrail, SurfaceReport
 ├── console_model.py       HolonSummary, HolonDetail, NeighborhoodGraph, PortalSummary, ...
 ├── sparql.py              SPARQL templates as named string constants
 ├── projections.py         CONSTRUCT_STRIP_TYPES, project_to_lpg, ProjectionPipeline
