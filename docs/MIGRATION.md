@@ -42,6 +42,12 @@ Registry validation against `cga-shapes.ttl` now reports a
 `0`, as a Violation. Such a value never blocked traversal. Write `false` or
 `true` as an `xsd:boolean`.
 
+`HolonicDataset` loads `cga-shapes.ttl` only into a store that lacks the
+`urn:holonic:ontology:cga-shapes` graph, so a persistent store loaded by an
+earlier version keeps the earlier shapes. To load the new ones, call
+`backend.delete_graph("urn:holonic:ontology:cga-shapes")` and construct the
+`HolonicDataset` again.
+
 ### Traversal activities use their portal or template (#60)
 
 A traversal activity recorded by `traverse()`, `traverse_template()`, or
@@ -98,6 +104,17 @@ were declared. The CONSTRUCT then reads the source's projections, else its
 interiors. A portal that
 relied on a value of its own to read the whole dataset declares
 `cga:sourceLayer cga:DatasetRole` instead.
+
+### IRIs containing `|`, `^`, or a backtick are rejected (#70)
+
+`validate_iri()`, and every `add_*` method that validates an IRI, now raise
+`ValueError` for an IRI containing `|`, `^`, a backtick, or a control
+character from U+0000 to U+0020 or U+007F to U+009F. SPARQL and Turtle do not
+allow these characters in an IRI, so a portal stored under such an IRI could
+not be traversed. Percent-encode the character instead (`%7C`, `%5E`, `%60`).
+A portal already stored under such an IRI is returned by discovery with
+`is_traversable` false. `remove_portal()` rejects its IRI too, so delete its
+triples through the store and add the portal again under an encoded IRI.
 
 ### `remove_holon` keeps layer graphs other holons register (#59)
 

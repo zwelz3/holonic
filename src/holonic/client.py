@@ -104,11 +104,16 @@ def classify_sparql(
     raise ValueError(f"Cannot classify SPARQL query: {query[:80]!r}")
 
 
-# Characters that are unsafe when an IRI is interpolated into a
-# Turtle ``<…>`` or SPARQL ``<…>`` context.  This is a pragmatic
-# subset of RFC 3987 § 2.2; a full IRI parser would be heavier
-# than the value it adds at this layer.
-_IRI_UNSAFE = set(' <>"{}\x00\n\r\t\\')
+# The characters RFC 3987 excludes from every part of an IRI. Below U+007F
+# they are the characters a SPARQL or Turtle IRIREF excludes.
+_IRI_UNSAFE = frozenset(
+    '<>"{}|\\^`' + "".join(map(chr, range(0x21))) + "".join(map(chr, range(0x7F, 0xA0)))
+)
+
+
+def _is_safe_iri(iri: str) -> bool:
+    """Return True if :func:`_validate_iri` accepts *iri*."""
+    return bool(iri) and not _IRI_UNSAFE.intersection(iri)
 
 
 def _validate_iri(iri: str, param_name: str = "iri") -> None:
@@ -126,16 +131,19 @@ def _validate_iri(iri: str, param_name: str = "iri") -> None:
 
 
 def validate_iri(iri: str) -> None:
-    """Validate an IRI for safe use in SPARQL/Turtle interpolation.
+    r"""Validate an IRI for safe use in SPARQL/Turtle interpolation.
 
-    Raises ``ValueError`` if the IRI is empty or contains characters
-    that are unsafe in Turtle/SPARQL contexts (angle brackets,
-    quotes, backticks, braces, whitespace except space).
+    Raises ``ValueError`` if the IRI is empty or contains a character
+    that RFC 3987 excludes from IRIs: a control character, space, ``<``,
+    ``>``, ``"``, ``{``, ``}``, ``|``, ``\``, ``^``, or a backtick.
 
     This is the public interface to the library's IRI validation.
     All ``add_*`` methods call this internally.
 
     .. versionadded:: 0.7.0
+    .. versionchanged:: 0.9.0
+       Also rejects ``|``, ``^``, a backtick, and the control characters
+       other than tab, newline, and carriage return.
     """
     _validate_iri(iri, "iri")
 

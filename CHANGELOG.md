@@ -107,10 +107,12 @@ All notable changes to this project will be documented in this file.
   because a graph types it `cga:SealedPortal` or marks it
   `cga:isTraversable false`. `find_path(include_blocked=True)`, `find_portal`,
   `find_portals_from`, and `find_portals_to` set it, so a caller sees which
-  hops of a discovered route are blocked. It defaults to `True` for a
+  hops of a discovered route are blocked. It is also `False` for a portal
+  whose IRI `validate_iri` rejects. It defaults to `True` for a
   `PortalInfo` built by caller code. Each call of those discovery methods
-  costs one more query, except `find_portal`, which costs up to two ASK
-  queries (D-0.9.0-9).
+  costs one more SELECT, which reads the sealed and closed conditions of the
+  portals the call returns and of no other portal, except `find_portal`,
+  which costs up to two ASK queries (D-0.9.0-9).
 - **Untargeted-type check in membrane validation**
   ([#50](https://github.com/zwelz3/holonic/issues/50), R3.7, resolves SPEC
   OQ11). SHACL passes a node whose type no boundary shape targets, so a portal
@@ -214,7 +216,18 @@ All notable changes to this project will be documented in this file.
   `cga:isTraversable false` portal and an open portal between two holons the
   result depended on which was added first. They now traverse a portal that
   is neither and raise `SealedPortalError` only when every direct portal is
-  blocked. `find_portal` is unchanged (D-0.9.0-9).
+  blocked. `find_portal` is unchanged. Each call of `traverse` or `dry_run`
+  costs two ASK queries more where one open portal joins the pair, and two
+  more for each blocked portal the store returns before it (D-0.9.0-9).
+- **`validate_iri` rejects every character RFC 3987 excludes from IRIs**
+  ([#70](https://github.com/zwelz3/holonic/issues/70), R9.41). It accepted
+  `|`, `^`, the backtick, and most control characters, which SPARQL and
+  Turtle do not allow in an IRI. `add_portal` therefore stored a portal that
+  `traverse_portal` could not name in a query, and one such portal made
+  `find_portals_from` raise for every portal it returned. `add_holon`,
+  `add_portal`, `add_portal_template`, and the other methods that validate an
+  IRI now raise `ValueError` for these characters. Discovery returns a portal
+  with such an IRI that another writer stored, with `is_traversable` false.
 - **`remove_holon` keeps a layer graph another holon registers**
   ([#59](https://github.com/zwelz3/holonic/issues/59), R9.20). A graph can be
   registered on several holons, for example one boundary passed by IRI to

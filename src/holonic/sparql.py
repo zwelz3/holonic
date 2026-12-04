@@ -375,6 +375,35 @@ WHERE {
 }
 """
 
+# ``.format()``-templated: ``portal_values`` is a space-separated list of IRI
+# terms the caller has validated. Each pattern repeats the list so that the
+# store evaluates the conditions only for those portals.
+TRAVERSABLE_AMONG_TEMPLATE = """
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT ?portal
+WHERE {{
+    VALUES ?portal {{ {portal_values} }}
+    MINUS {{
+        {{
+            SELECT DISTINCT ?sealedType
+            WHERE {{ GRAPH ?sealedAxiomsIn {{ ?sealedType rdfs:subClassOf* cga:SealedPortal }} }}
+        }}
+        GRAPH ?sealedIn {{
+            VALUES ?portal {{ {portal_values} }}
+            ?portal a ?sealedType
+        }}
+    }}
+    MINUS {{
+        GRAPH ?closedIn {{
+            VALUES ?portal {{ {portal_values} }}
+            ?portal cga:isTraversable ?open . FILTER(?open = false)
+        }}
+    }}
+}}
+"""
+
 # ──────────────────────────────────────────────────────────────
 # Portal templates (bound to a target per traversal)
 # ──────────────────────────────────────────────────────────────

@@ -138,7 +138,8 @@ class PortalInfo(_DictMixin):
     ``is_traversable`` is False for a portal that
     :meth:`HolonicDataset.traverse_portal` refuses: one that any graph
     types ``cga:SealedPortal`` or a subclass of it, or marks
-    ``cga:isTraversable false``.
+    ``cga:isTraversable false``, or whose IRI
+    :func:`holonic.client.validate_iri` rejects.
 
     ``capabilities`` holds the IRIs the portal declares with
     ``cga:servesCapability`` in a graph that states this source and

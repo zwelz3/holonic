@@ -43,6 +43,7 @@ _FILLS = {
     "target_iri": "urn:x:1",
     "role": "InteriorRole",
     "graph_values": "<urn:g:1>",
+    "portal_values": "<urn:p:1> <urn:p:2>",
     "label": "safe-label",
     "timestamp": "2020-01-01T00:00:00",
     "limit": "5",
