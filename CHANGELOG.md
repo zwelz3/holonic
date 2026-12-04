@@ -156,9 +156,10 @@ All notable changes to this project will be documented in this file.
 - **The Fuseki integration suite runs in CI**
   ([#73](https://github.com/zwelz3/holonic/issues/73)). The `integration` job
   in `.github/workflows/ci.yml` runs `pixi run -e py312 test-integration` on
-  every pull request and every push to `main`.
+  every pull request into `main` and every push to `main`.
   `scripts/run_fuseki_integration.py` starts `docker-compose.fuseki.yml`, runs
-  `pytest --integration -m integration` with `HOLONIC_FUSEKI_REQUIRED=1`,
+  `pytest --integration -m integration src/holonic/test` with
+  `HOLONIC_FUSEKI_REQUIRED=1`,
   prints the container log when a test fails, and removes the container. With
   `HOLONIC_FUSEKI_REQUIRED=1`, an unreachable server or dataset fails the
   Fuseki tests instead of skipping them. New Fuseki tests cover `remove_holon`

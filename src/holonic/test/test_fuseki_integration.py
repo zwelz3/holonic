@@ -40,7 +40,7 @@ from holonic.backends.fuseki_backend import FusekiBackend  # noqa: E402
 
 FUSEKI_URL = os.environ.get("HOLONIC_FUSEKI_URL", "http://localhost:3030")
 # The docker-compose harness pre-creates this in-memory dataset via the
-# container command (`--mem /holonic_itest`), so the suite needs no admin
+# container command (`--mem --update /holonic_itest`), so the suite needs no admin
 # credentials — only anonymous data/query/update endpoints. Point at your
 # own server by exporting HOLONIC_FUSEKI_URL / HOLONIC_FUSEKI_DATASET, but
 # then you must have created the dataset yourself.

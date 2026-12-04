@@ -30,7 +30,7 @@ services:
     image: stain/jena-fuseki:5.1.0
     container_name: holonic-fuseki-itest
     ports:
-      - "3030:3030"
+      - "127.0.0.1:3030:3030"
     entrypoint: ["/jena-fuseki/fuseki-server"]
     command: ["--mem", "--update", "/holonic_itest"]
     healthcheck:
