@@ -133,6 +133,36 @@ jobs:
           retention-days: 14
 
   # ════════════════════════════════════════════════════════════
+  # Integration — the --integration suite against a live Fuseki.
+  # `test-integration` starts docker-compose.fuseki.yml, runs
+  # pytest with HOLONIC_FUSEKI_REQUIRED=1 so an unreachable server
+  # fails rather than skips, and tears the container down.
+  # ════════════════════════════════════════════════════════════
+  integration:
+    name: Fuseki integration
+    runs-on: ubuntu-latest
+    needs: lint
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: prefix-dev/setup-pixi@v0.8.1
+        with:
+          environments: py312
+
+      - name: Run the integration suite against Fuseki
+        run: pixi run -e py312 test-integration
+
+      - name: Upload test reports
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-reports-integration
+          path: |
+            build/reports/pytest.html
+            build/reports/pytest.xunit.xml
+          retention-days: 14
+
+  # ════════════════════════════════════════════════════════════
   # pip-install — verify the documented onboarding path works in a
   # clean venv (no pixi). Guards README "Tests" section:
   #   pip install .[dev] && pytest

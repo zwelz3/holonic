@@ -9,7 +9,7 @@ fixtures skip themselves otherwise). This keeps the default ``pytest`` /
 backend real end-to-end coverage on demand::
 
     pixi run test-integration              # boots dockerized Jena, runs them
-    pytest --integration -m integration    # against an already-running server
+    pytest --integration -m integration src/holonic/test  # against a running server
 """
 
 import pytest

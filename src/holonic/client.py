@@ -1704,9 +1704,10 @@ class HolonicDataset:
         source_iri, target_iri :
             Source and target holon IRIs.
         include_blocked :
-            If True, the path may cross a ``cga:SealedPortal`` or a portal
-            declaring ``cga:isTraversable false``, which :meth:`traverse`
-            refuses. Use it to discover a route rather than to follow one.
+            If True, the path may cross a portal typed ``cga:SealedPortal``
+            or a subclass of it, or a portal declaring
+            ``cga:isTraversable false``, which :meth:`traverse` refuses. Use
+            it to discover a route rather than to follow one.
         capability :
             If given, every portal on the path declares
             ``cga:servesCapability`` this capability IRI.
@@ -1788,11 +1789,13 @@ class HolonicDataset:
         This is the graph-native pattern: the portal definition IS the
         traversal specification.
 
-        Raises :class:`SealedPortalError` if the portal is a
-        ``cga:SealedPortal`` or declares ``cga:isTraversable false`` --
-        traversal is explicitly blocked regardless of whether the portal
-        carries a CONSTRUCT query. A ``cga:IconPortal`` returns an empty
-        graph and injects nothing.
+        Raises :class:`SealedPortalError` if the portal is typed
+        ``cga:SealedPortal`` or a subclass of it, or declares
+        ``cga:isTraversable false`` -- traversal is explicitly blocked
+        regardless of whether the portal carries a CONSTRUCT query. A portal
+        typed ``cga:IconPortal`` or a subclass of it returns an empty graph
+        and injects nothing. A subclass is recognized when a graph in the
+        store states its ``rdfs:subClassOf`` chain.
 
         Raises :class:`ValueError` if any graph types ``portal_iri``
         ``cga:PortalTemplate``. A template is traversed with
@@ -1864,8 +1867,9 @@ class HolonicDataset:
             portal CONSTRUCT against the whole dataset (fail-closed off by
             default).
 
-        A ``cga:IconPortal`` yields an empty graph: nothing is injected or
-        registered on the target, and no traversal activity is recorded.
+        A portal typed ``cga:IconPortal`` or a subclass of it yields an
+        empty graph: nothing is injected or registered on the target, and no
+        traversal activity is recorded.
         Validation still runs when requested.
 
         Returns:
@@ -1875,8 +1879,8 @@ class HolonicDataset:
         Raises:
         ------
         SealedPortalError
-            If the portal is a ``cga:SealedPortal`` or declares
-            ``cga:isTraversable false``.
+            If the portal is typed ``cga:SealedPortal`` or a subclass of it,
+            or declares ``cga:isTraversable false``.
         """
         return self._traversal.traverse(
             source_iri,

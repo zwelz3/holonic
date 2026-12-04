@@ -72,8 +72,7 @@ cmd = "python scripts/run_fuseki_integration.py"
 inputs = [
   "docker-compose.fuseki.yml",
   "scripts/run_fuseki_integration.py",
-  "src/holonic/backends/**/*.py",
-  "src/holonic/test/test_fuseki_integration.py",
+  "src/holonic/**/*.py",
 ]
 
 [feature.tasks-test.tasks.test-notebooks]
