@@ -789,6 +789,86 @@ class HolonicDataset:
         self._maybe_refresh(graph_iri)
         return graph_iri
 
+    def _release_layer_graph(self, holon_iri: str, graph_iri: str) -> bool:
+        """Remove the holon's layer bindings to a graph, and the graph if no other holon binds it.
+
+        Another binding counts only when its subject is typed ``cga:Holon``
+        in the registry. A deleted graph loses its registry typing,
+        metadata, and class inventory records. A kept graph loses the
+        triples whose subject is ``holon_iri`` and each layer-registration
+        ``cga:graphRole`` value no other registered holon backs.
+
+        Returns:
+            ``True`` if the graph was deleted.
+        """
+        registry = self.registry_iri
+        shared = self.backend.ask(
+            Q.LAYER_GRAPH_REGISTERED_ELSEWHERE,
+            registry=_bind_iri(registry, "registry_iri"),
+            holon=_bind_iri(holon_iri, "holon_iri"),
+            graph=_bind_iri(graph_iri, "graph_iri"),
+        )
+        layer_predicates = ", ".join(
+            f"cga:{predicate}" for predicate in (*self._LAYER_PRED_SUFFIXES, "hasLayer")
+        )
+        self.backend.update(
+            f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            DELETE {{
+                GRAPH <{registry}> {{ <{holon_iri}> ?pred <{graph_iri}> . }}
+            }}
+            WHERE {{
+                GRAPH <{registry}> {{
+                    <{holon_iri}> ?pred <{graph_iri}> .
+                    FILTER(?pred IN ({layer_predicates}))
+                }}
+            }}
+            """
+        )
+        if not shared:
+            if self.backend.graph_exists(graph_iri):
+                self.backend.delete_graph(graph_iri)
+            self.backend.update(
+                f"""
+                PREFIX cga: <urn:holonic:ontology:>
+                DELETE WHERE {{
+                    GRAPH <{registry}> {{ <{graph_iri}> ?p ?o . }}
+                }} ;
+                DELETE WHERE {{
+                    GRAPH <{registry}> {{
+                        ?record a cga:ClassInstanceCount ;
+                            cga:inGraph <{graph_iri}> ;
+                            ?p ?o .
+                    }}
+                }}
+                """
+            )
+            return True
+        role_of_predicate = " ".join(
+            f"(cga:{predicate} cga:{role})" for predicate, role in self._PREDICATE_ROLE_MAP.items()
+        )
+        self.backend.update(
+            f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            DELETE {{
+                GRAPH <{registry}> {{ <{graph_iri}> cga:graphRole ?role . }}
+            }}
+            WHERE {{
+                VALUES (?pred ?role) {{ {role_of_predicate} }}
+                GRAPH <{registry}> {{ <{graph_iri}> cga:graphRole ?role . }}
+                FILTER NOT EXISTS {{
+                    GRAPH <{registry}> {{ ?other a cga:Holon . }}
+                    GRAPH ?g {{ ?other ?pred <{graph_iri}> . }}
+                    FILTER(?other != <{holon_iri}>)
+                }}
+            }} ;
+            DELETE WHERE {{
+                GRAPH <{graph_iri}> {{ <{holon_iri}> ?p ?o . }}
+            }}
+            """
+        )
+        return False
+
     def remove_holon(self, iri: str) -> bool:
         """Remove a holon and all its associated state from the dataset.
 
@@ -844,19 +924,20 @@ class HolonicDataset:
           metadata stay, and this holon's binding to it is removed. A
           ``cga:graphRole`` value written by layer registration is
           removed from the kept graph when no other holon binds the
-          graph under the predicate of that role.
+          graph under the predicate of that role. Triples whose subject
+          is the removed holon are deleted from the kept graph.
 
-        The check for another registration reads binding triples in
-        every named graph and for any subject, so a binding triple
-        outside the registry keeps a layer graph after every holon that
-        registers it is removed.
+        Another registration counts only when its subject is typed
+        ``cga:Holon`` in the registry. Its binding triple may be in any
+        named graph.
 
         .. versionchanged:: 0.9.0
            Keeps a layer graph that another holon also registers.
 
         When ``metadata_updates="eager"``, metadata refresh fires once
-        after the full removal: for the registry, and for each graph
-        that held a removed portal and still exists.
+        after the full removal: for the registry, for each kept layer
+        graph, and for each graph that held a removed portal and still
+        exists.
         """
         # Existence check. Using SELECT COUNT for backend portability
         # (ASK result handling varies across backends; COUNT is uniform).
@@ -921,64 +1002,11 @@ class HolonicDataset:
 
             # 4. Delete each layer graph no other holon registers, and this
             # holon's registry bindings to every layer graph
-            for graph_iri in layer_graphs:
-                shared = self.backend.ask(
-                    Q.LAYER_GRAPH_REGISTERED_ELSEWHERE,
-                    holon=_bind_iri(iri),
-                    graph=_bind_iri(graph_iri, "graph_iri"),
-                )
-                if not shared:
+            for graph_iri in dict.fromkeys(layer_graphs):
+                if self._release_layer_graph(iri, graph_iri):
                     stale_graphs.discard(graph_iri)
-                    if self.backend.graph_exists(graph_iri):
-                        self.backend.delete_graph(graph_iri)
-                self.backend.update(
-                    f"""
-                    PREFIX cga: <urn:holonic:ontology:>
-                    DELETE WHERE {{
-                        GRAPH <{self.registry_iri}> {{
-                            <{iri}> ?pred <{graph_iri}> .
-                        }}
-                    }}
-                    """
-                )
-                if shared:
-                    role_of_predicate = " ".join(
-                        f"(cga:{predicate} cga:{role})"
-                        for predicate, role in self._PREDICATE_ROLE_MAP.items()
-                    )
-                    self.backend.update(
-                        f"""
-                        PREFIX cga: <urn:holonic:ontology:>
-                        DELETE {{
-                            GRAPH <{self.registry_iri}> {{
-                                <{graph_iri}> cga:graphRole ?role .
-                            }}
-                        }}
-                        WHERE {{
-                            VALUES (?pred ?role) {{ {role_of_predicate} }}
-                            GRAPH <{self.registry_iri}> {{
-                                <{graph_iri}> cga:graphRole ?role .
-                            }}
-                            FILTER NOT EXISTS {{
-                                GRAPH ?g {{
-                                    ?other ?pred <{graph_iri}> .
-                                    FILTER(?other != <{iri}>)
-                                }}
-                            }}
-                        }}
-                        """
-                    )
                 else:
-                    self.backend.update(
-                        f"""
-                        PREFIX cga: <urn:holonic:ontology:>
-                        DELETE WHERE {{
-                            GRAPH <{self.registry_iri}> {{
-                                <{graph_iri}> ?p ?o .
-                            }}
-                        }}
-                        """
-                    )
+                    stale_graphs.add(graph_iri)
 
             # 5. Remove cga:memberOf triples where OTHER holons reference
             # this holon as parent. Children become root-level; they are
@@ -1016,6 +1044,51 @@ class HolonicDataset:
             self._metadata.refresh_graph(self.registry_iri)
 
         return True
+
+    def remove_layer(self, holon_iri: str, graph_iri: str) -> bool:
+        """Unbind one layer graph from a holon that stays in the dataset.
+
+        Removes every ``cga:hasInterior``, ``cga:hasBoundary``,
+        ``cga:hasProjection``, ``cga:hasContext``, and ``cga:hasLayer``
+        binding from the holon to the graph in the registry. The graph,
+        with its typing and metadata, is deleted when no other registered
+        holon binds it, by the rule :meth:`remove_holon` applies to each
+        layer graph. A graph another registered holon binds keeps its
+        contents except the triples whose subject is ``holon_iri``, and
+        loses each ``cga:graphRole`` value that no remaining binding
+        backs. Nothing is recorded in provenance.
+
+        Args:
+            holon_iri: IRI of the holon that keeps existing.
+            graph_iri: IRI of the layer graph to unbind.
+
+        Returns:
+            ``True`` if the graph was deleted, ``False`` if another
+            registered holon binds it and it was kept.
+
+        Raises:
+            ValueError: If either IRI is invalid, or if the registry holds
+                no layer binding from ``holon_iri`` to ``graph_iri``.
+
+        When ``metadata_updates="eager"``, the metadata of a kept graph
+        and of the registry is refreshed.
+
+        .. versionadded:: 0.9.0
+        """
+        bound = self.backend.ask(
+            Q.HOLON_BINDS_LAYER_GRAPH,
+            registry=_bind_iri(self.registry_iri, "registry_iri"),
+            holon=_bind_iri(holon_iri, "holon_iri"),
+            graph=_bind_iri(graph_iri, "graph_iri"),
+        )
+        if not bound:
+            raise ValueError(f"holon {holon_iri!r} does not bind layer graph {graph_iri!r}")
+        deleted = self._release_layer_graph(holon_iri, graph_iri)
+        if self._metadata_updates == "eager":
+            if not deleted:
+                self._metadata.refresh_graph(graph_iri)
+            self._metadata.refresh_graph(self.registry_iri)
+        return deleted
 
     def update_portal(
         self,

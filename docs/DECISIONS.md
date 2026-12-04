@@ -1241,3 +1241,30 @@ Specified in R4.7 and R5.5, with R4.6 and R9.34 amended.
 - `traverse_portal` raises `ValueError` for a resource that any graph types `cga:PortalTemplate`, and `remove_portal` returns `False` for it. This is the rule by which portal discovery excludes a template. `remove_portal_template` returns `False` for a resource that no graph types `cga:PortalTemplate`.
 - `traverse_template` does not read `cga:isTraversable`, `cga:SealedPortal`, or `cga:IconPortal` declared on a template, so a template carrying any of them is traversed and injects.
 - `traverse_template` does not require the target to be a registered holon. For an unregistered target IRI it injects into `<target>/interior` and registers that graph with `cga:hasInterior`.
+
+### D-0.9.0-11 -- `remove_layer` unbinds one layer graph from a holon that stays
+
+**Context.** `remove_holon` releases each layer graph of the holon it removes and keeps a graph that another holon registers (holonic#59). No operation removed one binding from a holon that stays. Weft needs one when a version holon drops one of its interiors, such as an exported ontology, and is kept (holonic#74).
+
+**Decision.**
+
+- `HolonicDataset.remove_layer(holon_iri, graph_iri)` removes every `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`, and `cga:hasLayer` triple from the holon to the graph in the registry. A graph the holon binds in two roles loses both bindings.
+- The private helper `_release_layer_graph` releases the graph, and `remove_holon` calls the same helper for each of its layer graphs. Another binding keeps the graph only when its subject is typed `cga:Holon` in the registry. The binding triple itself may be in any named graph.
+- A graph no other registered holon binds is deleted with its registry triples and its `cga:ClassInstanceCount` records. A kept graph loses the triples whose subject is the holon. It also loses each `cga:graphRole` value of layer registration that no other registered holon's binding backs.
+- The method returns `True` when it deleted the graph and `False` when it kept it.
+- The method raises `ValueError` when the registry holds no layer binding from the holon to the graph, which includes a holon that is not registered.
+- Nothing is recorded in provenance, as `remove_holon` records nothing.
+- The binding check and the sharing check call `backend.ask`, which every `HolonicStore` implements, because `ask` is abstract in `store.py`.
+- With `metadata_updates="eager"`, the metadata of a kept graph and of the registry is refreshed.
+
+Specified as R9.45, with R9.20 amended.
+
+**Alternatives considered.** (a) Return `None`; rejected because a caller whose graphs are shared would need a second query to learn whether the graph still exists. (b) Keep the holon's own triples in a kept graph; rejected because a policy such as `<holon> cga:permitsType ...` in a shared boundary would take effect again if the holon later binds that boundary again. (c) Remove a binding wherever it is stated, as `remove_portal` removes a portal's triples from every graph; rejected because `_register_layer` writes bindings only to the registry, and a binding triple inside a layer graph is that graph's data.
+
+**Rationale.** One helper gives both operations one rule for when a graph outlives a binding. A shared graph therefore ends in the same state whether its holon is removed or only unbinds it.
+
+**Implications.**
+
+- `remove_holon` changes with the helper. A binding from a subject that is not a registered holon no longer keeps a layer graph. A kept graph loses the removed holon's triples. A deleted graph's `cga:ClassInstanceCount` records are deleted, where before they stayed in the registry. With eager metadata, each kept layer graph's metadata is refreshed. holonic#68 proposes the first two changes for `remove_holon` under D-0.9.0-6.
+- The query that removes a role value counts only the bindings of registered holons, as the sharing check does.
+- A binding by a registered holon stated outside the registry keeps a graph. `remove_layer` cannot remove such a binding, and it raises `ValueError` when that is the holon's only binding to the graph.

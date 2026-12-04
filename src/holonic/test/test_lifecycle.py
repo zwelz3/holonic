@@ -4,9 +4,12 @@ Covers:
 
 - ``HolonicDataset.remove_holon(iri)``
 - ``HolonicDataset.remove_portal(portal_iri)``
+- ``HolonicDataset.remove_layer(holon_iri, graph_iri)``
 - Extended ``add_portal()`` signature (optional ``construct_query``,
   ``portal_type``, ``extra_ttl``)
 """
+
+import pytest
 
 from holonic import HolonicDataset, RdflibBackend
 
@@ -422,6 +425,17 @@ class TestRemoveHolonWithEagerMetadata:
         )
         assert rows == []
 
+    def test_class_inventory_of_a_deleted_graph_is_removed(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .")
+        ds.remove_holon("urn:holon:a")
+        assert not ds.backend.ask("""
+            ASK { GRAPH <urn:holarchy:registry> {
+                ?record <urn:holonic:ontology:inGraph> <urn:holon:a/interior>
+            } }
+        """)
+
 
 class TestRemoveHolonSharedLayer:
     """A layer graph registered on several holons outlives one of them (#59)."""
@@ -560,3 +574,208 @@ class TestRemoveHolonSharedLayer:
         self._two_holons_sharing_a_boundary(ds)
         ds.remove_holon("urn:holon:v1")
         assert ds.get_graph_metadata(self.POLICY) is None
+
+
+CGA = "urn:holonic:ontology:"
+SHARED_BOUNDARY = "urn:graph:shared-boundary"
+
+
+def add_shared_boundary_fixture(ds):
+    """Register one boundary graph on two holons, each with its own interior.
+
+    The boundary declares ``cga:permitsType`` for ``urn:holon:v1`` and holds
+    one shape that ``urn:holon:v2``'s interior violates.
+    """
+    shapes = f"""
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        <urn:shapes:FlowShape> a sh:NodeShape ;
+            sh:targetSubjectsOf <urn:flow> ;
+            sh:property [ sh:path <urn:flow> ; sh:maxCount 1 ] .
+        <urn:holon:v1> <{CGA}permitsType> <urn:Pump> .
+    """
+    for name, flows in (("v1", "10"), ("v2", "20, 30")):
+        holon = ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior(holon, f"<urn:pump> <urn:flow> {flows} .")
+        ds.add_boundary(holon, shapes, graph_iri=SHARED_BOUNDARY)
+
+
+def registry_triples_about(ds, subject):
+    """Return the registry's ``(predicate, object)`` pairs for ``subject``."""
+    rows = ds.query(f"""
+        SELECT ?p ?o WHERE {{ GRAPH <{ds.registry_iri}> {{ <{subject}> ?p ?o }} }}
+    """)
+    return {(str(r["p"]), str(r["o"])) for r in rows}
+
+
+def binds(ds, holon_iri, graph_iri):
+    """Return True when any graph states a triple from ``holon_iri`` to ``graph_iri``."""
+    return ds.backend.ask(f"ASK {{ GRAPH ?g {{ <{holon_iri}> ?p <{graph_iri}> }} }}")
+
+
+class TestRemoveLayer:
+    """Unbinding one layer graph from a holon that stays (#74)."""
+
+    def test_an_unshared_layer_is_deleted(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        kept = ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .")
+        dropped = ds.add_interior(
+            "urn:holon:a", "<urn:y> a <urn:T> .", graph_iri="urn:holon:a/interior/ontology"
+        )
+
+        assert ds.remove_layer("urn:holon:a", dropped) is True
+
+        assert not ds.backend.graph_exists(dropped)
+        assert not registry_triples_about(ds, dropped)
+        assert ds.get_holon("urn:holon:a").interior_graphs == [kept]
+        assert len(ds.backend.get_graph(kept)) == 1
+
+    def test_a_shared_layer_is_kept_and_unbound(self, ds):
+        add_shared_boundary_fixture(ds)
+        before = len(ds.backend.get_graph(SHARED_BOUNDARY))
+        assert not ds.validate_membrane("urn:holon:v2").conforms
+
+        assert ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY) is False
+
+        assert not binds(ds, "urn:holon:v1", SHARED_BOUNDARY)
+        assert binds(ds, "urn:holon:v2", SHARED_BOUNDARY)
+        assert len(ds.backend.get_graph(SHARED_BOUNDARY)) == before - 1
+        assert not ds.validate_membrane("urn:holon:v2").conforms
+        assert ds.get_holon("urn:holon:v1").boundary_graphs == []
+        assert ds.get_holon("urn:holon:v1").interior_graphs == ["urn:holon:v1/interior"]
+
+    def test_the_holons_own_triples_leave_a_kept_graph(self, ds):
+        add_shared_boundary_fixture(ds)
+        ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY)
+        assert not ds.backend.ask(f"""
+            ASK {{ GRAPH <{SHARED_BOUNDARY}> {{ <urn:holon:v1> ?p ?o }} }}
+        """)
+        assert ds.backend.ask(f"""
+            ASK {{ GRAPH <{SHARED_BOUNDARY}> {{ <urn:shapes:FlowShape> ?p ?o }} }}
+        """)
+
+    def test_removing_the_last_binding_deletes_the_shared_graph(self, ds):
+        add_shared_boundary_fixture(ds)
+        ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY)
+        assert ds.remove_layer("urn:holon:v2", SHARED_BOUNDARY) is True
+        assert not ds.backend.graph_exists(SHARED_BOUNDARY)
+        assert not registry_triples_about(ds, SHARED_BOUNDARY)
+
+    @pytest.mark.parametrize(
+        "method", ["add_interior", "add_boundary", "add_projection", "add_context"]
+    )
+    def test_each_registration_method_is_undone(self, ds, method):
+        ds.add_holon("urn:holon:a", "A")
+        graph_iri = getattr(ds, method)(
+            "urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:g"
+        )
+
+        ds.remove_layer("urn:holon:a", graph_iri)
+
+        assert not binds(ds, "urn:holon:a", graph_iri)
+        assert not ds.backend.graph_exists(graph_iri)
+        assert ("http://www.w3.org/2000/01/rdf-schema#label", "A") in registry_triples_about(
+            ds, "urn:holon:a"
+        )
+
+    def test_a_has_layer_binding_is_removed(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.backend.parse_into("urn:graph:g", "<urn:x> a <urn:T> .", "turtle")
+        ds.backend.update(f"""
+            INSERT DATA {{ GRAPH <{ds.registry_iri}> {{
+                <urn:holon:a> <{CGA}hasLayer> <urn:graph:g>
+            }} }}
+        """)
+
+        assert ds.remove_layer("urn:holon:a", "urn:graph:g") is True
+
+        assert not binds(ds, "urn:holon:a", "urn:graph:g")
+        assert not ds.backend.graph_exists("urn:graph:g")
+
+    def test_a_graph_bound_in_two_roles_loses_both_bindings(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:g")
+        ds.add_boundary("urn:holon:a", "", graph_iri="urn:graph:g")
+
+        assert ds.remove_layer("urn:holon:a", "urn:graph:g") is True
+
+        assert not binds(ds, "urn:holon:a", "urn:graph:g")
+        assert not ds.backend.graph_exists("urn:graph:g")
+
+    def _graph_roles(self, ds, graph_iri):
+        return {
+            o.removeprefix(CGA)
+            for p, o in registry_triples_about(ds, graph_iri)
+            if p == f"{CGA}graphRole"
+        }
+
+    def test_a_role_no_remaining_holon_binds_is_dropped(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:x")
+        ds.add_boundary("urn:holon:b", "", graph_iri="urn:graph:x")
+
+        ds.remove_layer("urn:holon:a", "urn:graph:x")
+
+        assert self._graph_roles(ds, "urn:graph:x") == {"BoundaryRole"}
+        assert (
+            "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+            f"{CGA}HolonicGraph",
+        ) in registry_triples_about(ds, "urn:graph:x")
+
+    def test_a_binding_from_an_unregistered_subject_does_not_keep_the_graph(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_boundary("urn:holon:a", "", graph_iri="urn:graph:x")
+        ds.add_interior("urn:holon:b", f"<urn:holon:gone> <{CGA}hasBoundary> <urn:graph:x> .")
+
+        assert ds.remove_layer("urn:holon:a", "urn:graph:x") is True
+
+        assert not ds.backend.graph_exists("urn:graph:x")
+
+    def test_a_graph_the_holon_does_not_bind_raises(self, ds):
+        add_shared_boundary_fixture(ds)
+        ds.add_holon("urn:holon:other", "Other")
+        before = len(ds.backend.get_graph(SHARED_BOUNDARY))
+
+        with pytest.raises(ValueError, match="does not bind"):
+            ds.remove_layer("urn:holon:other", SHARED_BOUNDARY)
+        with pytest.raises(ValueError, match="does not bind"):
+            ds.remove_layer("urn:holon:unregistered", SHARED_BOUNDARY)
+
+        assert len(ds.backend.get_graph(SHARED_BOUNDARY)) == before
+        assert binds(ds, "urn:holon:v1", SHARED_BOUNDARY)
+
+    def test_nothing_is_recorded_in_provenance(self, ds):
+        add_shared_boundary_fixture(ds)
+        graphs_before = set(ds.backend.list_named_graphs())
+
+        ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY)
+        ds.remove_layer("urn:holon:v1", "urn:holon:v1/interior")
+
+        assert set(ds.backend.list_named_graphs()) == graphs_before - {"urn:holon:v1/interior"}
+        assert not ds.backend.ask("""
+            PREFIX prov: <http://www.w3.org/ns/prov#>
+            ASK { GRAPH ?g { ?activity a prov:Activity } }
+        """)
+
+    def test_eager_metadata_of_a_deleted_graph_is_removed(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        ds.add_holon("urn:holon:a", "A")
+        graph_iri = ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .")
+        assert ds.get_graph_metadata(graph_iri).triple_count == 1
+
+        ds.remove_layer("urn:holon:a", graph_iri)
+
+        assert ds.get_graph_metadata(graph_iri) is None
+        assert not ds.backend.ask(f"""
+            ASK {{ GRAPH <{ds.registry_iri}> {{ ?record <{CGA}inGraph> <{graph_iri}> }} }}
+        """)
+
+    def test_eager_metadata_of_a_kept_graph_is_refreshed(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        add_shared_boundary_fixture(ds)
+
+        ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY)
+
+        actual = len(ds.backend.get_graph(SHARED_BOUNDARY))
+        assert ds.get_graph_metadata(SHARED_BOUNDARY).triple_count == actual

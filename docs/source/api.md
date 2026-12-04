@@ -32,6 +32,16 @@ deleted, with each `cga:graphRole` value no remaining holon's binding
 backs. Idempotent — returns `False` for a
 non-existent IRI.
 
+**Layer removal (0.9.0).** `HolonicDataset.remove_layer(holon_iri,
+graph_iri)` unbinds one layer graph from a holon that stays. It removes
+the holon's `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`,
+`cga:hasContext`, and `cga:hasLayer` bindings to the graph. It deletes
+the graph when no other registered holon binds it, by the rule
+`remove_holon()` applies, and returns `True`. A graph another holon
+binds is kept without the triples about the unbinding holon, and the
+method returns `False`. It raises `ValueError` when the holon does not
+bind the graph, and records no provenance.
+
 **Portal lifecycle.** `HolonicDataset.add_portal(iri, source_iri,
 target_iri, construct_query=None, *, portal_type="cga:TransformPortal",
 extra_ttl=None, ...)` supports all portal subtypes. Pass

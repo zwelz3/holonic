@@ -86,6 +86,18 @@ All notable changes to this project will be documented in this file.
   `False` for a portal. `find_portal_templates(capability=...)` reads
   `cga:servesCapability` only from a graph that also types the template
   `cga:PortalTemplate` and states its `cga:sourceHolon`.
+- **`remove_layer` unbinds one layer graph from a holon that stays**
+  ([#74](https://github.com/zwelz3/holonic/issues/74), R9.45).
+  `HolonicDataset.remove_layer(holon_iri, graph_iri)` removes each
+  `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`,
+  and `cga:hasLayer` binding from the holon to the graph. It deletes the graph,
+  with its typing, metadata, and class inventory records, when no other
+  registered holon binds it, and returns `True`. A graph that another
+  registered holon binds keeps its contents except the triples whose subject is
+  the holon, and loses each `cga:graphRole` value that no remaining binding
+  backs, and the method returns `False`. It raises `ValueError` when the
+  registry holds no layer binding from the holon to the graph, and records
+  nothing in provenance (D-0.9.0-11).
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
   property has domain `cga:Portal` and range `cga:Capability`; a portal may
@@ -183,6 +195,14 @@ All notable changes to this project will be documented in this file.
   holon's binding. A kept graph loses a `cga:graphRole` value that no
   remaining holon's binding backs. With `metadata_updates="eager"`, the
   metadata of each surviving graph that held a removed portal is refreshed.
+- **`remove_holon` releases layer graphs by the rule of `remove_layer`**
+  ([#74](https://github.com/zwelz3/holonic/issues/74), R9.20). A binding keeps
+  a layer graph only when its subject is typed `cga:Holon` in the registry, so
+  a stray binding triple no longer keeps a graph after its last holon is
+  removed. A kept graph loses the triples whose subject is the removed holon.
+  A deleted graph's `cga:ClassInstanceCount` records are deleted with its other
+  metadata, where before they stayed in the registry. With `metadata_updates="eager"`,
+  the metadata of each kept layer graph is refreshed.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
   matched severities by suffix and dropped any result it could not classify,
