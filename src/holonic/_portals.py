@@ -261,7 +261,11 @@ class PortalRegistry:
             ttl += extra_body + "\n"
 
         self._ds.backend.parse_into(graph_iri, ttl, "turtle")
-        self._ds.backend.parse_into(self._ds.registry_iri, ttl, "turtle")
+        self._ds.backend.parse_into(
+            self._ds.registry_iri,
+            ttl + f"<{holon_iri}> cga:offersTemplate <{template_iri}> .\n",
+            "turtle",
+        )
         self._ds._maybe_refresh(graph_iri)
         return template_iri
 
@@ -358,8 +362,9 @@ class PortalRegistry:
     def remove_traversal_specification(self, specification_iri: str) -> bool:
         """Remove a portal's or template's triples, whichever the IRI names.
 
-        Returns ``True`` if any graph held triples with ``specification_iri``
-        as subject.
+        Also removes the registry's ``cga:offersTemplate`` triples naming the
+        IRI. Returns ``True`` if any graph held triples with
+        ``specification_iri`` as subject.
         """
         rows = list(
             self._ds.backend.query(
@@ -397,6 +402,17 @@ class PortalRegistry:
                 }}
                 """
             )
+
+        self._ds.backend.update(
+            f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            DELETE WHERE {{
+                GRAPH <{self._ds.registry_iri}> {{
+                    ?holon cga:offersTemplate <{specification_iri}>
+                }}
+            }}
+            """
+        )
 
         # Refresh metadata for affected graphs if eager
         for g in affected_graphs:

@@ -603,6 +603,20 @@ class TestPortalTemplateShape:
         assert "PortalTemplate must not be typed a portal" in text
         assert self._violations_on_template(report, SH.NotConstraintComponent)
 
+    @pytest.mark.parametrize("value", ['"urn:template:t"', "<urn:template:missing>"])
+    def test_offering_a_non_template_is_a_violation(self, loaded_ds, value):
+        self._add_template(loaded_ds)
+        loaded_ds.backend.parse_into(
+            loaded_ds.registry_iri,
+            f"<urn:holon:offer> <urn:holonic:ontology:offersTemplate> {value} .",
+            "turtle",
+        )
+        conforms, report, text = self._registry_report(loaded_ds)
+        assert not conforms
+        assert "offersTemplate must name a node typed cga:PortalTemplate" in text
+        results = set(report.subjects(SH.focusNode, URIRef("urn:holon:offer")))
+        assert {report.value(r, SH.resultSeverity) for r in results} == {SH.Violation}
+
     def test_template_whose_source_is_not_a_holon_is_a_violation(self, loaded_ds):
         loaded_ds.add_holon("urn:holon:offer", "Offering holon")
         loaded_ds.add_portal_template(
@@ -627,6 +641,8 @@ class TestTraversalSpecificationVocabulary:
             ("sourceLayer", "domain", "urn:holonic:ontology:TraversalSpecification"),
             ("servesCapability", "domain", "urn:holonic:ontology:TraversalSpecification"),
             ("isTraversable", "domain", "urn:holonic:ontology:TraversalSpecification"),
+            ("offersTemplate", "domain", "urn:holonic:ontology:Holon"),
+            ("offersTemplate", "range", "urn:holonic:ontology:PortalTemplate"),
         ],
     )
     def test_axiom(self, loaded_ds, subject, predicate, obj):

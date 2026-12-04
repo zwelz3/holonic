@@ -369,12 +369,12 @@ PREFIX cga: <urn:holonic:ontology:>
 ASK { GRAPH ?g { ?template a cga:PortalTemplate } }
 """
 
-PORTAL_TEMPLATES_DECLARED_IN = """
+TEMPLATES_OFFERED_BY = """
 PREFIX cga: <urn:holonic:ontology:>
 
 SELECT DISTINCT ?template ?g
 WHERE {
-    GRAPH ?graph { ?template a cga:PortalTemplate }
+    GRAPH ?offeredIn { ?holon cga:offersTemplate ?template }
     GRAPH ?g { ?template ?p ?o }
 }
 """

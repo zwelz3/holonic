@@ -111,6 +111,19 @@ cga:ServesCapabilityShape a sh:NodeShape ;
     ] ;
     .
 
+# add_portal_template writes the offering link and the template's type to
+# the registry together, so the class check holds in the registry.
+cga:OffersTemplateShape a sh:NodeShape ;
+    sh:targetSubjectsOf cga:offersTemplate ;
+    sh:property [
+        sh:path     cga:offersTemplate ;
+        sh:nodeKind sh:IRI ;
+        sh:class    cga:PortalTemplate ;
+        sh:severity sh:Violation ;
+        sh:message  "offersTemplate must name a node typed cga:PortalTemplate in the validated graph, by IRI."
+    ] ;
+    .
+
 # add_portal_template types a template cga:PortalTemplate directly, so
 # sh:targetClass selects it without rdfs:subClassOf triples.
 cga:PortalTemplateShape a sh:NodeShape ;

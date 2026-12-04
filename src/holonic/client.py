@@ -830,9 +830,9 @@ class HolonicDataset:
           NOT themselves deleted)
         - Any portals where this holon is the source or target
           (delegated to :meth:`remove_portal`)
-        - Any portal templates whose source is this holon, and any
-          declared in a layer graph this call deletes, from every graph
-          that holds their triples
+        - Any portal templates whose source is this holon, and any it
+          offers (``cga:offersTemplate``), from every graph that holds
+          their triples
 
         What is preserved:
 
@@ -856,7 +856,7 @@ class HolonicDataset:
 
         .. versionchanged:: 0.9.0
            Keeps a layer graph that another holon also registers. Removes
-           the portal templates declared in a layer graph it deletes.
+           the portal templates the holon offers.
 
         When ``metadata_updates="eager"``, metadata refresh fires once
         after the full removal: for the registry, and for each graph
@@ -911,23 +911,7 @@ class HolonicDataset:
             """
             )
         )
-        shared_graphs = {
-            graph_iri
-            for graph_iri in layer_graphs
-            if self.backend.ask(
-                Q.LAYER_GRAPH_REGISTERED_ELSEWHERE,
-                holon=_bind_iri(iri),
-                graph=_bind_iri(graph_iri, "graph_iri"),
-            )
-        }
-        template_rows = [
-            row
-            for graph_iri in layer_graphs
-            if graph_iri not in shared_graphs
-            for row in self.backend.query(
-                Q.PORTAL_TEMPLATES_DECLARED_IN, graph=_bind_iri(graph_iri, "graph_iri")
-            )
-        ]
+        template_rows = list(self.backend.query(Q.TEMPLATES_OFFERED_BY, holon=_bind_iri(iri)))
         portal_iris = list(
             dict.fromkeys(
                 [str(r["portal"]) for r in portal_rows]
@@ -948,7 +932,11 @@ class HolonicDataset:
             # 4. Delete each layer graph no other holon registers, and this
             # holon's registry bindings to every layer graph
             for graph_iri in layer_graphs:
-                shared = graph_iri in shared_graphs
+                shared = self.backend.ask(
+                    Q.LAYER_GRAPH_REGISTERED_ELSEWHERE,
+                    holon=_bind_iri(iri),
+                    graph=_bind_iri(graph_iri, "graph_iri"),
+                )
                 if not shared:
                     stale_graphs.discard(graph_iri)
                     if self.backend.graph_exists(graph_iri):
@@ -1478,11 +1466,12 @@ class HolonicDataset:
         not portals; :meth:`find_path` and the ``find_portals_*`` methods
         never return them.
 
+        The registry records ``<holon_iri> cga:offersTemplate <template>``.
         The graph the template is written to is not registered as a layer
         of ``holon_iri``, as for :meth:`add_portal`. :meth:`remove_holon`
-        removes the template with its source holon, or with a holon that
-        registers that graph as a layer. To change a template, remove it
-        with :meth:`remove_portal_template` and declare it again.
+        removes the template with its source holon or with ``holon_iri``.
+        To change a template, remove it with :meth:`remove_portal_template`
+        and declare it again.
 
         Parameters
         ----------
@@ -1545,7 +1534,8 @@ class HolonicDataset:
 
         Returns ``True`` if the template existed. Returns ``False`` and
         removes nothing when no graph types ``template_iri``
-        ``cga:PortalTemplate``, which includes a portal's IRI.
+        ``cga:PortalTemplate``, which includes a portal's IRI. The
+        ``cga:offersTemplate`` triples naming the template are removed.
         Provenance activities that used the template are kept.
 
         .. versionadded:: 0.9.0

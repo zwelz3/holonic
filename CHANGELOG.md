@@ -157,7 +157,7 @@ All notable changes to this project will be documented in this file.
 ### Fixed
 
 - **A portal template holds one query, honors blocking declarations, and is
-  removed with a layer graph that declares it**
+  removed with the holon that offers it**
   ([#69](https://github.com/zwelz3/holonic/issues/69), R4.7, R9.20).
   `add_portal_template` raises `ValueError` for an IRI that any graph already
   types `cga:PortalTemplate`; it appended a second `cga:constructQuery` and
@@ -174,10 +174,17 @@ All notable changes to this project will be documented in this file.
   `cga:SealedPortal` as Violations, and `cga:PortalSourceExistsShape` targets
   templates, with its message now naming both. `COUNT_PORTALS`, which
   `holarchy_summary` reads, and the portal walks `resolve` follows exclude a
-  template that carries `cga:targetHolon`. `remove_holon` removes a template
-  whose source is the removed holon from every graph that holds it, as before,
-  and now also removes a template declared in a layer graph it deletes; it
-  left that template's registry mirror behind. For a sealed template the
+  template that carries `cga:targetHolon`. The new object property
+  `cga:offersTemplate` (domain `cga:Holon`, range `cga:PortalTemplate`) links
+  a holon to a template it offers. `add_portal_template` writes
+  `<holon_iri> cga:offersTemplate <template>` to the registry, and
+  `cga:OffersTemplateShape` reports a value that is not an IRI typed
+  `cga:PortalTemplate` as a Violation. `remove_holon` removes the templates
+  the removed holon offers from every graph that holds them, as it already
+  removed a template whose source is the removed holon; removing the offering
+  holon left the template discoverable and traversable. `remove_portal_template`
+  and `remove_holon` delete the `cga:offersTemplate` triples naming a removed
+  template. For a sealed template the
   `SealedPortalError` message names a portal template and says to remove the
   `cga:SealedPortal` type; the new keyword `template` of `SealedPortalError`
   selects that text (D-0.9.0-8).

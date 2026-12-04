@@ -546,6 +546,7 @@ class TestCapabilityPortals:
 TEMPLATE = "urn:template:records"
 TEMPLATE_QUERY = "CONSTRUCT { ?r a <urn:ex:Input> } WHERE { ?r a <urn:ex:Record> }"
 PROV = "http://www.w3.org/ns/prov#"
+OFFERS = "urn:holonic:ontology:offersTemplate"
 
 
 def add_template_fixture(ds):
@@ -832,11 +833,15 @@ class TestPortalTemplates:
         result = ds.validate_membrane("urn:holon:review")
         assert result.report_text == "No boundary shapes defined."
 
+    def test_declaration_records_the_offering_holon_in_the_registry(self, templated):
+        rows = templated.backend.query(f"""
+            SELECT ?g ?holon WHERE {{ GRAPH ?g {{ ?holon <{OFFERS}> <{TEMPLATE}> }} }}
+        """)
+        assert [(str(r["g"]), str(r["holon"])) for r in rows] == [
+            (templated.registry_iri, "urn:holon:review")
+        ]
+
     def test_remove_holon_removes_templates_it_offers(self, templated):
-        templated.add_boundary(
-            "urn:holon:review",
-            "<urn:shape:Input> a sh:NodeShape ; sh:targetClass <urn:ex:Input> .",
-        )
         assert templated.remove_holon("urn:holon:review")
         assert templated.find_portal_templates() == []
         assert not templated.backend.graph_exists("urn:holon:review/boundary")
@@ -862,6 +867,7 @@ class TestPortalTemplates:
 
         assert templated.find_portal_templates() == []
         assert not templated.backend.ask("ASK { GRAPH ?g { <urn:template:catalogued> ?p ?o } }")
+        assert not templated.backend.ask(f"ASK {{ GRAPH ?g {{ ?holon <{OFFERS}> ?t }} }}")
         remaining = len(templated.backend.get_graph(catalog))
         assert remaining > 0
         assert templated.get_graph_metadata(catalog).triple_count == remaining
@@ -890,6 +896,7 @@ class TestPortalTemplates:
     def test_remove_portal_template(self, templated):
         assert templated.remove_portal_template(TEMPLATE)
         assert templated.find_portal_templates() == []
+        assert not templated.backend.ask(f"ASK {{ GRAPH ?g {{ ?holon <{OFFERS}> ?t }} }}")
         assert not templated.remove_portal_template(TEMPLATE)
 
     def test_capability_stated_outside_the_declaring_graph_is_ignored(self, templated):
