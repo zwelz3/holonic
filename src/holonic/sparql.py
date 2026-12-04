@@ -83,16 +83,16 @@ LAYER_GRAPH_REGISTERED_ELSEWHERE = """
 PREFIX cga: <urn:holonic:ontology:>
 
 ASK {
-    graph ?registry {
-        ?other a cga:Holon .
-    }
     graph ?g {
         ?other ?pred ?graph .
         FILTER(?pred IN (cga:hasInterior, cga:hasBoundary,
                           cga:hasProjection, cga:hasContext,
                           cga:hasLayer))
+        FILTER(?other != ?holon)
     }
-    FILTER(?other != ?holon)
+    graph ?registry {
+        ?other a cga:Holon .
+    }
 }
 """
 
@@ -105,6 +105,14 @@ ASK {
         FILTER(?pred IN (cga:hasInterior, cga:hasBoundary,
                           cga:hasProjection, cga:hasContext,
                           cga:hasLayer))
+    }
+}
+"""
+
+HOLON_STATED_IN_GRAPH = """
+ASK {
+    graph ?graph {
+        ?holon ?p ?o .
     }
 }
 """

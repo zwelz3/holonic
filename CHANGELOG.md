@@ -92,16 +92,18 @@ All notable changes to this project will be documented in this file.
   `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`,
   and `cga:hasLayer` binding from the holon to the graph. It deletes the graph,
   with its typing, metadata, and class inventory records, when no other
-  registered holon binds it, and returns `True`. A graph that another
-  registered holon binds keeps its contents except the triples whose subject is
-  the holon, and loses each `cga:graphRole` value that no remaining binding
-  backs, and the method returns `False`. It raises `ValueError` when the
+  registered holon binds it, by the rule `remove_holon` applies, and returns
+  `True`. A graph that another registered holon binds keeps its contents
+  except the triples whose subject is the holon, and loses each
+  `cga:graphRole` value that no remaining binding backs. The method then
+  returns `False`. It raises `ValueError` when the
   registry holds no layer binding from the holon to the graph, and records
   nothing in provenance (D-0.9.0-11).
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
-  property has domain `cga:Portal` and range `cga:Capability`; a portal may
-  serve several capabilities. `find_path`, `find_portals_from`, and
+  property has domain `cga:TraversalSpecification`, the superclass of
+  `cga:Portal` and `cga:PortalTemplate` (#60), and range `cga:Capability`; a
+  portal may serve several capabilities. `find_path`, `find_portals_from`, and
   `iter_portals_from` take a `capability` IRI and then use only the portals
   serving it. `cga:ServesCapabilityShape` in `cga-shapes.ttl` reports a
   literal value as a Violation and a value not typed `cga:Capability` as a
@@ -195,14 +197,23 @@ All notable changes to this project will be documented in this file.
   holon's binding. A kept graph loses a `cga:graphRole` value that no
   remaining holon's binding backs. With `metadata_updates="eager"`, the
   metadata of each surviving graph that held a removed portal is refreshed.
-- **`remove_holon` releases layer graphs by the rule of `remove_layer`**
-  ([#74](https://github.com/zwelz3/holonic/issues/74), R9.20). A binding keeps
-  a layer graph only when its subject is typed `cga:Holon` in the registry, so
-  a stray binding triple no longer keeps a graph after its last holon is
-  removed. A kept graph loses the triples whose subject is the removed holon.
-  A deleted graph's `cga:ClassInstanceCount` records are deleted with its other
-  metadata, where before they stayed in the registry. With `metadata_updates="eager"`,
-  the metadata of each kept layer graph is refreshed.
+- **`remove_holon` keeps a layer graph only for a registered holon**
+  ([#68](https://github.com/zwelz3/holonic/issues/68), R9.20). The sharing
+  check counted a binding triple of any subject in any graph, so a binding
+  stated in another holon's interior, or in the layer graph itself, kept the
+  graph and its registry typing after every holon that registered it was
+  removed. The check now counts a binding only when the registry types its
+  subject `cga:Holon`, and the `cga:graphRole` check uses the same scope.
+  From a kept layer graph, `remove_holon` deletes every triple whose subject
+  is the removed holon, so a holon recreated under the same IRI no longer
+  inherits its `cga:permitsType` policy. A graph bound with `cga:hasLayer` is
+  now removed with the holon's other layer graphs; it was left behind
+  (D-0.9.0-6).
+- **`remove_holon` deletes the class inventory records of a deleted layer
+  graph** ([#74](https://github.com/zwelz3/holonic/issues/74), R9.20). The
+  `cga:ClassInstanceCount` records of a deleted graph stayed in the registry
+  after its other metadata was deleted. `remove_holon` and `remove_layer` now
+  release a layer graph through one helper, which deletes them.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
   matched severities by suffix and dropped any result it could not classify,
