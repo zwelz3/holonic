@@ -181,14 +181,18 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - acceptance: Given add_portal(iri, source, target, construct_query, label), when the registry is queried, then the portal is found with cga:sourceHolon, cga:targetHolon, and cga:constructQuery as RDF triples.
   - verifiedBy: src/holonic/test/test_console_methods.py::TestGetPortal::test_returns_construct_query
 
-- R4.2 Portal discovery MUST be SPARQL-driven (`find_portals_from`, `find_portals_to`, `find_portal`, `find_path`). Python-side iteration over cached portal objects is forbidden. `find_portals_from`, `iter_portals_from`, `find_portals_to`, and `iter_portals_to` MUST return one `PortalInfo` per portal and endpoint, ordered by portal IRI, and MUST apply `limit` and `offset` to those portals rather than to query rows.
+- R4.2 Portal discovery MUST be SPARQL-driven (`find_portals_from`, `find_portals_to`, `find_portal`, `find_path`). Python-side iteration over cached portal objects is forbidden. `find_portals_from`, `iter_portals_from`, `find_portals_to`, and `iter_portals_to` MUST return one `PortalInfo` per portal and endpoint, ordered by portal IRI, and MUST apply `limit` and `offset` to those portals rather than to query rows. Where a portal has several values, every method that returns a `PortalInfo` MUST report as `portal_type` the smallest type IRI other than `cga:Portal`, or `cga:Portal` when it is the only type, and as `label` and `construct_query` the smallest value.
   - priority: MUST
   - implementation: verified
   - constrains: HolonicDataset discovery methods, sparql.py templates
-  - acceptance: Given portals in the registry, when find_portals_from(iri) is called, then results come from a SPARQL SELECT executed against the store, not from a Python cache. Given two portals from one holon, one of them typed with two classes, when `find_portals_from(source, limit=1, offset=n)` is called for n = 0, 1, 2, then the pages hold the first portal, the second portal, and nothing.
+  - acceptance: Given portals in the registry, when find_portals_from(iri) is called, then results come from a SPARQL SELECT executed against the store, not from a Python cache. Given two portals from one holon, one of them typed with two classes, when `find_portals_from(source, limit=1, offset=n)` is called for n = 0, 1, 2, then the pages hold the first portal, the second portal, and nothing. Given portals declared out of IRI order, when `find_portals_from` or `find_portals_to` is called, then the portals are returned in IRI order. Given a portal typed `cga:Portal` and `cga:SealedPortal` with two labels, when it is discovered, then `portal_type` is `cga:SealedPortal` and `label` is the smaller label.
   - verifiedBy: src/holonic/test/test_portal.py::TestPortalDiscovery::test_find_portals_from
   - verifiedBy: src/holonic/test/test_portal.py::TestCapabilityDeclarations::test_portals_from_a_holon_page_by_portal
   - verifiedBy: src/holonic/test/test_portal.py::TestCapabilityDeclarations::test_portals_to_a_holon_page_by_portal
+  - verifiedBy: src/holonic/test/test_portal.py::TestCapabilityDeclarations::test_discovery_orders_portals_by_iri
+  - verifiedBy: src/holonic/test/test_portal.py::TestCapabilityDeclarations::test_folded_portals_are_sorted_whatever_the_row_order
+  - verifiedBy: src/holonic/test/test_portal.py::TestCapabilityDeclarations::test_folded_fields_do_not_depend_on_the_row_order
+  - verifiedBy: src/holonic/test/test_portal.py::TestCapabilityDeclarations::test_a_portal_typed_portal_and_sealed_reports_sealed
 
 - R4.3 `traverse_portal(portal_iri)` MUST execute the portal's CONSTRUCT query against the quad store and MAY inject the result into a target named graph.
   - priority: MUST

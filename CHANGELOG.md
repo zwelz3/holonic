@@ -196,7 +196,9 @@ All notable changes to this project will be documented in this file.
   `PortalInfo.capabilities` lists the capability IRIs each portal declares.
   `find_portals_from` and `find_portals_to` order portals by IRI and apply
   `limit` and `offset` to portals. A portal with two types took two places in
-  a page and was returned twice. `sparql.PORTAL_CAPABILITIES` replaces
+  a page and was returned twice. Of several types, labels, or queries, a
+  `PortalInfo` reports the smallest type IRI other than `cga:Portal` and the
+  smallest label and query. `sparql.PORTAL_CAPABILITIES` replaces
   `sparql.PORTALS_SERVING_CAPABILITY` (D-0.9.0-10).
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`

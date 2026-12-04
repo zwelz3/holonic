@@ -3,6 +3,7 @@
 import pytest
 from rdflib import BNode, Literal
 
+from holonic._portals import _portal_infos
 from holonic.model import PortalInfo, SealedPortalError
 
 
@@ -544,7 +545,9 @@ class TestCapabilityPortals:
         )
 
 
-SERVES = "<urn:holonic:ontology:servesCapability>"
+CGA = "urn:holonic:ontology:"
+CGA_PORTAL = f"{CGA}Portal"
+SERVES = f"<{CGA}servesCapability>"
 
 
 def states(ds, graph_iri, triple):
@@ -712,6 +715,74 @@ class TestCapabilityDeclarations:
             ["urn:portal:2"],
             [],
         ]
+
+    def test_discovery_orders_portals_by_iri(self, holons):
+        for portal, source, target in (
+            ("urn:portal:c", self.SRC, "urn:holon:b"),
+            ("urn:portal:a", self.SRC, "urn:holon:b"),
+            ("urn:portal:b", "urn:holon:a", "urn:holon:b"),
+            ("urn:portal:a", self.SRC, "urn:holon:a"),
+        ):
+            holons.add_portal(portal, source, target, self.COPY_ALL)
+        from_src = holons.find_portals_from(self.SRC)
+        into_b = holons.find_portals_to("urn:holon:b")
+        assert [(str(p.iri), p.target_iri) for p in from_src] == [
+            ("urn:portal:a", "urn:holon:a"),
+            ("urn:portal:a", "urn:holon:b"),
+            ("urn:portal:c", "urn:holon:b"),
+        ]
+        assert [(str(p.iri), p.source_iri) for p in into_b] == [
+            ("urn:portal:a", self.SRC),
+            ("urn:portal:b", "urn:holon:a"),
+            ("urn:portal:c", self.SRC),
+        ]
+
+    def test_folded_portals_are_sorted_whatever_the_row_order(self):
+        rows = [
+            {"portal": "urn:portal:b", "source": "urn:holon:s", "target": "urn:holon:t"},
+            {"portal": "urn:portal:a", "source": "urn:holon:s", "target": "urn:holon:u"},
+            {"portal": "urn:portal:a", "source": "urn:holon:s", "target": "urn:holon:t"},
+        ]
+        for ordered in (rows, rows[::-1]):
+            assert [(p.iri, p.target_iri) for p in _portal_infos(ordered)] == [
+                ("urn:portal:a", "urn:holon:t"),
+                ("urn:portal:a", "urn:holon:u"),
+                ("urn:portal:b", "urn:holon:t"),
+            ]
+
+    def test_folded_fields_do_not_depend_on_the_row_order(self):
+        edge = {"portal": "urn:portal:p", "source": "urn:holon:s", "target": "urn:holon:t"}
+        rows = [
+            {**edge, "portalType": CGA_PORTAL, "label": "zeta", "query": "Q2"},
+            {**edge, "portalType": f"{CGA}TransformPortal", "label": "alpha", "query": "Q1"},
+            {**edge, "portalType": "urn:ex:Special"},
+        ]
+        for ordered in (rows, rows[::-1]):
+            (portal,) = _portal_infos(ordered)
+            assert (portal.portal_type, portal.label, portal.construct_query) == (
+                "urn:ex:Special",
+                "alpha",
+                "Q1",
+            )
+        (only_base,) = _portal_infos([{**edge, "portalType": CGA_PORTAL}])
+        assert only_base.portal_type == CGA_PORTAL
+
+    def test_a_portal_typed_portal_and_sealed_reports_sealed(self, holons):
+        holons.add_portal(
+            "urn:portal:p",
+            self.SRC,
+            "urn:holon:a",
+            portal_type="cga:SealedPortal",
+            label="zeta",
+            extra_ttl='<urn:portal:p> a cga:Portal ; rdfs:label "alpha" .',
+        )
+        found = [
+            *holons.find_portals_from(self.SRC),
+            *holons.find_portals_to("urn:holon:a"),
+            holons.find_portal(self.SRC, "urn:holon:a"),
+            *holons.find_path(self.SRC, "urn:holon:a", include_blocked=True),
+        ]
+        assert {(p.portal_type, p.label) for p in found} == {(f"{CGA}SealedPortal", "alpha")}
 
 
 TEMPLATE = "urn:template:records"

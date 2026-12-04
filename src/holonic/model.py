@@ -137,7 +137,9 @@ class PortalInfo(_DictMixin):
 
     ``capabilities`` holds the IRIs the portal declares with
     ``cga:servesCapability`` in a graph that states this source and
-    target, sorted.
+    target, sorted. Where a portal has several values, ``portal_type`` is
+    the smallest type IRI other than ``cga:Portal``, and ``label`` and
+    ``construct_query`` are the smallest values.
 
     .. versionchanged:: 0.9.0
        Added ``capabilities``.

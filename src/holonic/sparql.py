@@ -190,9 +190,11 @@ WHERE {
 # FIND_PORTAL_DIRECT select portals in a subquery, one row per portal and
 # endpoint, and read each portal's details in the outer pattern. The outer
 # pattern returns a row per combination of label, query, type, and served
-# capability, so LIMIT and OFFSET go in the subquery, where the "#PAGE"
-# comment marks their place. A ?served value comes from a graph that
-# states the same source and target.
+# capability, so ORDER BY, LIMIT, and OFFSET go in the subquery, where the
+# "#PAGE" comment marks the place of LIMIT and OFFSET. The outer rows come in
+# no guaranteed order; _portals._portal_infos sorts the portals it folds
+# them into. A ?served value comes from a graph that states the same source
+# and target.
 # ──────────────────────────────────────────────────────────────
 
 FIND_PORTALS_FROM = """
@@ -222,7 +224,6 @@ WHERE {
         OPTIONAL { ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }
     }
 }
-ORDER BY ?portal ?target
 """
 
 FIND_PORTALS_FROM_SERVING = """
@@ -253,7 +254,6 @@ WHERE {
         OPTIONAL { ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }
     }
 }
-ORDER BY ?portal ?target
 """
 
 # Each portal declaration with the capabilities stated in its graph: one row
@@ -299,7 +299,6 @@ WHERE {
         OPTIONAL { ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }
     }
 }
-ORDER BY ?portal ?source
 """
 
 FIND_PORTAL_DIRECT = """

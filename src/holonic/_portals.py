@@ -110,6 +110,15 @@ def _paged(query: str, limit: int | None, offset: int | None) -> str:
     return query.replace("#PAGE", page)
 
 
+_CGA_PORTAL = "urn:holonic:ontology:Portal"
+
+
+def _portal_type(types: set[str]) -> str | None:
+    """Return the smallest type IRI other than ``cga:Portal``, else ``cga:Portal`` or None."""
+    specific = {t for t in types if t != _CGA_PORTAL}
+    return min(specific or types, default=None)
+
+
 def _portal_infos(
     rows: Iterable[dict[str, Any]],
     *,
@@ -119,34 +128,39 @@ def _portal_infos(
     """Fold discovery rows into one ``PortalInfo`` per portal, source, and target.
 
     A row binds ``source`` unless ``source_iri`` is given, and ``target``
-    unless ``target_iri`` is given. Each field takes the first value a row
-    binds for it, and the ``served`` values of all rows form
-    ``capabilities``. Portals keep the order of their first row.
+    unless ``target_iri`` is given. Where rows bind several values,
+    ``label`` and ``construct_query`` take the smallest, ``portal_type``
+    takes :func:`_portal_type` of them, and ``capabilities`` holds all
+    ``served`` values, sorted. The list is sorted by portal IRI, then
+    source IRI, then target IRI.
     """
-    edges: dict[tuple[str, str, str], dict[str, Any]] = {}
+    edges: dict[tuple[str, str, str], dict[str, set[str]]] = {}
     for r in rows:
         edge = (
             str(r["portal"]),
             source_iri or str(r["source"]),
             target_iri or str(r["target"]),
         )
-        fields = edges.setdefault(edge, {"served": set()})
-        for key in ("label", "query", "portalType"):
-            if r.get(key) is not None:
-                fields.setdefault(key, r[key])
-        if r.get("served") is not None:
-            fields["served"].add(str(r["served"]))
+        values = edges.setdefault(edge, {k: set() for k in ("label", "query", "type", "served")})
+        for key, column in (
+            ("label", "label"),
+            ("query", "query"),
+            ("type", "portalType"),
+            ("served", "served"),
+        ):
+            if r.get(column) is not None:
+                values[key].add(str(r[column]))
     return [
         PortalInfo(
             iri=portal,
             source_iri=source,
             target_iri=target,
-            label=fields.get("label"),
-            construct_query=fields.get("query"),
-            portal_type=fields.get("portalType"),
-            capabilities=tuple(sorted(fields["served"])),
+            label=min(values["label"], default=None),
+            construct_query=min(values["query"], default=None),
+            portal_type=_portal_type(values["type"]),
+            capabilities=tuple(sorted(values["served"])),
         )
-        for (portal, source, target), fields in edges.items()
+        for (portal, source, target), values in sorted(edges.items())
     ]
 
 
@@ -657,6 +671,9 @@ class PortalRegistry:
         Portals are yielded once per portal and target, ordered by portal
         IRI and then target IRI. ``limit`` and ``offset`` count those
         portals, not query rows.
+        Where a portal has several values, ``portal_type`` is the smallest
+        type IRI other than ``cga:Portal``, and ``label`` and
+        ``construct_query`` are the smallest values.
 
         Parameters
         ----------
@@ -717,6 +734,9 @@ class PortalRegistry:
         Portals are yielded once per portal and source, ordered by portal
         IRI and then source IRI. ``limit`` and ``offset`` count those
         portals, not query rows.
+        Where a portal has several values, ``portal_type`` is the smallest
+        type IRI other than ``cga:Portal``, and ``label`` and
+        ``construct_query`` are the smallest values.
 
         Parameters
         ----------

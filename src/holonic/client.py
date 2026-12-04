@@ -1589,6 +1589,9 @@ class HolonicDataset:
         Portals are yielded once per portal and target, ordered by portal
         IRI and then target IRI. ``limit`` and ``offset`` count those
         portals, not query rows.
+        Where a portal has several values, ``portal_type`` is the smallest
+        type IRI other than ``cga:Portal``, and ``label`` and
+        ``construct_query`` are the smallest values.
 
         Parameters
         ----------
@@ -1649,6 +1652,9 @@ class HolonicDataset:
         Portals are yielded once per portal and source, ordered by portal
         IRI and then source IRI. ``limit`` and ``offset`` count those
         portals, not query rows.
+        Where a portal has several values, ``portal_type`` is the smallest
+        type IRI other than ``cga:Portal``, and ``label`` and
+        ``construct_query`` are the smallest values.
 
         Parameters
         ----------
