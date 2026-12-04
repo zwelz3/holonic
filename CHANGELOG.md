@@ -108,8 +108,9 @@ All notable changes to this project will be documented in this file.
   `cga:isTraversable false`. `find_path(include_blocked=True)`, `find_portal`,
   `find_portals_from`, and `find_portals_to` set it, so a caller sees which
   hops of a discovered route are blocked. It defaults to `True` for a
-  `PortalInfo` built by caller code. Each portal those discovery methods
-  return costs up to two ASK queries (D-0.9.0-9).
+  `PortalInfo` built by caller code. Each call of those discovery methods
+  costs one more query, except `find_portal`, which costs up to two ASK
+  queries (D-0.9.0-9).
 - **Untargeted-type check in membrane validation**
   ([#50](https://github.com/zwelz3/holonic/issues/50), R3.7, resolves SPEC
   OQ11). SHACL passes a node whose type no boundary shape targets, so a portal

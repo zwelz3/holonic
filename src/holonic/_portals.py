@@ -537,6 +537,18 @@ class PortalRegistry:
         if self._ds._metadata_updates == "eager":
             self._ds._metadata.refresh_graph(self._ds.registry_iri)
 
+    def _traversable_among(self, portal_iris: Iterable[str]) -> set[str]:
+        """Return the given portals that ``Q.TRAVERSABLE_PORTALS`` selects, in one query."""
+        from holonic.client import _bind_iri
+
+        terms = " ".join(
+            _bind_iri(iri, "portal_iri").n3() for iri in dict.fromkeys(map(str, portal_iris))
+        )
+        if not terms:
+            return set()
+        rows = self._ds.backend.query(f"{Q.TRAVERSABLE_PORTALS}VALUES ?portal {{ {terms} }}\n")
+        return {str(r["portal"]) for r in rows}
+
     def iter_portals_from(
         self,
         source_iri: str,
@@ -576,7 +588,9 @@ class PortalRegistry:
             q += f"\nLIMIT {int(limit)}"
         if offset is not None:
             q += f"\nOFFSET {int(offset)}"
-        for r in self._ds.backend.query(q, **bindings):
+        rows = self._ds.backend.query(q, **bindings)
+        traversable = self._traversable_among(r["portal"] for r in rows)
+        for r in rows:
             yield PortalInfo(
                 iri=r["portal"],
                 source_iri=source_iri,
@@ -584,7 +598,7 @@ class PortalRegistry:
                 label=r.get("label"),
                 construct_query=r.get("query"),
                 portal_type=r.get("portalType"),
-                is_traversable=self.is_traversable(r["portal"]),
+                is_traversable=r["portal"] in traversable,
             )
 
     def find_portals_from(
@@ -633,7 +647,9 @@ class PortalRegistry:
             q += f"\nLIMIT {int(limit)}"
         if offset is not None:
             q += f"\nOFFSET {int(offset)}"
-        for r in self._ds.backend.query(q, target=_bind_iri(target_iri, "target_iri")):
+        rows = self._ds.backend.query(q, target=_bind_iri(target_iri, "target_iri"))
+        traversable = self._traversable_among(r["portal"] for r in rows)
+        for r in rows:
             yield PortalInfo(
                 iri=r["portal"],
                 source_iri=r["source"],
@@ -641,7 +657,7 @@ class PortalRegistry:
                 label=r.get("label"),
                 construct_query=r.get("query"),
                 portal_type=r.get("portalType"),
-                is_traversable=self.is_traversable(r["portal"]),
+                is_traversable=r["portal"] in traversable,
             )
 
     def find_portals_to(
@@ -782,9 +798,8 @@ class PortalRegistry:
                 new_path = path + [portal]
                 if portal.target_iri == target_iri:
                     if include_blocked:
-                        return [
-                            replace(p, is_traversable=self.is_traversable(p.iri)) for p in new_path
-                        ]
+                        traversable = self._traversable_among(p.iri for p in new_path)
+                        return [replace(p, is_traversable=p.iri in traversable) for p in new_path]
                     return new_path
                 if portal.target_iri not in visited:
                     visited.add(portal.target_iri)

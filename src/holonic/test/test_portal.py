@@ -525,6 +525,81 @@ class TestPortalInfoTraversability:
         assert info.to_dict()["is_traversable"] is True
 
 
+def add_mixed_portal(ds, iri, source_iri, target_iri, position):
+    """An open, a sealed, or a closed portal, by ``position`` modulo three."""
+    if position % 3 == 1:
+        ds.add_portal(iri, source_iri, target_iri, portal_type="cga:SealedPortal")
+    elif position % 3 == 2:
+        ds.add_portal(
+            iri, source_iri, target_iri, COPY_ALL, extra_ttl=f"<{iri}> cga:isTraversable false ."
+        )
+    else:
+        ds.add_portal(iri, source_iri, target_iri, COPY_ALL)
+
+
+def count_backend_reads(ds, monkeypatch):
+    """Count the backend's ``query`` and ``ask`` calls from now on."""
+    counts = {"query": 0, "ask": 0}
+    for name in counts:
+        original = getattr(ds.backend, name)
+
+        def counted(*args, _name=name, _original=original, **kwargs):
+            counts[_name] += 1
+            return _original(*args, **kwargs)
+
+        monkeypatch.setattr(ds.backend, name, counted)
+    return counts
+
+
+@pytest.mark.parametrize("n", [3, 9])
+class TestTraversabilityQueryCount:
+    """Discovery sets ``is_traversable`` with one query per call (holonic#70)."""
+
+    @pytest.fixture
+    def mixed(self, ds, n):
+        """``n`` portals out of ``hub``, ``n`` into ``sink``, and a chain of ``n`` hops."""
+        for name in ("hub", "sink"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        for i in range(n + 1):
+            ds.add_holon(f"urn:holon:leaf-{i}", f"leaf-{i}")
+        for i in range(n):
+            add_mixed_portal(ds, f"urn:portal:out-{i}", "urn:holon:hub", f"urn:holon:leaf-{i}", i)
+            add_mixed_portal(ds, f"urn:portal:in-{i}", f"urn:holon:leaf-{i}", "urn:holon:sink", i)
+            add_mixed_portal(
+                ds, f"urn:portal:hop-{i}", f"urn:holon:leaf-{i}", f"urn:holon:leaf-{i + 1}", i
+            )
+        return ds
+
+    def expected(self, prefix, positions):
+        return {f"urn:portal:{prefix}-{i}": i % 3 == 0 for i in positions}
+
+    def test_find_portals_from(self, mixed, n, monkeypatch):
+        counts = count_backend_reads(mixed, monkeypatch)
+        found = mixed.find_portals_from("urn:holon:hub")
+        assert {str(p.iri): p.is_traversable for p in found} == self.expected("out", range(n))
+        assert counts == {"query": 2, "ask": 0}
+
+    def test_a_page_of_iter_portals_from(self, mixed, n, monkeypatch):
+        counts = count_backend_reads(mixed, monkeypatch)
+        page = list(mixed.iter_portals_from("urn:holon:hub", limit=2, offset=1))
+        assert len(page) == 2
+        expected = self.expected("out", range(n))
+        assert all(p.is_traversable == expected[str(p.iri)] for p in page)
+        assert counts == {"query": 2, "ask": 0}
+
+    def test_find_portals_to(self, mixed, n, monkeypatch):
+        counts = count_backend_reads(mixed, monkeypatch)
+        found = mixed.find_portals_to("urn:holon:sink")
+        assert {str(p.iri): p.is_traversable for p in found} == self.expected("in", range(n))
+        assert counts == {"query": 2, "ask": 0}
+
+    def test_find_path_including_blocked_portals(self, mixed, n, monkeypatch):
+        counts = count_backend_reads(mixed, monkeypatch)
+        path = mixed.find_path("urn:holon:leaf-0", f"urn:holon:leaf-{n}", include_blocked=True)
+        assert {str(p.iri): p.is_traversable for p in path} == self.expected("hop", range(n))
+        assert counts == {"query": 2, "ask": 0}
+
+
 class TestCapabilityPortals:
     """Portals restricted to the capability they serve (holonic#57)."""
 
