@@ -109,16 +109,20 @@ ASK {
 }
 """
 
-TRAVERSAL_SPECIFICATIONS_DECLARED_IN_GRAPH = """
+TRAVERSAL_SPECIFICATIONS_DECLARED_ONLY_IN_GRAPH = """
 PREFIX cga: <urn:holonic:ontology:>
 
-SELECT DISTINCT ?specification ?g
+SELECT DISTINCT ?specification
 WHERE {
     graph ?graph {
         ?specification cga:sourceHolon ?source .
     }
-    graph ?g {
-        ?specification ?p ?o .
+    FILTER(isIRI(?specification))
+    FILTER NOT EXISTS {
+        graph ?other {
+            ?specification cga:sourceHolon ?otherSource .
+        }
+        FILTER(?other NOT IN (?graph, ?registry))
     }
 }
 """

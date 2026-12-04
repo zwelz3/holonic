@@ -223,6 +223,16 @@ class TestRemovePortal:
 # ══════════════════════════════════════════════════════════════
 
 
+def add_portals_copied_by_a_traversal_fixture(ds):
+    """Copy the portals ``a -> b`` and ``c -> d`` into ``b``'s interior by traversing ``a -> b``."""
+    for name in ("a", "b", "c", "d"):
+        ds.add_holon(f"urn:holon:{name}", name)
+    copy_everything = "CONSTRUCT { ?s ?p ?o } WHERE { GRAPH ?g { ?s ?p ?o } }"
+    ds.add_portal("urn:portal:a-to-b", "urn:holon:a", "urn:holon:b", copy_everything)
+    ds.add_portal("urn:portal:c-to-d", "urn:holon:c", "urn:holon:d", copy_everything)
+    ds.traverse("urn:holon:a", "urn:holon:b", unscoped_portals_allowed=True)
+
+
 class TestRemoveHolon:
     """Holon lifecycle: cascading cleanup of layers, portals, metadata."""
 
@@ -409,6 +419,15 @@ class TestRemoveHolon:
 
         assert ds.find_portals_from("urn:holon:b") == []
         assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:b-c> ?p ?o } }")
+
+    def test_a_copied_declaration_in_a_deleted_graph_leaves_the_portal_it_copies(self, ds):
+        add_portals_copied_by_a_traversal_fixture(ds)
+        boundary_before = len(ds.backend.get_graph("urn:holon:c/boundary"))
+
+        ds.remove_holon("urn:holon:b")
+
+        assert [p.iri for p in ds.find_portals_from("urn:holon:c")] == ["urn:portal:c-to-d"]
+        assert len(ds.backend.get_graph("urn:holon:c/boundary")) == boundary_before
 
 
 # ══════════════════════════════════════════════════════════════
@@ -1000,13 +1019,61 @@ class TestRemoveLayer:
         assert [p.iri for p in ds.find_portals_from("urn:holon:a")] == ["urn:portal:a-b"]
         assert ds.backend.ask(f"ASK {{ GRAPH <{SHARED_BOUNDARY}> {{ <urn:portal:a-b> ?p ?o }} }}")
 
-    def test_eager_metadata_of_a_graph_holding_a_removed_portal_is_refreshed(self):
-        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+    def test_the_registry_mirror_of_a_portal_declared_only_in_a_deleted_graph_is_removed(self, ds):
         self._holons_with_a_portal(ds)
-        ds.backend.parse_into("urn:graph:copy", "<urn:portal:a-b> <urn:p> <urn:o> .")
-        ds.refresh_all_metadata()
+        assert ds.backend.ask(f"ASK {{ GRAPH <{REGISTRY}> {{ <urn:portal:a-b> ?p ?o }} }}")
 
         ds.remove_layer("urn:holon:a", "urn:holon:a/boundary")
 
-        assert len(ds.backend.get_graph("urn:graph:copy")) == 0
-        assert ds.get_graph_metadata("urn:graph:copy").triple_count == 0
+        assert not ds.backend.ask(f"ASK {{ GRAPH <{REGISTRY}> {{ <urn:portal:a-b> ?p ?o }} }}")
+        assert ds.find_portals_from("urn:holon:a") == []
+
+    def test_a_portal_also_declared_in_a_kept_graph_is_kept(self, ds):
+        self._holons_with_a_portal(ds)
+        ds.add_boundary("urn:holon:a", "", graph_iri="urn:graph:a-extra")
+        ds.add_portal(
+            "urn:portal:a-b",
+            "urn:holon:a",
+            "urn:holon:b",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+            graph_iri="urn:graph:a-extra",
+        )
+
+        ds.remove_layer("urn:holon:a", "urn:graph:a-extra")
+
+        assert [p.iri for p in ds.find_portals_from("urn:holon:a")] == ["urn:portal:a-b"]
+        assert ds.backend.ask("ASK { GRAPH <urn:holon:a/boundary> { <urn:portal:a-b> ?p ?o } }")
+        assert ds.backend.ask(f"ASK {{ GRAPH <{REGISTRY}> {{ <urn:portal:a-b> ?p ?o }} }}")
+
+    def test_a_portal_template_also_declared_in_a_kept_graph_is_kept(self, ds):
+        ds.add_holon("urn:holon:a", "a")
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        for graph_iri in ("urn:holon:a/boundary", "urn:graph:a-extra"):
+            ds.add_boundary("urn:holon:a", "", graph_iri=graph_iri)
+            ds.add_portal_template(
+                "urn:template:a", "urn:holon:a", "urn:holon:a", query, graph_iri=graph_iri
+            )
+
+        ds.remove_layer("urn:holon:a", "urn:graph:a-extra")
+
+        assert [t.iri for t in ds.find_portal_templates()] == ["urn:template:a"]
+        assert ds.backend.ask("ASK { GRAPH <urn:holon:a/boundary> { <urn:template:a> ?p ?o } }")
+
+    def test_a_copied_declaration_in_a_deleted_graph_leaves_the_portals_it_copies(self, ds):
+        add_portals_copied_by_a_traversal_fixture(ds)
+        boundary_before = len(ds.backend.get_graph("urn:holon:c/boundary"))
+
+        ds.remove_layer("urn:holon:b", "urn:holon:b/interior")
+
+        assert [p.iri for p in ds.find_portals_from("urn:holon:a")] == ["urn:portal:a-to-b"]
+        assert [p.iri for p in ds.find_portals_from("urn:holon:c")] == ["urn:portal:c-to-d"]
+        assert len(ds.backend.get_graph("urn:holon:c/boundary")) == boundary_before
+
+    def test_a_graph_holding_other_triples_about_a_removed_portal_keeps_them(self, ds):
+        self._holons_with_a_portal(ds)
+        ds.backend.parse_into("urn:graph:copy", "<urn:portal:a-b> <urn:p> <urn:o> .")
+
+        ds.remove_layer("urn:holon:a", "urn:holon:a/boundary")
+
+        assert len(ds.backend.get_graph("urn:graph:copy")) == 1
+        assert not ds.backend.ask(f"ASK {{ GRAPH <{REGISTRY}> {{ <urn:portal:a-b> ?p ?o }} }}")
