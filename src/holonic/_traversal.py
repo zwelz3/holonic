@@ -639,9 +639,9 @@ class TraversalEngine:
             )
         template_term = _bind_iri(template_iri, "template_iri")
         if self._ds.backend.ask(Q.IS_SEALED_PORTAL, portal=template_term):
-            raise SealedPortalError(template_iri)
+            raise SealedPortalError(template_iri, template=True)
         if self._ds.backend.ask(Q.IS_CLOSED_PORTAL, portal=template_term):
-            raise SealedPortalError(template_iri, declared_not_traversable=True)
+            raise SealedPortalError(template_iri, declared_not_traversable=True, template=True)
         if self._ds.backend.ask(Q.IS_ICON_PORTAL, portal=template_term):
             raise ValueError(
                 f"Portal template {template_iri} is typed cga:IconPortal; a template "

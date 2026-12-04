@@ -262,7 +262,6 @@ class PortalRegistry:
 
         self._ds.backend.parse_into(graph_iri, ttl, "turtle")
         self._ds.backend.parse_into(self._ds.registry_iri, ttl, "turtle")
-        self._ds._register_layer(holon_iri, graph_iri, "hasBoundary")
         self._ds._maybe_refresh(graph_iri)
         return template_iri
 

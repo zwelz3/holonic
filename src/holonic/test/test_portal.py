@@ -818,20 +818,74 @@ class TestPortalTemplates:
         templated.remove_holon("urn:holon:records")
         assert templated.find_portal_templates() == []
 
-    def test_declaration_registers_the_offering_holons_boundary(self, templated):
-        assert templated.backend.ask("""
+    def test_declaration_leaves_the_offering_holons_layers_unchanged(self, ds):
+        add_template_fixture(ds)
+        layers = ds.get_holon("urn:holon:review")
+        ds.add_portal_template(
+            "urn:template:other", "urn:holon:review", "urn:holon:records", TEMPLATE_QUERY
+        )
+        assert ds.get_holon("urn:holon:review") == layers
+        assert not ds.backend.ask("""
             PREFIX cga: <urn:holonic:ontology:>
-            ASK { GRAPH ?g {
-                <urn:holon:review> cga:hasBoundary <urn:holon:review/boundary>
-            } }
+            ASK { GRAPH ?g { <urn:holon:review> cga:hasBoundary ?boundary } }
         """)
+        result = ds.validate_membrane("urn:holon:review")
+        assert result.report_text == "No boundary shapes defined."
 
     def test_remove_holon_removes_templates_it_offers(self, templated):
+        templated.add_boundary(
+            "urn:holon:review",
+            "<urn:shape:Input> a sh:NodeShape ; sh:targetClass <urn:ex:Input> .",
+        )
         assert templated.remove_holon("urn:holon:review")
         assert templated.find_portal_templates() == []
         assert not templated.backend.graph_exists("urn:holon:review/boundary")
         assert not templated.backend.ask(f"ASK {{ GRAPH ?g {{ <{TEMPLATE}> ?p ?o }} }}")
         assert templated.get_holon("urn:holon:records") is not None
+
+    def test_remove_holon_removes_templates_reading_it_from_any_graph(self, templated):
+        catalog = "urn:graph:catalog"
+        templated.add_boundary(
+            "urn:holon:review",
+            "<urn:shape:Input> a sh:NodeShape ; sh:targetClass <urn:ex:Input> .",
+            graph_iri=catalog,
+        )
+        templated.add_portal_template(
+            "urn:template:catalogued",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            graph_iri=catalog,
+        )
+
+        assert templated.remove_holon("urn:holon:records")
+
+        assert templated.find_portal_templates() == []
+        assert not templated.backend.ask("ASK { GRAPH ?g { <urn:template:catalogued> ?p ?o } }")
+        remaining = len(templated.backend.get_graph(catalog))
+        assert remaining > 0
+        assert templated.get_graph_metadata(catalog).triple_count == remaining
+
+    @pytest.mark.parametrize(
+        "declaration,advice",
+        [
+            ("a cga:SealedPortal", "Remove the cga:SealedPortal type"),
+            ("cga:isTraversable false", "Set cga:isTraversable true"),
+        ],
+    )
+    def test_blocking_error_names_a_template(self, ds, declaration, advice):
+        add_template_fixture(ds)
+        ds.backend.parse_into(
+            ds.registry_iri,
+            f"@prefix cga: <urn:holonic:ontology:> .\n<{TEMPLATE}> {declaration} .\n",
+            "turtle",
+        )
+        with pytest.raises(SealedPortalError) as raised:
+            ds.traverse_template(TEMPLATE, "urn:holon:run-1")
+        message = str(raised.value)
+        assert message.startswith(f"Portal template {TEMPLATE} ")
+        assert advice in message
+        assert "TransformPortal" not in message
 
     def test_remove_portal_template(self, templated):
         assert templated.remove_portal_template(TEMPLATE)

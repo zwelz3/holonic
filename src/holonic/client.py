@@ -1478,11 +1478,11 @@ class HolonicDataset:
         not portals; :meth:`find_path` and the ``find_portals_*`` methods
         never return them.
 
-        The graph the template is written to is registered as a
-        ``cga:hasBoundary`` graph of ``holon_iri``, so
-        :meth:`remove_holon` on that holon removes the template. To change
-        a template, remove it with :meth:`remove_portal_template` and
-        declare it again.
+        The graph the template is written to is not registered as a layer
+        of ``holon_iri``, as for :meth:`add_portal`. :meth:`remove_holon`
+        removes the template with its source holon, or with a holon that
+        registers that graph as a layer. To change a template, remove it
+        with :meth:`remove_portal_template` and declare it again.
 
         Parameters
         ----------

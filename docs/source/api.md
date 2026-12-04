@@ -213,11 +213,11 @@ behind. `find_portal_templates(capability=)` and
 `find_path()` and the `find_portals_*()` methods never return them,
 `traverse_portal()` raises `ValueError` for one, and `remove_portal()`
 returns `False` for one. `add_portal_template()` raises `ValueError` for
-an IRI already declared as a template, and registers the graph it writes
-as a boundary of `holon_iri`, so `remove_holon(holon_iri)` removes the
-template. `traverse_template()` raises `SealedPortalError` for a template
-typed `cga:SealedPortal` or marked `cga:isTraversable false`, and
-`ValueError` for one typed `cga:IconPortal`.
+an IRI already declared as a template. `remove_holon()` removes a
+template whose source is the removed holon, and a template declared in a
+layer graph it deletes. `traverse_template()` raises `SealedPortalError`
+for a template typed `cga:SealedPortal` or marked `cga:isTraversable
+false`, and `ValueError` for one typed `cga:IconPortal`.
 
 **Traversal provenance (0.9.0).** A traversal activity, by portal or
 template, records `prov:used` both the source holon and the
