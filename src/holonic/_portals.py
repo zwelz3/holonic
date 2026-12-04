@@ -28,6 +28,7 @@ from __future__ import annotations
 import logging
 from collections import deque
 from collections.abc import Iterable
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from holonic import sparql as Q
@@ -583,6 +584,7 @@ class PortalRegistry:
                 label=r.get("label"),
                 construct_query=r.get("query"),
                 portal_type=r.get("portalType"),
+                is_traversable=self.is_traversable(r["portal"]),
             )
 
     def find_portals_from(
@@ -639,6 +641,7 @@ class PortalRegistry:
                 label=r.get("label"),
                 construct_query=r.get("query"),
                 portal_type=r.get("portalType"),
+                is_traversable=self.is_traversable(r["portal"]),
             )
 
     def find_portals_to(
@@ -655,6 +658,35 @@ class PortalRegistry:
         """
         return list(self.iter_portals_to(target_iri, limit=limit, offset=offset))
 
+    def is_traversable(self, portal_iri: str) -> bool:
+        """Return False if :meth:`HolonicDataset.traverse_portal` refuses the portal.
+
+        It refuses a portal that any graph types ``cga:SealedPortal`` or
+        marks ``cga:isTraversable false``.
+
+        .. versionadded:: 0.9.0
+        """
+        from holonic.client import _bind_iri
+
+        portal = _bind_iri(portal_iri, "portal_iri")
+        return not (
+            self._ds.backend.ask(Q.IS_SEALED_PORTAL, portal=portal)
+            or self._ds.backend.ask(Q.IS_CLOSED_PORTAL, portal=portal)
+        )
+
+    def _direct_portal_info(
+        self, source_iri: str, target_iri: str, row: dict, is_traversable: bool
+    ) -> PortalInfo:
+        return PortalInfo(
+            iri=row["portal"],
+            source_iri=source_iri,
+            target_iri=target_iri,
+            label=row.get("label"),
+            construct_query=row.get("query"),
+            portal_type=row.get("portalType"),
+            is_traversable=is_traversable,
+        )
+
     def find_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
         """Find a direct portal between two holons.  Returns None if none exists."""
         from holonic.client import _bind_iri
@@ -666,15 +698,33 @@ class PortalRegistry:
         )
         if not rows:
             return None
-        r = rows[0]
-        return PortalInfo(
-            iri=r["portal"],
-            source_iri=source_iri,
-            target_iri=target_iri,
-            label=r.get("label"),
-            construct_query=r.get("query"),
-            portal_type=r.get("portalType"),
+        return self._direct_portal_info(
+            source_iri, target_iri, rows[0], self.is_traversable(rows[0]["portal"])
         )
+
+    def find_traversable_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
+        """Find a direct portal between two holons that traversal does not refuse.
+
+        Returns None if every direct portal between the two holons is
+        sealed or marked ``cga:isTraversable false``, or none exists.
+
+        .. versionadded:: 0.9.0
+        """
+        from holonic.client import _bind_iri
+
+        rows = self._ds.backend.query(
+            Q.FIND_PORTALS_DIRECT,
+            source=_bind_iri(source_iri, "source_iri"),
+            target=_bind_iri(target_iri, "target_iri"),
+        )
+        checked: set[str] = set()
+        for r in rows:
+            if r["portal"] in checked:
+                continue
+            checked.add(r["portal"])
+            if self.is_traversable(r["portal"]):
+                return self._direct_portal_info(source_iri, target_iri, r, True)
+        return None
 
     def find_path(
         self,
@@ -690,7 +740,9 @@ class PortalRegistry:
         A path never crosses a ``cga:SealedPortal`` or a portal declaring
         ``cga:isTraversable false`` unless ``include_blocked`` is True.
         With ``capability``, every portal on the path declares
-        ``cga:servesCapability`` that capability IRI.
+        ``cga:servesCapability`` that capability IRI. Each portal's
+        ``is_traversable`` is False where ``include_blocked`` let the path
+        cross a blocked portal.
 
         .. versionchanged:: 0.9.0
            Skips sealed and non-traversable portals by default. Added
@@ -729,6 +781,10 @@ class PortalRegistry:
             for portal in adj.get(current, []):
                 new_path = path + [portal]
                 if portal.target_iri == target_iri:
+                    if include_blocked:
+                        return [
+                            replace(p, is_traversable=self.is_traversable(p.iri)) for p in new_path
+                        ]
                     return new_path
                 if portal.target_iri not in visited:
                     visited.add(portal.target_iri)

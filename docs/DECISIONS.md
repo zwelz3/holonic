@@ -1191,7 +1191,7 @@ Specified in R4.5 and R9.24.
 
 Only the `xsd:boolean` value `false` of `cga:isTraversable` blocks a portal. A plain literal `"false"` or the integer `0` leaves it open, and no shape constrains the datatype.
 
-`traverse_path` traverses the portals `find_path` returned, by portal IRI. `traverse(source, target)` resolves one portal for the pair through `find_portal`, so with a blocked and an open portal between the same two holons it raises `SealedPortalError` when `find_portal` returns the blocked one.
+`traverse_path` traverses the portals `find_path` returned, by portal IRI. `traverse(source, target)` resolves one portal for the pair through `find_portal`, so with a blocked and an open portal between the same two holons it raises `SealedPortalError` when `find_portal` returns the blocked one. D-0.9.0-9 amends this paragraph. `traverse` and `dry_run` now choose a traversable portal first.
 
 `rollback_traversal` and `dry_run` run through `traverse_portal`. They raise `SealedPortalError` for a portal that was sealed or marked `cga:isTraversable false` after the traversal was recorded.
 
@@ -1241,3 +1241,24 @@ Specified in R4.7 and R5.5, with R4.6 and R9.34 amended.
 - `traverse_portal` raises `ValueError` for a resource that any graph types `cga:PortalTemplate`, and `remove_portal` returns `False` for it. This is the rule by which portal discovery excludes a template. `remove_portal_template` returns `False` for a resource that no graph types `cga:PortalTemplate`.
 - `traverse_template` does not read `cga:isTraversable`, `cga:SealedPortal`, or `cga:IconPortal` declared on a template, so a template carrying any of them is traversed and injects.
 - `traverse_template` does not require the target to be a registered holon. For an unregistered target IRI it injects into `<target>/interior` and registers that graph with `cga:hasInterior`.
+
+### D-0.9.0-9 -- Traversal chooses an open portal and reads `cga:sourceLayer` by IRI
+
+**Context.** A review at `4550710` found three defects in how a traversal chooses and scopes a portal (holonic#70). `_run_specification` tested whether the `cga:sourceLayer` value contained `DatasetRole`, `InteriorRole`, or `ProjectionRole`, so `<urn:ex:NoDatasetRole>` ran a portal's or template's CONSTRUCT against the whole dataset and read another holon's interior, against R9.35. `traverse` and `dry_run` took the portal `find_portal` returned (`LIMIT 1`, unordered), which can be blocked while an open portal joins the same pair, as the implications of D-0.9.0-3 recorded. `traverse_path` took no `capability`, so a route that `find_path(..., capability=c)` returned could not be traversed under the same restriction.
+
+**Decision.**
+
+- `_run_specification` reads only IRI values of `cga:sourceLayer` and compares them with `cga:DatasetRole`, `cga:InteriorRole`, and `cga:ProjectionRole` as IRIs. Any other value, including a literal that spells one of those IRIs, is treated as no declaration. The CONSTRUCT then reads the source's projections, else its interiors. Templates run through the same method.
+- `traverse` and `dry_run` resolve the portal through `PortalRegistry.find_traversable_portal`, which reads every direct portal between the pair with `Q.FIND_PORTALS_DIRECT` and returns the first that is neither sealed nor marked `cga:isTraversable false`. When none is, they fall back to `find_portal`, and `traverse_portal` raises `SealedPortalError` for that portal as before. `find_portal` keeps its behavior, and `Q.FIND_PORTAL_DIRECT` is `Q.FIND_PORTALS_DIRECT` with `LIMIT 1`.
+- `traverse_path` takes `capability`, passed to `find_path`, and `unscoped_portals_allowed`, passed to the traversal of each hop.
+- `PortalInfo` gains `is_traversable`, default `True`. `PortalRegistry.is_traversable` computes it with `Q.IS_SEALED_PORTAL` and `Q.IS_CLOSED_PORTAL`, the queries `traverse_portal` runs before it refuses a portal. `find_portal`, `find_portals_from`, and `find_portals_to` set it for each portal. `find_path` sets it for the portals of the returned path when `include_blocked` is True; without it every portal on the path passed `Q.TRAVERSABLE_PORTALS`.
+
+Specified in R4.5, R9.24, R9.30, and R9.35.
+
+**Alternatives considered.** (a) Raise `ValueError` for an unrecognized `cga:sourceLayer` value; rejected because a value outside the three IRIs that contained none of the role names already received the default scope, and the default scope is bounded to the source holon. `cga:PortalTemplateShape` reports such a value on a template when the registry is validated. (b) Make `find_portal` prefer a traversable portal; rejected because `find_portal` is discovery, which returns blocked portals as `find_path(include_blocked=True)` does, and `is_traversable` now tells a caller which it got. (c) Compute `is_traversable` inside the discovery SELECT queries with `EXISTS` patterns; rejected because it copies the sealed and closed conditions into every discovery query, where they can drift from the ASK queries `traverse_portal` runs. (d) Choose the portal with `Q.TRAVERSABLE_PORTALS` bound to the pair; rejected because that query selects `?source` and `?target`, and `FusekiBackend` binds a variable by substituting the term into the query text, which would place an IRI in the SELECT clause.
+
+**Implications.** `find_portal`, `find_portals_from`, and `find_portals_to` issue up to two ASK queries per returned portal, which on `FusekiBackend` are separate HTTP requests. `find_path` issues them only with `include_blocked=True`, and only for the portals of the returned path.
+
+Where two open portals join one pair, which one `traverse` and `dry_run` use is still the first the store returns.
+
+A specification with several IRI values of `cga:sourceLayer` is scoped by one of them, chosen by store order, as before.

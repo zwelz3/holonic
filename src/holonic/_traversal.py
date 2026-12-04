@@ -42,7 +42,7 @@ import logging
 from collections.abc import Iterable
 from typing import TYPE_CHECKING
 
-from rdflib import RDF, Dataset, Graph, URIRef
+from rdflib import RDF, Dataset, Graph, Namespace, URIRef
 
 from holonic import sparql as Q
 from holonic.model import (
@@ -57,6 +57,8 @@ if TYPE_CHECKING:
     from holonic.client import HolonicDataset
 
 log = logging.getLogger(__name__)
+
+CGA = Namespace("urn:holonic:ontology:")
 
 
 class TraversalEngine:
@@ -130,8 +132,9 @@ class TraversalEngine:
         #
         # Priority:
         #   1. Explicit cga:sourceLayer on the specification -> honor it
-        #      (DatasetRole -> whole dataset; ProjectionRole/InteriorRole
-        #      -> that layer of the source holon)
+        #      (cga:DatasetRole -> whole dataset; cga:ProjectionRole or
+        #      cga:InteriorRole -> that layer of the source holon). Any
+        #      other value, IRI or literal, counts as no explicit layer.
         #   2. No explicit layer, source has projection graphs -> scope to
         #      projections (the governed view; raw interiors may carry PII)
         #   3. No explicit layer, no projections -> scope to the source's
@@ -158,9 +161,10 @@ class TraversalEngine:
             PREFIX cga: <urn:holonic:ontology:>
             SELECT ?layer WHERE {{
                 GRAPH ?g {{ <{specification_iri}> cga:sourceLayer ?layer }}
+                FILTER(isIRI(?layer))
             }} LIMIT 1
         """)
-        explicit_layer = str(scope_rows[0]["layer"]) if scope_rows else None
+        explicit_layer = URIRef(scope_rows[0]["layer"]) if scope_rows else None
 
         def _graphs_for(holon: str, template: str) -> list[str]:
             return [r["graph"] for r in self._ds.backend.query(template, holon=_bind_iri(holon))]
@@ -168,11 +172,11 @@ class TraversalEngine:
         scope_graphs: list[str] = []
         run_whole_dataset = unscoped_portals_allowed
 
-        if explicit_layer and "DatasetRole" in explicit_layer:
+        if explicit_layer == CGA.DatasetRole:
             run_whole_dataset = True
-        elif source_iri_for_scope and explicit_layer and "InteriorRole" in explicit_layer:
+        elif source_iri_for_scope and explicit_layer == CGA.InteriorRole:
             scope_graphs = _graphs_for(source_iri_for_scope, Q.GET_HOLON_INTERIORS)
-        elif source_iri_for_scope and explicit_layer and "ProjectionRole" in explicit_layer:
+        elif source_iri_for_scope and explicit_layer == CGA.ProjectionRole:
             scope_graphs = _graphs_for(source_iri_for_scope, Q.GET_HOLON_PROJECTIONS)
         elif source_iri_for_scope:
             # No explicit layer: prefer projections (the governed view),
@@ -548,6 +552,20 @@ class TraversalEngine:
         )
         return projected, membrane_result
 
+    def _resolve_direct_portal(self, source_iri: str, target_iri: str) -> PortalInfo:
+        """Return a traversable direct portal, else the one ``find_portal`` returns.
+
+        The fallback portal is blocked, so traversing it raises
+        :class:`SealedPortalError`. Raises :class:`ValueError` when no
+        direct portal joins the two holons.
+        """
+        portal = self._ds._portals.find_traversable_portal(
+            source_iri, target_iri
+        ) or self._ds.find_portal(source_iri, target_iri)
+        if portal is None:
+            raise ValueError(f"No direct portal from {source_iri} to {target_iri}")
+        return portal
+
     def traverse(
         self,
         source_iri: str,
@@ -592,15 +610,18 @@ class TraversalEngine:
         -------
         (projected_graph, membrane_result_or_none)
 
+        A direct portal that is neither sealed nor marked
+        ``cga:isTraversable false`` is chosen over a blocked one.
+
         Raises:
         ------
         SealedPortalError
-            If the portal is a ``cga:SealedPortal`` or declares
-            ``cga:isTraversable false``.
+            If every direct portal between the two holons is a
+            ``cga:SealedPortal`` or declares ``cga:isTraversable false``.
+        ValueError
+            If no direct portal exists.
         """
-        portal = self._ds.find_portal(source_iri, target_iri)
-        if portal is None:
-            raise ValueError(f"No direct portal from {source_iri} to {target_iri}")
+        portal = self._resolve_direct_portal(source_iri, target_iri)
         return self._traverse_via(
             portal,
             inject=inject,
@@ -665,6 +686,8 @@ class TraversalEngine:
         validate: bool = True,
         fail_on_breach: bool = False,
         agent_iri: str | None = None,
+        capability: str | None = None,
+        unscoped_portals_allowed: bool = False,
     ) -> list[tuple[Graph, MembraneResult | None]]:
         """Execute a multi-hop traversal along the shortest portal path.
 
@@ -685,6 +708,11 @@ class TraversalEngine:
             hops are not executed).
         agent_iri :
             If provided, record PROV-O provenance per hop.
+        capability :
+            Passed to :meth:`find_path`; every portal on the path declares
+            ``cga:servesCapability`` this capability IRI.
+        unscoped_portals_allowed :
+            Passed to :meth:`traverse_portal` for each hop.
 
         Returns:
         -------
@@ -699,8 +727,10 @@ class TraversalEngine:
             If ``fail_on_breach=True`` and a hop produces COMPROMISED.
 
         .. versionadded:: 0.6.0
+        .. versionchanged:: 0.9.0
+           Added ``capability`` and ``unscoped_portals_allowed``.
         """
-        path = self._ds.find_path(source_iri, target_iri)
+        path = self._ds.find_path(source_iri, target_iri, capability=capability)
         if path is None:
             raise ValueError(f"No path from {source_iri} to {target_iri}")
 
@@ -711,6 +741,7 @@ class TraversalEngine:
                 validate=validate,
                 fail_on_breach=fail_on_breach,
                 agent_iri=agent_iri,
+                unscoped_portals_allowed=unscoped_portals_allowed,
             )
             results.append((projected, membrane))
 
@@ -748,8 +779,13 @@ class TraversalEngine:
         (projected_graph, membrane_result)
             The projected triples and what-if membrane validation.
 
+        The portal is chosen as :meth:`traverse` chooses it.
+
         Raises:
         ------
+        SealedPortalError
+            If every direct portal between the two holons is a
+            ``cga:SealedPortal`` or declares ``cga:isTraversable false``.
         ValueError
             If no direct portal exists.
 
@@ -763,9 +799,7 @@ class TraversalEngine:
         )
         from holonic.client import _bind_iri, _health_from_report, _parse_shacl_report
 
-        portal = self._ds.find_portal(source_iri, target_iri)
-        if portal is None:
-            raise ValueError(f"No direct portal from {source_iri} to {target_iri}")
+        portal = self._resolve_direct_portal(source_iri, target_iri)
 
         # Run the CONSTRUCT without injecting
         projected = self.traverse_portal(portal.iri, inject_into=None)

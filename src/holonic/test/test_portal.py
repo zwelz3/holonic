@@ -403,6 +403,26 @@ def add_blocked_portal(ds, kind):
         )
 
 
+def add_parallel_portals(ds, kind, blocked_first):
+    """A lead-in portal, then a blocked and an open portal from ``s`` to ``t``."""
+    for name in ("origin", "s", "t"):
+        ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior(f"urn:holon:{name}", "")
+    ds.add_interior("urn:holon:origin", "<urn:x> a <urn:T> .")
+    ds.add_interior("urn:holon:s", "<urn:y> a <urn:T> .")
+    ds.add_portal("urn:portal:lead-in", "urn:holon:origin", "urn:holon:s", COPY_ALL)
+    if blocked_first:
+        add_blocked_portal(ds, kind)
+    ds.add_portal("urn:portal:open", "urn:holon:s", "urn:holon:t", VIA_OPEN)
+    if not blocked_first:
+        add_blocked_portal(ds, kind)
+    return ds
+
+
+def delivered_to_t(ds):
+    return {(str(s), str(p), str(o)) for s, p, o in ds.backend.get_graph("urn:holon:t/interior")}
+
+
 @pytest.mark.parametrize("kind", ["closed", "sealed"])
 @pytest.mark.parametrize("blocked_first", [True, False])
 class TestTraversePathFollowsFoundPortals:
@@ -410,23 +430,10 @@ class TestTraversePathFollowsFoundPortals:
 
     @pytest.fixture
     def parallel(self, ds, kind, blocked_first):
-        for name in ("origin", "s", "t"):
-            ds.add_holon(f"urn:holon:{name}", name)
-            ds.add_interior(f"urn:holon:{name}", "")
-        ds.add_interior("urn:holon:origin", "<urn:x> a <urn:T> .")
-        ds.add_interior("urn:holon:s", "<urn:y> a <urn:T> .")
-        ds.add_portal("urn:portal:lead-in", "urn:holon:origin", "urn:holon:s", COPY_ALL)
-        if blocked_first:
-            add_blocked_portal(ds, kind)
-        ds.add_portal("urn:portal:open", "urn:holon:s", "urn:holon:t", VIA_OPEN)
-        if not blocked_first:
-            add_blocked_portal(ds, kind)
-        return ds
+        return add_parallel_portals(ds, kind, blocked_first)
 
     def delivered(self, ds):
-        return {
-            (str(s), str(p), str(o)) for s, p, o in ds.backend.get_graph("urn:holon:t/interior")
-        }
+        return delivered_to_t(ds)
 
     def test_single_hop(self, parallel):
         hops = parallel.traverse_path("urn:holon:s", "urn:holon:t", validate=False)
@@ -440,6 +447,82 @@ class TestTraversePathFollowsFoundPortals:
             ("urn:x", "urn:via", "urn:portal:open"),
             ("urn:y", "urn:via", "urn:portal:open"),
         }
+
+
+@pytest.mark.parametrize("kind", ["closed", "sealed"])
+@pytest.mark.parametrize("blocked_first", [True, False])
+class TestDirectTraversalChoosesAnOpenPortal:
+    """A blocked and an open portal between one pair: ``traverse`` and ``dry_run`` (holonic#70)."""
+
+    @pytest.fixture
+    def parallel(self, ds, kind, blocked_first):
+        return add_parallel_portals(ds, kind, blocked_first)
+
+    def test_traverse(self, parallel):
+        projected, _ = parallel.traverse("urn:holon:s", "urn:holon:t", validate=False)
+        assert len(projected) == 1
+        assert delivered_to_t(parallel) == {("urn:y", "urn:via", "urn:portal:open")}
+
+    def test_dry_run(self, parallel):
+        projected, _ = parallel.dry_run("urn:holon:s", "urn:holon:t")
+        assert {(str(s), str(p), str(o)) for s, p, o in projected} == {
+            ("urn:y", "urn:via", "urn:portal:open")
+        }
+        assert delivered_to_t(parallel) == set()
+
+    def test_traverse_with_only_the_blocked_portal_raises(self, parallel, kind):
+        parallel.remove_portal("urn:portal:open")
+        with pytest.raises(SealedPortalError) as raised:
+            parallel.traverse("urn:holon:s", "urn:holon:t")
+        assert raised.value.declared_not_traversable == (kind == "closed")
+        with pytest.raises(SealedPortalError):
+            parallel.dry_run("urn:holon:s", "urn:holon:t")
+
+
+class TestPortalInfoTraversability:
+    """``PortalInfo.is_traversable`` reports a blocked portal (holonic#70)."""
+
+    @pytest.fixture
+    def portals(self, ds):
+        add_traversability_fixture(ds)
+        return ds
+
+    def test_find_path_marks_a_blocked_hop(self, portals):
+        path = portals.find_path("urn:holon:src", "urn:holon:dst", include_blocked=True)
+        assert [(str(p.iri), p.is_traversable) for p in path] == [("urn:portal:sealed", False)]
+
+    def test_find_path_on_open_portals_marks_each_hop_traversable(self, portals):
+        path = portals.find_path("urn:holon:src", "urn:holon:dst")
+        assert [p.is_traversable for p in path] == [True, True, True]
+
+    def test_find_portals_from(self, portals):
+        found = portals.find_portals_from("urn:holon:src")
+        assert {str(p.iri): p.is_traversable for p in found} == {
+            "urn:portal:sealed": False,
+            "urn:portal:closed": False,
+            "urn:portal:icon": True,
+            "urn:portal:open-1": True,
+        }
+
+    def test_find_portals_to(self, portals):
+        found = portals.find_portals_to("urn:holon:dst")
+        assert {str(p.iri): p.is_traversable for p in found} == {
+            "urn:portal:sealed": False,
+            "urn:portal:closed-onward": True,
+            "urn:portal:open-3": True,
+        }
+
+    def test_find_portal(self, portals):
+        assert not portals.find_portal("urn:holon:src", "urn:holon:dst").is_traversable
+        assert not portals.find_portal("urn:holon:src", "urn:holon:closed-hop").is_traversable
+        assert portals.find_portal("urn:holon:src", "urn:holon:a").is_traversable
+
+    def test_defaults_to_traversable(self):
+        from holonic.model import PortalInfo
+
+        info = PortalInfo("urn:portal:p", "urn:holon:s", "urn:holon:t")
+        assert info.is_traversable
+        assert info.to_dict()["is_traversable"] is True
 
 
 class TestCapabilityPortals:
@@ -534,6 +617,35 @@ class TestCapabilityPortals:
         assert [str(p.iri) for p in found] == ["urn:portal:late"]
         assert [str(p.iri) for p in iterated] == ["urn:portal:late"]
         assert [str(p.iri) for p in path] == ["urn:portal:late"]
+
+    def test_traverse_path_follows_only_the_capability_portals(self, capabilities):
+        capabilities.add_interior("urn:holon:src", "<urn:x> a <urn:T> .")
+        hops = capabilities.traverse_path(
+            "urn:holon:src", "urn:holon:work", capability="urn:cap:assess", validate=False
+        )
+        assert len(hops) == 2
+        delivered = capabilities.backend.get_graph("urn:holon:work/interior")
+        assert {(str(s), str(o)) for s, _, o in delivered} == {("urn:x", "urn:T")}
+        assert not capabilities.backend.graph_exists("urn:holon:side/interior")
+
+    def test_traverse_path_without_a_serving_route_raises(self, capabilities):
+        with pytest.raises(ValueError, match="No path"):
+            capabilities.traverse_path(
+                "urn:holon:src", "urn:holon:side", capability="urn:cap:review"
+            )
+
+    def test_traverse_path_forwards_the_unscoped_opt_in(self, capabilities):
+        with pytest.raises(ValueError, match="cannot be scoped"):
+            capabilities.traverse_path("urn:holon:src", "urn:holon:work", validate=False)
+        hops = capabilities.traverse_path(
+            "urn:holon:src",
+            "urn:holon:work",
+            capability="urn:cap:review",
+            unscoped_portals_allowed=True,
+            validate=False,
+        )
+        assert len(hops) == 1
+        assert len(hops[0][0]) > 0
 
     def test_unknown_capability_finds_nothing(self, capabilities):
         assert capabilities.find_portals_from("urn:holon:src", capability="urn:cap:none") == []
@@ -896,3 +1008,72 @@ class TestTraversalSpecificationProvenance:
     def test_rollback_of_an_unknown_activity_raises(self, ds_with_holons):
         with pytest.raises(ValueError, match="not found"):
             ds_with_holons.rollback_traversal("urn:prov:traversal:none")
+
+
+SCOPE_QUERY = "CONSTRUCT { ?s <urn:value> ?o } WHERE { ?s <urn:value> ?o }"
+
+
+@pytest.mark.parametrize("specification", ["portal", "template"])
+class TestSourceLayerMatchesTheTerm:
+    """``cga:sourceLayer`` selects a scope only by the exact ``cga:`` IRI (holonic#70)."""
+
+    @pytest.fixture
+    def scoped(self, ds):
+        """A source with an interior and a projection, and another holon's interior."""
+        ds.add_holon("urn:holon:src", "src")
+        ds.add_interior("urn:holon:src", "<urn:src:interior> <urn:value> 1 .")
+        ds.add_projection("urn:holon:src", "<urn:src:projection> <urn:value> 2 .")
+        ds.add_holon("urn:holon:other", "other")
+        ds.add_interior("urn:holon:other", "<urn:other:secret> <urn:value> 3 .")
+        ds.add_holon("urn:holon:dst", "dst")
+        ds.add_holon("urn:holon:service", "service")
+        return ds
+
+    def read_subjects(self, ds, specification, layer):
+        if specification == "portal":
+            ds.add_portal(
+                "urn:portal:scoped",
+                "urn:holon:src",
+                "urn:holon:dst",
+                SCOPE_QUERY,
+                extra_ttl=f"<urn:portal:scoped> cga:sourceLayer {layer} .",
+            )
+            projected = ds.traverse_portal("urn:portal:scoped")
+        else:
+            ds.add_portal_template(
+                "urn:template:scoped",
+                "urn:holon:service",
+                "urn:holon:src",
+                SCOPE_QUERY,
+                extra_ttl=f"<urn:template:scoped> cga:sourceLayer {layer} .",
+            )
+            projected, _ = ds.traverse_template(
+                "urn:template:scoped", "urn:holon:dst", validate=False
+            )
+        return {str(s) for s in projected.subjects()}
+
+    @pytest.mark.parametrize(
+        "layer",
+        [
+            "<urn:ex:NoDatasetRole>",
+            "<urn:ex:NoInteriorRole>",
+            '"urn:holonic:ontology:DatasetRole"',
+            '"urn:holonic:ontology:InteriorRole"',
+        ],
+    )
+    def test_another_value_reads_the_default_scope(self, scoped, specification, layer):
+        assert self.read_subjects(scoped, specification, layer) == {"urn:src:projection"}
+
+    @pytest.mark.parametrize(
+        "layer, subjects",
+        [
+            ("cga:ProjectionRole", {"urn:src:projection"}),
+            ("cga:InteriorRole", {"urn:src:interior"}),
+            (
+                "cga:DatasetRole",
+                {"urn:src:interior", "urn:src:projection", "urn:other:secret"},
+            ),
+        ],
+    )
+    def test_a_cga_role_selects_its_scope(self, scoped, specification, layer, subjects):
+        assert self.read_subjects(scoped, specification, layer) == subjects

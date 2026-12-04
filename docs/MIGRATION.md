@@ -51,6 +51,19 @@ Per-run portals can be replaced by portal templates: declare the template once
 with `add_portal_template()` and call `traverse_template(template, target)` in
 each run instead of `add_portal()`, `traverse()`, and `remove_portal()`.
 
+### `cga:sourceLayer` matches the `cga:` terms exactly (#70)
+
+`traverse_portal()` and `traverse_template()` compared the `cga:sourceLayer`
+value with `DatasetRole`, `InteriorRole`, and `ProjectionRole` by substring,
+so a value such as `<urn:ex:NoDatasetRole>` ran the CONSTRUCT against the
+whole dataset. Only the IRIs `cga:DatasetRole`, `cga:InteriorRole`, and
+`cga:ProjectionRole` now select a scope. Any other value, including a literal
+that spells one of those IRIs, scopes the CONSTRUCT as if no `cga:sourceLayer`
+were declared. The CONSTRUCT then reads the source's projections, else its
+interiors. A portal that
+relied on a value of its own to read the whole dataset declares
+`cga:sourceLayer cga:DatasetRole` instead.
+
 ### `remove_holon` keeps layer graphs other holons register (#59)
 
 `remove_holon()` no longer deletes a layer graph that another holon also
@@ -86,8 +99,10 @@ blocking the portal, or lift the declaration for the rollback.
 
 `traverse_path()` traverses the portals that `find_path()` returned. Where a
 blocked portal and an open portal link the same two holons, it uses the open
-one. `traverse(source, target)` still resolves one portal for the pair through
-`find_portal()` and raises `SealedPortalError` if that portal is blocked.
+one. `traverse(source, target)` and `dry_run(source, target)` also use the
+open one (#70). They raise `SealedPortalError` only when every direct portal between the two
+holons is blocked. `find_portal()` is unchanged and can return the blocked
+portal; its `PortalInfo.is_traversable` is then `False`.
 
 `traverse()` on a `cga:IconPortal` returns an empty graph where it raised
 `ValueError`. It injects nothing, registers no interior on the target, and

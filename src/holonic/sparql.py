@@ -252,7 +252,7 @@ WHERE {
 }
 """
 
-FIND_PORTAL_DIRECT = """
+FIND_PORTALS_DIRECT = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
@@ -267,8 +267,9 @@ WHERE {
     }
     FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
-LIMIT 1
 """
+
+FIND_PORTAL_DIRECT = FIND_PORTALS_DIRECT + "LIMIT 1\n"
 
 ALL_PORTALS = """
 PREFIX cga:  <urn:holonic:ontology:>
