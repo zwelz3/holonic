@@ -104,8 +104,8 @@ def classify_sparql(
     raise ValueError(f"Cannot classify SPARQL query: {query[:80]!r}")
 
 
-# The characters RFC 3987 excludes from every part of an IRI. Below U+007F
-# they are the characters a SPARQL or Turtle IRIREF excludes.
+# The characters a SPARQL or Turtle IRIREF excludes, and the controls
+# U+007F to U+009F.
 _IRI_UNSAFE = frozenset(
     '<>"{}|\\^`' + "".join(map(chr, range(0x21))) + "".join(map(chr, range(0x7F, 0xA0)))
 )
@@ -134,8 +134,10 @@ def validate_iri(iri: str) -> None:
     r"""Validate an IRI for safe use in SPARQL/Turtle interpolation.
 
     Raises ``ValueError`` if the IRI is empty or contains a character
-    that RFC 3987 excludes from IRIs: a control character, space, ``<``,
-    ``>``, ``"``, ``{``, ``}``, ``|``, ``\``, ``^``, or a backtick.
+    that a SPARQL or Turtle ``IRIREF`` excludes (U+0000 to U+0020, ``<``,
+    ``>``, ``"``, ``{``, ``}``, ``|``, ``\``, ``^``, and the backtick)
+    or a control character from U+007F to U+009F. It accepts every other
+    character, including some that RFC 3987 excludes from IRIs.
 
     This is the public interface to the library's IRI validation.
     All ``add_*`` methods call this internally.
@@ -143,7 +145,7 @@ def validate_iri(iri: str) -> None:
     .. versionadded:: 0.7.0
     .. versionchanged:: 0.9.0
        Also rejects ``|``, ``^``, a backtick, and the control characters
-       other than tab, newline, and carriage return.
+       other than NUL, tab, newline, and carriage return.
     """
     _validate_iri(iri, "iri")
 
@@ -1853,11 +1855,14 @@ class HolonicDataset:
         Raises:
         ------
         SealedPortalError
-            If every direct portal between the two holons is typed
-            ``cga:SealedPortal`` or a subclass of it, or declares
-            ``cga:isTraversable false``.
+            If every direct portal between the two holons is blocked or
+            named by an IRI that :func:`validate_iri` rejects, and the one
+            ``find_portal`` returns is typed ``cga:SealedPortal`` or a
+            subclass of it, or declares ``cga:isTraversable false``.
         ValueError
-            If no direct portal exists.
+            If no direct portal exists, or if every direct portal is
+            blocked or named by such an IRI and the one ``find_portal``
+            returns is named by such an IRI.
         """
         return self._traversal.traverse(
             source_iri,
@@ -2055,11 +2060,14 @@ class HolonicDataset:
         Raises:
         ------
         SealedPortalError
-            If every direct portal between the two holons is typed
-            ``cga:SealedPortal`` or a subclass of it, or declares
-            ``cga:isTraversable false``.
+            If every direct portal between the two holons is blocked or
+            named by an IRI that :func:`validate_iri` rejects, and the one
+            ``find_portal`` returns is typed ``cga:SealedPortal`` or a
+            subclass of it, or declares ``cga:isTraversable false``.
         ValueError
-            If no direct portal exists.
+            If no direct portal exists, or if every direct portal is
+            blocked or named by such an IRI and the one ``find_portal``
+            returns is named by such an IRI.
 
         .. versionadded:: 0.6.0
         """

@@ -551,6 +551,25 @@ def count_backend_reads(ds, monkeypatch):
     return counts
 
 
+def traversability_reads(ds, monkeypatch):
+    """Record each traversability query: ``every`` portal of the store, or ``listed`` ones."""
+    from holonic import sparql as Q
+
+    listed = Q.TRAVERSABLE_AMONG_TEMPLATE.split("{portal_values}")[0].format()
+    reads: list[str] = []
+    original = ds.backend.query
+
+    def query(sparql, **bindings):
+        if sparql == Q.TRAVERSABLE_PORTALS:
+            reads.append("every")
+        elif sparql.startswith(listed):
+            reads.append("listed")
+        return original(sparql, **bindings)
+
+    monkeypatch.setattr(ds.backend, "query", query)
+    return reads
+
+
 @pytest.mark.parametrize("n", [3, 9])
 class TestTraversabilityQueryCount:
     """Discovery sets ``is_traversable`` with one query per call (holonic#70)."""
@@ -598,6 +617,19 @@ class TestTraversabilityQueryCount:
         path = mixed.find_path("urn:holon:leaf-0", f"urn:holon:leaf-{n}", include_blocked=True)
         assert {str(p.iri): p.is_traversable for p in path} == self.expected("hop", range(n))
         assert counts == {"query": 2, "ask": 0}
+
+    def test_an_unpaged_call_reads_every_traversable_portal(self, mixed, monkeypatch):
+        reads = traversability_reads(mixed, monkeypatch)
+        mixed.find_portals_from("urn:holon:hub")
+        mixed.find_portals_to("urn:holon:sink", offset=1)
+        assert reads == ["every", "every"]
+
+    def test_a_page_reads_only_its_portals(self, mixed, n, monkeypatch):
+        reads = traversability_reads(mixed, monkeypatch)
+        list(mixed.iter_portals_from("urn:holon:hub", limit=2))
+        list(mixed.iter_portals_to("urn:holon:sink", limit=2, offset=1))
+        mixed.find_path("urn:holon:leaf-0", f"urn:holon:leaf-{n}", include_blocked=True)
+        assert reads == ["listed", "listed", "listed"]
 
 
 EXT_ONTOLOGY = "urn:ext:ontology"
@@ -1668,3 +1700,20 @@ class TestIriThatSparqlCannotName:
     def test_traverse_portal_refuses_it(self, stored, unnameable):
         with pytest.raises(ValueError, match="unsafe for RDF serialization"):
             stored.traverse_portal(f"{unnameable}-u")
+
+    def test_find_traversable_portal_skips_it(self, stored):
+        assert stored._portals.find_traversable_portal("urn:holon:s", "urn:holon:u") is None
+        found = stored._portals.find_traversable_portal("urn:holon:s", "urn:holon:t")
+        assert str(found.iri) == "urn:portal:open"
+
+    def test_find_path_and_traverse_path_take_the_open_route_around_it(self, stored):
+        stored.add_holon("urn:holon:v", "v")
+        stored.add_interior("urn:holon:v", "")
+        stored.add_portal("urn:portal:sv", "urn:holon:s", "urn:holon:v", COPY_ALL)
+        stored.add_portal("urn:portal:vu", "urn:holon:v", "urn:holon:u", COPY_ALL)
+        path = stored.find_path("urn:holon:s", "urn:holon:u")
+        assert [(str(p.iri), p.is_traversable) for p in path] == [
+            ("urn:portal:sv", True),
+            ("urn:portal:vu", True),
+        ]
+        assert len(stored.traverse_path("urn:holon:s", "urn:holon:u", validate=False)) == 2

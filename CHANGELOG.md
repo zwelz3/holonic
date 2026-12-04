@@ -109,10 +109,11 @@ All notable changes to this project will be documented in this file.
   `find_portals_from`, and `find_portals_to` set it, so a caller sees which
   hops of a discovered route are blocked. It is also `False` for a portal
   whose IRI `validate_iri` rejects. It defaults to `True` for a
-  `PortalInfo` built by caller code. Each call of those discovery methods
-  costs one more SELECT, which reads the sealed and closed conditions of the
-  portals the call returns and of no other portal, except `find_portal`,
-  which costs up to two ASK queries (D-0.9.0-9).
+  `PortalInfo` built by caller code. `find_portal` costs up to two ASK
+  queries more. Each call of the other three costs one more SELECT. With a
+  `limit`, and in `find_path`, it reads the sealed and closed conditions of
+  the portals the call returns only. Without a `limit`, it reads those of
+  every portal in the store (D-0.9.0-9).
 - **Untargeted-type check in membrane validation**
   ([#50](https://github.com/zwelz3/holonic/issues/50), R3.7, resolves SPEC
   OQ11). SHACL passes a node whose type no boundary shape targets, so a portal
@@ -234,17 +235,25 @@ All notable changes to this project will be documented in this file.
   result depended on which was added first. They now traverse a portal that
   is neither and raise `SealedPortalError` only when every direct portal is
   blocked. `find_portal` is unchanged. Each call of `traverse` or `dry_run`
-  costs two ASK queries more where one open portal joins the pair, and two
-  more for each blocked portal the store returns before it (D-0.9.0-9).
-- **`validate_iri` rejects every character RFC 3987 excludes from IRIs**
-  ([#70](https://github.com/zwelz3/holonic/issues/70), R9.41). It accepted
-  `|`, `^`, the backtick, and most control characters, which SPARQL and
-  Turtle do not allow in an IRI. `add_portal` therefore stored a portal that
-  `traverse_portal` could not name in a query, and one such portal made
-  `find_portals_from` raise for every portal it returned. `add_holon`,
-  `add_portal`, `add_portal_template`, and the other methods that validate an
-  IRI now raise `ValueError` for these characters. Discovery returns a portal
-  with such an IRI that another writer stored, with `is_traversable` false.
+  costs two ASK queries more where one open portal joins the pair, and before
+  that portal one more for each sealed portal and two more for each portal
+  marked `cga:isTraversable false` that the store returns (D-0.9.0-9).
+- **`validate_iri` rejects every character SPARQL and Turtle exclude from an
+  IRI** ([#70](https://github.com/zwelz3/holonic/issues/70), R9.41). It
+  accepted `|`, `^`, the backtick, and the control characters other than NUL,
+  tab, newline, and carriage return. `add_portal` therefore stored a portal
+  whose IRI no SPARQL query can name, and `traverse`, `dry_run`,
+  `traverse_path`, and `remove_portal` failed on that portal with a SPARQL
+  parse error. `validate_iri` now rejects the characters a SPARQL or Turtle
+  `IRIREF` excludes and the controls U+007F to U+009F, and accepts every
+  other character, including some that RFC 3987 excludes from IRIs.
+  `add_holon`, `add_portal`, `add_portal_template`, and the other methods
+  that validate an IRI raise `ValueError` for these characters. A portal with
+  such an IRI that another writer stored is returned by discovery with
+  `is_traversable` false, and `find_path` routes around it unless called
+  with `include_blocked=True`. `traverse` and `dry_run` use another open
+  portal between the pair where one exists, and `traverse_portal` and
+  `remove_portal` raise `ValueError` for its IRI.
 - **`remove_holon` keeps a layer graph another holon registers**
   ([#59](https://github.com/zwelz3/holonic/issues/59), R9.20). A graph can be
   registered on several holons, for example one boundary passed by IRI to

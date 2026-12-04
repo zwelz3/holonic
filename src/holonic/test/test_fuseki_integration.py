@@ -239,6 +239,28 @@ class TestFusekiPortalTraversability:
             projected, _ = ds.traverse("urn:holon:src", f"urn:holon:{name}")
             assert len(projected) == 0
 
+    def test_discovery_reports_traversability(self, backend):
+        """Each query that sets ``is_traversable`` gives rdflib's result (holonic#70)."""
+        from holonic import HolonicDataset
+        from holonic.test.test_portal import (
+            DIFFERENTLY_BLOCKED,
+            add_differently_blocked_portals,
+        )
+
+        ds = HolonicDataset(backend)
+        add_differently_blocked_portals(ds)
+
+        for limit in (None, len(DIFFERENTLY_BLOCKED)):
+            found = ds.find_portals_from("urn:holon:src", limit=limit)
+            assert {str(p.iri): p.is_traversable for p in found} == DIFFERENTLY_BLOCKED
+        path = ds.find_path("urn:holon:src", "urn:holon:sealed-indirect", include_blocked=True)
+        assert [(str(p.iri), p.is_traversable) for p in path] == [
+            ("urn:portal:sealed-indirect", False)
+        ]
+        for portal, traversable in DIFFERENTLY_BLOCKED.items():
+            found = ds.find_portal("urn:holon:src", portal.replace("portal", "holon"))
+            assert found.is_traversable == traversable
+
 
 class TestFusekiPortalTemplates:
     """Template traversal, its provenance, and rollback hold on Fuseki (holonic#60)."""
