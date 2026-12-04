@@ -928,6 +928,14 @@ specialize ASK handling to be compatible with `remove_holon`.
 The pattern generalizes — any future existence-check use case in
 the library can adopt the same COUNT-based idiom.
 
+**Amended by D-0.9.0-6:** `ask()` is an abstract method of
+`HolonicStore`, and `remove_holon` calls `backend.ask()` for its
+sharing check since 0.9.0. The rationale's statement that the
+contract of `backend.ask()` is less uniform than that of `query()`
+no longer holds. A backend must implement `ask()` to support
+`remove_holon`. The existence check keeps `SELECT COUNT`, which
+gives the same answer.
+
 ### D-0.4.2-4 — Warning severity for IconPortal / SealedPortal query shapes
 
 **Decision:** `cga:IconPortalShape` and `cga:SealedPortalShape`
@@ -1245,6 +1253,31 @@ Specified in R4.7 and R5.5, with R4.6 and R9.34 amended.
 - `traverse_portal` raises `ValueError` for a resource that any graph types `cga:PortalTemplate`, and `remove_portal` returns `False` for it. This is the rule by which portal discovery excludes a template. `remove_portal_template` returns `False` for a resource that no graph types `cga:PortalTemplate`.
 - `traverse_template` does not read `cga:isTraversable`, `cga:SealedPortal`, or `cga:IconPortal` declared on a template, so a template carrying any of them is traversed and injects.
 - `traverse_template` does not require the target to be a registered holon. For an unregistered target IRI it injects into `<target>/interior` and registers that graph with `cga:hasInterior`.
+
+### D-0.9.0-6 -- `remove_holon` keeps a layer graph only for a registered holon
+
+**Context.** Since holonic#59, `remove_holon` keeps a layer graph that another holon also registers, and removes only the removed holon's binding to it. The rules had no record. A review at `4550710` found three gaps (holonic#68). The sharing check, `Q.LAYER_GRAPH_REGISTERED_ELSEWHERE`, matched a binding triple of any subject in any graph. A binding stated in a third holon's interior, or in the layer graph itself, therefore kept the graph and its registry typing after every holon that registered it was removed. Where the stray binding sat in one of the removed holon's own layer graphs, the outcome depended on the order in which the layers were deleted. A kept boundary also kept the policy triples whose subject is the removed holon, such as `cga:permitsType`, and a holon recreated under the same IRI inherited them. `remove_holon` collected only the four role predicates, so a graph bound with `cga:hasLayer` stayed after its holon was removed.
+
+**Decision.**
+
+- **Keep-if-shared rule.** `remove_holon` deletes a layer graph only when no other holon registers it. Another holon registers a graph when a binding triple (`cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`, or `cga:hasLayer`) with that holon as subject and the graph as object is stated in any named graph, and the registry types that subject `cga:Holon`. Otherwise the graph keeps its contents, its `cga:HolonicGraph` typing, and its metadata, and the removed holon's binding to it is deleted. `remove_holon` applies the rule to every layer graph of the holon before it deletes any of them.
+- **Scope of the sharing ASK.** `Q.LAYER_GRAPH_REGISTERED_ELSEWHERE` requires the binding's subject to be typed `cga:Holon` in the registry graph. The registry IRI is passed as the binding `registry`, as the holon and graph IRIs are. The binding triple itself is read in every named graph, because the layer reads that validation uses (`Q.GET_HOLON_BOUNDARIES`, `Q.GET_HOLON_INTERIORS`, and the others) read bindings in every named graph.
+- **Role rule.** On a kept graph, a `cga:graphRole` value that layer registration writes (`cga:InteriorRole`, `cga:BoundaryRole`, `cga:ProjectionRole`, `cga:ContextRole`) is removed when no other holon registers the graph under the predicate of that role. The check uses the same scope as the sharing ASK. Any other `cga:graphRole` value is kept.
+- **Statements about the removed holon.** From each layer graph that is kept, `remove_holon` deletes every triple whose subject is the removed holon. With `metadata_updates="eager"`, the metadata of each such graph is refreshed after the removal.
+- **`cga:hasLayer`.** `remove_holon` collects `cga:hasLayer` bindings with the four role predicates, and applies the same rules to them.
+- **Existence check.** The existence check keeps `SELECT COUNT`. D-0.4.2-3 is amended to state that `backend.ask()` is part of the store contract.
+
+Specified in R9.20.
+
+**Alternatives considered.** (a) Read the binding triple only in the registry; rejected because a registered holon whose binding sits in another graph validates against that graph, and removing a different holon would delete it. (b) Leave the scope unrestricted and document it, as holonic#59 did; rejected because one stray triple then keeps a graph permanently, and the outcome depended on deletion order. (c) Delete only the policy predicates `cga:permitsType` and `cga:untargetedTypeSeverity` from a kept graph; rejected because any statement about a holon in its boundary acts as that holon's policy, and a list of predicates misses terms added later. (d) Also delete triples with the removed holon as object from a kept graph; rejected because those triples state facts about other resources, and D-0.4.2-2 keeps references to a removed holon.
+
+**Implications.**
+
+- A kept interior or projection graph that states facts about the removed holon's IRI as a domain resource loses those triples.
+- A binding triple whose subject is not a registered holon keeps no graph. A binding of the removed holon stated outside the registry, such as in a third holon's interior, is not deleted. When no other holon registers the graph, the binding names a deleted graph. When another holon keeps the graph, a holon later added under the removed IRI reads the binding: `get_holon` lists the graph among its layers, and `validate_membrane` validates the new holon against the shapes the graph holds.
+- A registered holon whose binding to a graph is stated only in one of the removed holon's deleted layer graphs keeps the graph, and loses the binding with the graph that held it.
+- Provenance activities stored in the removed holon's own context graph are deleted with it. A traversal activity is written to the target's context graph, so removing a holon deletes the record of every traversal into it. Activities in other holons' graphs that reference the removed holon are kept, as D-0.4.2-2 states.
+- A context graph that another holon also registers is kept, and the deletion of every triple whose subject is the removed holon removes provenance from it. After a traversal from `urn:holon:src` into `urn:holon:dst`, `add_context("urn:holon:peer", "", graph_iri="urn:holon:dst/context")`, and `remove_holon("urn:holon:dst")`, the kept graph still holds the activity's `prov:generated <urn:holon:dst>` triple but no longer holds `<urn:holon:dst> prov:wasDerivedFrom <urn:holon:src>` or `<urn:holon:dst> cga:lastProjectionHash`. D-0.4.2-2 treats provenance as immutable history, and this record does not resolve the conflict.
 
 ### D-0.9.0-7 -- Sealed and icon portals are matched through their subclasses
 
