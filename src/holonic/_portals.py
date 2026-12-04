@@ -538,15 +538,19 @@ class PortalRegistry:
             self._ds._metadata.refresh_graph(self._ds.registry_iri)
 
     def _traversable_among(self, portal_iris: Iterable[str]) -> set[str]:
-        """Return the given portals that ``Q.TRAVERSABLE_PORTALS`` selects, in one query."""
-        from holonic.client import _bind_iri
+        """Return the given portals that :meth:`is_traversable` accepts, in one query.
+
+        A portal whose IRI :func:`holonic.client.validate_iri` rejects is
+        not returned.
+        """
+        from holonic.client import _is_safe_iri
 
         terms = " ".join(
-            _bind_iri(iri, "portal_iri").n3() for iri in dict.fromkeys(map(str, portal_iris))
+            f"<{iri}>" for iri in dict.fromkeys(map(str, portal_iris)) if _is_safe_iri(iri)
         )
         if not terms:
             return set()
-        rows = self._ds.backend.query(f"{Q.TRAVERSABLE_PORTALS}VALUES ?portal {{ {terms} }}\n")
+        rows = self._ds.backend.query(Q.TRAVERSABLE_AMONG_TEMPLATE.format(portal_values=terms))
         return {str(r["portal"]) for r in rows}
 
     def iter_portals_from(
@@ -707,7 +711,7 @@ class PortalRegistry:
 
     def find_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
         """Find a direct portal between two holons.  Returns None if none exists."""
-        from holonic.client import _bind_iri
+        from holonic.client import _bind_iri, _is_safe_iri
 
         rows = self._ds.backend.query(
             Q.FIND_PORTAL_DIRECT,
@@ -716,19 +720,24 @@ class PortalRegistry:
         )
         if not rows:
             return None
+        portal = str(rows[0]["portal"])
         return self._direct_portal_info(
-            source_iri, target_iri, rows[0], self.is_traversable(rows[0]["portal"])
+            source_iri,
+            target_iri,
+            rows[0],
+            _is_safe_iri(portal) and self.is_traversable(portal),
         )
 
     def find_traversable_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
         """Find a direct portal between two holons that traversal does not refuse.
 
         Returns None if every direct portal between the two holons is
-        sealed or marked ``cga:isTraversable false``, or none exists.
+        sealed, marked ``cga:isTraversable false``, or named by an IRI that
+        :func:`holonic.client.validate_iri` rejects, or none exists.
 
         .. versionadded:: 0.9.0
         """
-        from holonic.client import _bind_iri
+        from holonic.client import _bind_iri, _is_safe_iri
 
         rows = self._ds.backend.query(
             Q.FIND_PORTALS_DIRECT,
@@ -740,7 +749,7 @@ class PortalRegistry:
             if r["portal"] in checked:
                 continue
             checked.add(r["portal"])
-            if self.is_traversable(r["portal"]):
+            if _is_safe_iri(str(r["portal"])) and self.is_traversable(r["portal"]):
                 return self._direct_portal_info(source_iri, target_iri, r, True)
         return None
 
