@@ -93,7 +93,9 @@ All notable changes to this project will be documented in this file.
   and `cga:hasLayer` binding from the holon to the graph. It deletes the graph,
   with its typing, metadata, and class inventory records, when no other
   registered holon binds it, by the rule `remove_holon` applies, and returns
-  `True`. A graph that another registered holon binds keeps its contents
+  `True`. Before deleting the graph, it removes each portal and portal
+  template declared in it from every graph, including the registry mirror,
+  so `find_portals_from` and `find_path` no longer return them. A graph that another registered holon binds keeps its contents
   except the triples whose subject is the holon, and loses each
   `cga:graphRole` value that no remaining binding backs. The method then
   returns `False`. It raises `ValueError` when the
@@ -213,7 +215,10 @@ All notable changes to this project will be documented in this file.
   graph** ([#74](https://github.com/zwelz3/holonic/issues/74), R9.20). The
   `cga:ClassInstanceCount` records of a deleted graph stayed in the registry
   after its other metadata was deleted. `remove_holon` and `remove_layer` now
-  release a layer graph through one helper, which deletes them.
+  release a layer graph through one helper, which deletes them. The helper
+  also removes each portal and portal template declared in a deleted graph,
+  so a portal between two other holons written into the removed holon's
+  boundary no longer stays in the registry.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
   matched severities by suffix and dropped any result it could not classify,

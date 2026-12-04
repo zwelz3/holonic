@@ -1283,10 +1283,11 @@ Specified in R9.20.
 - `HolonicDataset.remove_layer(holon_iri, graph_iri)` removes every `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`, and `cga:hasLayer` triple from the holon to the graph in the registry. A graph the holon binds in two roles loses both bindings.
 - The private helper `_release_layer_graph` releases the graph, and `remove_holon` calls the same helper for each of its layer graphs. The helper applies the keep-if-shared rule, the role rule, and the deletion of statements about the holon from a kept graph, as D-0.9.0-6 states them.
 - A graph no other registered holon binds is deleted with its registry triples and its `cga:ClassInstanceCount` records.
+- Before such a graph is deleted, each portal and portal template that states its `cga:sourceHolon` in it is removed through the step `remove_portal` and `remove_portal_template` share, which deletes its triples from every graph. `add_portal` and `add_portal_template` mirror a declaration into the registry, and the mirror would otherwise keep the portal discoverable by `find_portals_from` and `find_path` with no declaring graph. A kept graph keeps the portals declared in it.
 - The method returns `True` when it deleted the graph and `False` when it kept it.
 - The method raises `ValueError` when the registry holds no layer binding from the holon to the graph, which includes a holon that is not registered.
 - Nothing is recorded in provenance, as `remove_holon` records nothing.
-- With `metadata_updates="eager"`, the metadata of the registry is refreshed, and that of a kept graph that held statements about the holon.
+- With `metadata_updates="eager"`, the metadata of the registry is refreshed, and that of a kept graph that held statements about the holon, and that of each other graph that held triples of a removed portal or template.
 
 Specified as R9.45, with R9.20 amended.
 
@@ -1297,4 +1298,6 @@ Specified as R9.45, with R9.20 amended.
 **Implications.**
 
 - `remove_holon` deletes the `cga:ClassInstanceCount` records of a deleted layer graph, where before they stayed in the registry.
+- `remove_holon` also removes a portal or template declared in a deleted layer graph whose source is another holon, such as a portal between two other holons written with `graph_iri` into the removed holon's boundary. Before, its registry mirror stayed. Portals incident to the removed holon are removed in an earlier step, so the helper finds none of them.
+- A portal or template is selected by `cga:sourceHolon` stated in the graph, because the registry holds no `rdfs:subClassOf` triples and a portal may be typed only by a subclass of `cga:Portal`.
 - A binding by a registered holon stated outside the registry keeps a graph. `remove_layer` cannot remove such a binding, and it raises `ValueError` when that is the holon's only binding to the graph.

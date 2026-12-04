@@ -296,6 +296,7 @@ class _LayerRelease(NamedTuple):
 
     deleted: bool
     kept_graph_changed: bool
+    specification_graphs: frozenset[str] = frozenset()
 
 
 class ParsedShaclReport(NamedTuple):
@@ -801,9 +802,13 @@ class HolonicDataset:
 
         Another binding counts only when its subject is typed ``cga:Holon``
         in the registry. A deleted graph loses its registry typing,
-        metadata, and class inventory records. A kept graph loses the
-        triples whose subject is ``holon_iri`` and each layer-registration
-        ``cga:graphRole`` value no other registered holon backs.
+        metadata, and class inventory records, and each portal or portal
+        template that states its ``cga:sourceHolon`` in the graph is
+        removed from every graph first. ``specification_graphs`` names the
+        other graphs that held those portals' and templates' triples. A
+        kept graph loses the triples whose subject is ``holon_iri`` and
+        each layer-registration ``cga:graphRole`` value no other
+        registered holon backs.
         """
         registry = self.registry_iri
         shared = self.backend.ask(
@@ -830,6 +835,14 @@ class HolonicDataset:
             """
         )
         if not shared:
+            specification_rows = self.backend.query(
+                Q.TRAVERSAL_SPECIFICATIONS_DECLARED_IN_GRAPH,
+                graph=_bind_iri(graph_iri, "graph_iri"),
+            )
+            for specification_iri in dict.fromkeys(
+                str(r["specification"]) for r in specification_rows
+            ):
+                self._portals.remove_traversal_specification(specification_iri)
             if self.backend.graph_exists(graph_iri):
                 self.backend.delete_graph(graph_iri)
             self.backend.update(
@@ -847,7 +860,12 @@ class HolonicDataset:
                 }}
                 """
             )
-            return _LayerRelease(deleted=True, kept_graph_changed=False)
+            return _LayerRelease(
+                deleted=True,
+                kept_graph_changed=False,
+                specification_graphs=frozenset(str(r["g"]) for r in specification_rows)
+                - {graph_iri},
+            )
         kept_graph_changed = self.backend.ask(
             Q.HOLON_STATED_IN_GRAPH,
             holon=_bind_iri(holon_iri, "holon_iri"),
@@ -1026,6 +1044,7 @@ class HolonicDataset:
             # holon's registry bindings to every layer graph
             for graph_iri in layer_graphs:
                 release = self._release_layer_graph(iri, graph_iri)
+                stale_graphs |= release.specification_graphs - {self.registry_iri}
                 if release.deleted:
                     stale_graphs.discard(graph_iri)
                 elif release.kept_graph_changed:
@@ -1076,7 +1095,10 @@ class HolonicDataset:
         binding from the holon to the graph in the registry. The graph,
         with its typing and metadata, is deleted when no other registered
         holon binds it, by the rule :meth:`remove_holon` applies to each
-        layer graph. A graph another registered holon binds keeps its
+        layer graph. Each portal and portal template that states its
+        ``cga:sourceHolon`` in a graph about to be deleted is first removed
+        from every graph, the registry mirror included. A graph another
+        registered holon binds keeps its
         contents except the triples whose subject is ``holon_iri``, and
         loses each ``cga:graphRole`` value that no remaining binding
         backs. Nothing is recorded in provenance.
@@ -1095,7 +1117,8 @@ class HolonicDataset:
 
         When ``metadata_updates="eager"``, the metadata of the registry
         is refreshed, and that of a kept graph that held statements about
-        the holon.
+        the holon, and that of each other graph that held triples of a
+        removed portal or template.
 
         .. versionadded:: 0.9.0
         """
@@ -1107,10 +1130,18 @@ class HolonicDataset:
         )
         if not bound:
             raise ValueError(f"holon {holon_iri!r} does not bind layer graph {graph_iri!r}")
-        release = self._release_layer_graph(holon_iri, graph_iri)
+        original_mode = self._metadata_updates
+        self._metadata_updates = "off"
+        try:
+            release = self._release_layer_graph(holon_iri, graph_iri)
+        finally:
+            self._metadata_updates = original_mode
         if self._metadata_updates == "eager":
+            stale_graphs = set(release.specification_graphs) - {self.registry_iri}
             if release.kept_graph_changed:
-                self._metadata.refresh_graph(graph_iri)
+                stale_graphs.add(graph_iri)
+            for stale_graph in sorted(stale_graphs):
+                self._metadata.refresh_graph(stale_graph)
             self._metadata.refresh_graph(self.registry_iri)
         return release.deleted
 

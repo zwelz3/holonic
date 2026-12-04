@@ -293,8 +293,16 @@ class TestFusekiRemoveLayer:
             "<urn:holon:gone> <urn:holonic:ontology:hasBoundary> <urn:graph:x> .",
         )
         ds.add_boundary("urn:holon:v2", "", graph_iri="urn:graph:x")
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        ds.add_portal(
+            "urn:portal:kept", "urn:holon:v1", "urn:holon:v2", query, graph_iri=SHARED_BOUNDARY
+        )
+        ds.add_portal(
+            "urn:portal:gone", "urn:holon:v2", "urn:holon:v1", query, graph_iri="urn:graph:x"
+        )
 
         assert ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY) is False
+        assert [p.iri for p in ds.find_portals_from("urn:holon:v1")] == ["urn:portal:kept"]
         assert not binds(ds, "urn:holon:v1", SHARED_BOUNDARY)
         assert not ds.backend.ask(f"ASK {{ GRAPH <{SHARED_BOUNDARY}> {{ <urn:holon:v1> ?p ?o }} }}")
         assert not ds.validate_membrane("urn:holon:v2").conforms
@@ -303,5 +311,7 @@ class TestFusekiRemoveLayer:
         assert not ds.backend.graph_exists(SHARED_BOUNDARY)
         assert ds.remove_layer("urn:holon:v2", "urn:graph:x") is True
         assert not ds.backend.graph_exists("urn:graph:x")
+        assert ds.find_portals_from("urn:holon:v2") == []
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:gone> ?p ?o } }")
         with pytest.raises(ValueError, match="does not bind"):
             ds.remove_layer("urn:holon:v2", "urn:graph:x")

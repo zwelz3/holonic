@@ -37,9 +37,10 @@ graph_iri)` unbinds one layer graph from a holon that stays. It removes
 the holon's `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`,
 `cga:hasContext`, and `cga:hasLayer` bindings to the graph. It deletes
 the graph when no other registered holon binds it, by the rule
-`remove_holon()` applies, and returns `True`. A graph another holon
-binds is kept without the triples about the unbinding holon, and the
-method returns `False`. It raises `ValueError` when the holon does not
+`remove_holon()` applies, and returns `True`. Each portal and portal
+template declared in a deleted graph is removed first, registry mirror
+included. A graph another holon binds is kept, with its portals, without
+the triples about the unbinding holon, and the method returns `False`. It raises `ValueError` when the holon does not
 bind the graph, and records no provenance.
 
 **Portal lifecycle.** `HolonicDataset.add_portal(iri, source_iri,

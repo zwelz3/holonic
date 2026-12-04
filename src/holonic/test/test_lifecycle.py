@@ -393,6 +393,23 @@ class TestRemoveHolon:
         subjects = {str(r["s"]) for r in rows}
         assert subjects == {"urn:new"}
 
+    def test_a_portal_between_other_holons_declared_in_its_boundary_is_removed(self, ds):
+        for name in ("a", "b", "c"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_boundary("urn:holon:a", "")
+        ds.add_portal(
+            "urn:portal:b-c",
+            "urn:holon:b",
+            "urn:holon:c",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+            graph_iri="urn:holon:a/boundary",
+        )
+
+        ds.remove_holon("urn:holon:a")
+
+        assert ds.find_portals_from("urn:holon:b") == []
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:b-c> ?p ?o } }")
+
 
 # ══════════════════════════════════════════════════════════════
 # Eager metadata refresh behavior during cascade
@@ -937,3 +954,59 @@ class TestRemoveLayer:
 
         actual = len(ds.backend.get_graph(SHARED_BOUNDARY))
         assert ds.get_graph_metadata(SHARED_BOUNDARY).triple_count == actual
+
+    def _holons_with_a_portal(self, ds, graph_iri=None):
+        for name in ("a", "b"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_boundary("urn:holon:a", "", graph_iri=graph_iri)
+        ds.add_portal(
+            "urn:portal:a-b",
+            "urn:holon:a",
+            "urn:holon:b",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+            graph_iri=graph_iri,
+        )
+
+    def test_a_portal_declared_in_a_deleted_graph_is_removed(self, ds):
+        self._holons_with_a_portal(ds)
+
+        ds.remove_layer("urn:holon:a", "urn:holon:a/boundary")
+
+        assert ds.find_portals_from("urn:holon:a") == []
+        assert ds.find_path("urn:holon:a", "urn:holon:b") is None
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:a-b> ?p ?o } }")
+
+    def test_a_portal_template_declared_in_a_deleted_graph_is_removed(self, ds):
+        ds.add_holon("urn:holon:a", "a")
+        ds.add_boundary("urn:holon:a", "")
+        ds.add_portal_template(
+            "urn:template:a",
+            "urn:holon:a",
+            "urn:holon:a",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+
+        ds.remove_layer("urn:holon:a", "urn:holon:a/boundary")
+
+        assert ds.find_portal_templates() == []
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:template:a> ?p ?o } }")
+
+    def test_a_portal_declared_in_a_kept_graph_is_kept(self, ds):
+        self._holons_with_a_portal(ds, graph_iri=SHARED_BOUNDARY)
+        ds.add_boundary("urn:holon:b", "", graph_iri=SHARED_BOUNDARY)
+
+        ds.remove_layer("urn:holon:a", SHARED_BOUNDARY)
+
+        assert [p.iri for p in ds.find_portals_from("urn:holon:a")] == ["urn:portal:a-b"]
+        assert ds.backend.ask(f"ASK {{ GRAPH <{SHARED_BOUNDARY}> {{ <urn:portal:a-b> ?p ?o }} }}")
+
+    def test_eager_metadata_of_a_graph_holding_a_removed_portal_is_refreshed(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        self._holons_with_a_portal(ds)
+        ds.backend.parse_into("urn:graph:copy", "<urn:portal:a-b> <urn:p> <urn:o> .")
+        ds.refresh_all_metadata()
+
+        ds.remove_layer("urn:holon:a", "urn:holon:a/boundary")
+
+        assert len(ds.backend.get_graph("urn:graph:copy")) == 0
+        assert ds.get_graph_metadata("urn:graph:copy").triple_count == 0

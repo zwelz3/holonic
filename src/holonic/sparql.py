@@ -109,6 +109,20 @@ ASK {
 }
 """
 
+TRAVERSAL_SPECIFICATIONS_DECLARED_IN_GRAPH = """
+PREFIX cga: <urn:holonic:ontology:>
+
+SELECT DISTINCT ?specification ?g
+WHERE {
+    graph ?graph {
+        ?specification cga:sourceHolon ?source .
+    }
+    graph ?g {
+        ?specification ?p ?o .
+    }
+}
+"""
+
 HOLON_STATED_IN_GRAPH = """
 ASK {
     graph ?graph {
