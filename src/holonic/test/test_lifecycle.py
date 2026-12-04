@@ -1125,3 +1125,107 @@ class TestRemoveLayer:
 
         assert len(ds.backend.get_graph("urn:graph:copy")) == 1
         assert not ds.backend.ask(f"ASK {{ GRAPH <{REGISTRY}> {{ <urn:portal:a-b> ?p ?o }} }}")
+
+    def test_a_kept_graph_loses_the_holons_binding_to_another_layer_stated_there(self, ds):
+        ds.add_holon("urn:holon:h", "H")
+        ds.add_holon("urn:holon:h2", "H2")
+        ds.backend.parse_into("urn:graph:g3", "<urn:x> a <urn:T> .", "turtle")
+        ds.add_context(
+            "urn:holon:h",
+            f"<urn:holon:h> <{CGA}hasInterior> <urn:graph:g3> .",
+            graph_iri="urn:graph:k",
+        )
+        ds.add_context("urn:holon:h2", "", graph_iri="urn:graph:k")
+        assert ds.get_holon("urn:holon:h").interior_graphs == ["urn:graph:g3"]
+
+        assert ds.remove_layer("urn:holon:h", "urn:graph:k") is False
+
+        assert ds.get_holon("urn:holon:h").interior_graphs == []
+        assert ds.backend.graph_exists("urn:graph:g3")
+
+
+LONE_SOURCE_QUERY = "CONSTRUCT { ?r a <urn:Rec> } WHERE { ?r a <urn:Rec> }"
+
+
+def add_lone_source_statements_fixture(ds, other_graph_ttl=None):
+    """Declare ``urn:portal:P`` (S to run) and ``urn:tmpl:T2`` (from S) in H1's ``urn:graph:D``.
+
+    T's interior ``urn:graph:notes`` holds ``other_graph_ttl``, by
+    default only the ``cga:sourceHolon`` of each.
+    """
+    for name in ("H1", "S", "O", "T", "run"):
+        ds.add_holon(f"urn:holon:{name}", name)
+    ds.add_interior("urn:holon:S", "<urn:r> a <urn:Rec> .")
+    ds.add_interior("urn:holon:H1", "<urn:z> a <urn:Z> .", graph_iri="urn:graph:D")
+    ds.add_portal(
+        "urn:portal:P", "urn:holon:S", "urn:holon:run", LONE_SOURCE_QUERY, graph_iri="urn:graph:D"
+    )
+    ds.add_portal_template(
+        "urn:tmpl:T2",
+        "urn:holon:O",
+        "urn:holon:S",
+        LONE_SOURCE_QUERY,
+        source_layer="cga:InteriorRole",
+        graph_iri="urn:graph:D",
+    )
+    if other_graph_ttl is None:
+        other_graph_ttl = (
+            f"<urn:portal:P> <{CGA}sourceHolon> <urn:holon:S> .\n"
+            f"<urn:tmpl:T2> <{CGA}sourceHolon> <urn:holon:S> ."
+        )
+    ds.add_interior("urn:holon:T", other_graph_ttl, graph_iri="urn:graph:notes")
+
+
+class TestRegistryMirrorRule:
+    """A registry mirror outlives its deleted graph only for a discoverable declaration (#74)."""
+
+    REMOVALS = {
+        "remove_holon": lambda ds: ds.remove_holon("urn:holon:H1"),
+        "remove_layer": lambda ds: ds.remove_layer("urn:holon:H1", "urn:graph:D"),
+    }
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    def test_a_lone_source_statement_does_not_keep_a_portal(self, ds, removal):
+        add_lone_source_statements_fixture(ds)
+
+        self.REMOVALS[removal](ds)
+
+        assert ds.find_portals_from("urn:holon:S") == []
+        assert ds.find_path("urn:holon:S", "urn:holon:run") is None
+        assert not registry_triples_about(ds, "urn:portal:P")
+        assert len(ds.backend.get_graph("urn:graph:notes")) == 2
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    def test_a_lone_source_statement_does_not_keep_a_template(self, ds, removal):
+        add_lone_source_statements_fixture(ds)
+
+        self.REMOVALS[removal](ds)
+
+        assert ds.find_portal_templates() == []
+        assert not registry_triples_about(ds, "urn:tmpl:T2")
+        with pytest.raises(ValueError, match="not found"):
+            ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
+        assert not ds.backend.graph_exists("urn:holon:run/interior")
+
+    def test_a_source_and_target_statement_keeps_a_portal(self, ds):
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:portal:P> <{CGA}sourceHolon> <urn:holon:S> ; "
+            f"<{CGA}targetHolon> <urn:holon:run> .",
+        )
+
+        ds.remove_layer("urn:holon:H1", "urn:graph:D")
+
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}
+        assert registry_triples_about(ds, "urn:portal:P")
+
+    def test_a_typed_source_statement_keeps_a_template(self, ds):
+        add_lone_source_statements_fixture(
+            ds, f"<urn:tmpl:T2> a <{CGA}PortalTemplate> ; <{CGA}sourceHolon> <urn:holon:S> ."
+        )
+
+        ds.remove_layer("urn:holon:H1", "urn:graph:D")
+
+        assert [t.iri for t in ds.find_portal_templates()] == ["urn:tmpl:T2"]
+        ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
+        assert len(ds.backend.get_graph("urn:holon:run/interior")) == 1

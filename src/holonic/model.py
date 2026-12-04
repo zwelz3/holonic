@@ -270,7 +270,7 @@ class MembraneBreachError(HolonicError):
 
 
 class SealedPortalError(HolonicError, ValueError):
-    """Raised when traversal is attempted on a SealedPortal.
+    """Raised when traversal is attempted on a ``cga:SealedPortal`` or an instance of a subclass.
 
     Subclasses both :class:`HolonicError` and ``ValueError``: the latter is
     retained for backward compatibility with code that catches ``ValueError``
@@ -287,7 +287,8 @@ class SealedPortalError(HolonicError, ValueError):
        Also derives from :class:`HolonicError`; existing ``except ValueError``
        handlers are unaffected.
     .. versionchanged:: 0.9.0
-       Raised for ``cga:isTraversable false``. Added ``template``.
+       Raised for ``cga:isTraversable false`` and for a subclass of
+       ``cga:SealedPortal``. Added ``template``.
     """
 
     def __init__(

@@ -94,16 +94,20 @@ All notable changes to this project will be documented in this file.
   with its typing, metadata, and class inventory records, when no other
   registered holon binds it, by the rule `remove_holon` applies, and returns
   `True`. The registry mirror of a portal or portal template declared in the
-  deleted graph, and the registry's `cga:offersTemplate` triples naming a
-  template, are removed when no graph other than the registry still
-  declares it, so `find_portals_from` and `find_path` no longer return a
-  portal whose only declaring graph was deleted. The portal's triples in
-  other graphs stay. A graph that another registered holon binds keeps its
-  contents except the triples whose subject is the holon, and loses each
-  `cga:graphRole` value that no remaining binding backs. The method then
-  returns `False`. It raises `ValueError` when the registry holds no layer
-  binding from the holon to the graph, and records nothing in provenance
-  (D-0.9.0-11).
+  deleted graph, and the registry's `cga:offersTemplate` triples naming such a
+  template, are removed unless one graph other than the registry states its
+  `cga:sourceHolon` with its `cga:targetHolon` (a portal) or with the type
+  `cga:PortalTemplate` (a template), so `find_portals_from`, `find_path`, and
+  `find_portal_templates` no longer return a portal or template whose only
+  declaring graph was deleted. A lone `cga:sourceHolon` triple in another graph
+  does not keep the mirror. The portal's triples in other graphs stay. A graph
+  that another registered holon binds keeps its contents except the triples
+  whose subject is the holon, and loses each `cga:graphRole` value that no
+  remaining binding backs. Those triples include the holon's bindings stated in
+  the graph, so the holon can lose a layer other than the one unbound. The
+  method then returns `False`. It raises `ValueError` when the registry holds
+  no layer binding from the holon to the graph, and records nothing in
+  provenance (D-0.9.0-11).
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
   property has domain `cga:Portal` and range `cga:Capability`; a portal may
@@ -171,6 +175,23 @@ All notable changes to this project will be documented in this file.
   also exercises a representative holarchy and collects what actually reaches
   the graph, and counts terms referenced by `cga-shapes.ttl`, which do work when
   a *user* writes them even though the library never does.
+- **The Fuseki integration suite runs in CI**
+  ([#73](https://github.com/zwelz3/holonic/issues/73)). The `integration` job
+  in `.github/workflows/ci.yml` runs `pixi run -e py312 test-integration` on
+  every pull request into `main` and every push to `main`.
+  `scripts/run_fuseki_integration.py` starts `docker-compose.fuseki.yml`, runs
+  `pytest --integration -m integration src/holonic/test` with
+  `HOLONIC_FUSEKI_REQUIRED=1`,
+  prints the container log when a test fails, and removes the container. With
+  `HOLONIC_FUSEKI_REQUIRED=1`, an unreachable server or dataset fails the
+  Fuseki tests instead of skipping them. New Fuseki tests cover `remove_holon`
+  on a layer graph two holons register
+  ([#59](https://github.com/zwelz3/holonic/issues/59)), the `capability`
+  filter of `find_portals_from`, `iter_portals_from`, and `find_path`
+  ([#57](https://github.com/zwelz3/holonic/issues/57)), and the
+  `rollback_traversal` paths that run `TRAVERSAL_NAMED_SPECIFICATIONS`. The
+  `test-integration` task lists every module under `src/holonic` as an input,
+  so pixi reruns it after any library change.
 
 ### Fixed
 
@@ -232,6 +253,19 @@ All notable changes to this project will be documented in this file.
   records no traversal activity for it. With `validate=True` and an
   `agent_iri`, `traverse` still records the validation activity in the
   target's context graph and registers that graph (D-0.9.0-3).
+- **Subclasses of `cga:SealedPortal` and `cga:IconPortal` are honored**
+  ([#71](https://github.com/zwelz3/holonic/issues/71), R4.5, R9.24).
+  `find_path` returned a route through a portal typed with a subclass of
+  `cga:SealedPortal`, and `traverse` injected through it, while the registry's
+  SHACL treated the portal as sealed. A portal typed with a subclass of
+  `cga:IconPortal` raised `ValueError`. `Q.TRAVERSABLE_PORTALS`,
+  `Q.IS_SEALED_PORTAL`, and `Q.IS_ICON_PORTAL` now match the portal's types
+  through `rdfs:subClassOf*`, reading the type and the subclass chain each
+  from any named graph, and require no inference regime on the store. A
+  subclass is recognized only when one named graph states its whole chain.
+  The new `cga:IsTraversableShape` in `cga-shapes.ttl` reports a
+  `cga:isTraversable` value that is not an `xsd:boolean` as a Violation,
+  because only the boolean `false` blocks a portal (D-0.9.0-7).
 - **`remove_holon` keeps a layer graph another holon registers**
   ([#59](https://github.com/zwelz3/holonic/issues/59), R9.20). A graph can be
   registered on several holons, for example one boundary passed by IRI to
@@ -262,7 +296,7 @@ All notable changes to this project will be documented in this file.
   after its other metadata was deleted. `remove_holon` and `remove_layer` now
   release a layer graph through one helper, which deletes them. The helper
   also removes the registry mirror of a portal or portal template declared
-  in a deleted graph when no graph other than the registry still declares
+  in a deleted graph unless another graph declares it as discovery reads
   it, so a portal between two other holons written only into the removed
   holon's boundary no longer stays in the registry.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
@@ -292,6 +326,15 @@ All notable changes to this project will be documented in this file.
   `splitRationale`, `mergeRationale` and `splitTarget`, each sitting beside
   documented siblings. Now documented; a term nobody but its author can read is
   dead in a second sense. Guarded by `test_every_term_is_documented`.
+- **`docker-compose.fuseki.yml` names an image that exists**
+  ([#73](https://github.com/zwelz3/holonic/issues/73)). Docker Hub has no
+  `apache/jena-fuseki` repository, so `pixi run test-integration` failed at
+  `docker compose up`. The file now runs `stain/jena-fuseki:5.1.0`, which
+  packages the Apache Jena Fuseki 5.1.0 binary distribution, and starts
+  `fuseki-server --mem --update /holonic_itest` in place of the image's
+  entrypoint. The image's entrypoint installs a `shiro.ini` that requires
+  admin credentials for the `/data` and `/update` endpoints. Fuseki's default
+  `shiro.ini` leaves dataset endpoints anonymous.
 
 ### Fixed
 

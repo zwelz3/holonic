@@ -628,6 +628,51 @@ class TestPortalTemplateShape:
         assert self._violations_on_template(report, SH.SPARQLConstraintComponent)
 
 
+XSD_BOOLEAN = "http://www.w3.org/2001/XMLSchema#boolean"
+
+
+class TestIsTraversableShape:
+    """``cga:isTraversable`` takes an ``xsd:boolean`` (holonic#71)."""
+
+    MESSAGE = "isTraversable must be an xsd:boolean"
+
+    def _registry_report(self, ds, value):
+        import pyshacl
+
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_portal(
+            "urn:portal:p",
+            source_iri="urn:holon:a",
+            target_iri="urn:holon:b",
+            construct_query="CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+            extra_ttl=f"<urn:portal:p> cga:isTraversable {value} .",
+        )
+        return pyshacl.validate(
+            ds.backend.get_graph(ds.registry_iri),
+            shacl_graph=ds.backend.get_graph(CGA_SHAPES_GRAPH),
+            allow_infos=True,
+            allow_warnings=True,
+        )
+
+    @pytest.mark.parametrize("value", ["true", "false", f'"0"^^<{XSD_BOOLEAN}>'])
+    def test_boolean_conforms(self, loaded_ds, value):
+        conforms, _graph, text = self._registry_report(loaded_ds, value)
+        assert conforms, text
+        assert self.MESSAGE not in text
+
+    @pytest.mark.parametrize("value", ['"false"', "0", f'"no"^^<{XSD_BOOLEAN}>'])
+    def test_non_boolean_is_a_violation(self, loaded_ds, value):
+        conforms, report, text = self._registry_report(loaded_ds, value)
+        assert not conforms
+        assert self.MESSAGE in text
+        results = set(report.subjects(SH.sourceConstraintComponent, SH.DatatypeConstraintComponent))
+        assert results
+        for result in results:
+            assert report.value(result, SH.focusNode) == URIRef("urn:portal:p")
+            assert report.value(result, SH.resultSeverity) == SH.Violation
+
+
 class TestTraversalSpecificationVocabulary:
     """Portals and templates share a superclass and its properties (holonic#60)."""
 
