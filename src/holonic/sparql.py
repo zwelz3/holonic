@@ -121,6 +121,9 @@ WHERE {
     FILTER NOT EXISTS {
         graph ?other {
             ?specification cga:sourceHolon ?otherSource .
+            { ?specification cga:targetHolon ?otherTarget }
+            UNION
+            { ?specification a cga:PortalTemplate }
         }
         FILTER(?other NOT IN (?graph, ?registry))
     }

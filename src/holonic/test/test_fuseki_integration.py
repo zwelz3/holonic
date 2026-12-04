@@ -602,3 +602,16 @@ class TestFusekiRemoveLayer:
         assert ds.remove_layer("urn:holon:a", "urn:graph:a-extra") is True
         assert [p.iri for p in ds.find_portals_from("urn:holon:a")] == ["urn:portal:twice"]
         assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:once> ?p ?o } }")
+
+    def test_a_lone_source_statement_keeps_no_registry_mirror(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import add_lone_source_statements_fixture
+
+        ds = HolonicDataset(backend)
+        add_lone_source_statements_fixture(ds)
+
+        assert ds.remove_layer("urn:holon:H1", "urn:graph:D") is True
+        assert ds.find_portals_from("urn:holon:S") == []
+        assert ds.find_portal_templates() == []
+        with pytest.raises(ValueError, match="not found"):
+            ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)

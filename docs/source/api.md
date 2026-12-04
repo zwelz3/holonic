@@ -38,12 +38,16 @@ the holon's `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`,
 `cga:hasContext`, and `cga:hasLayer` bindings to the graph. It deletes
 the graph when no other registered holon binds it, by the rule
 `remove_holon()` applies, and returns `True`. A portal or portal
-template declared in a deleted graph loses its registry mirror when no
-graph other than the registry still declares it, and keeps its triples
-in every other graph. A graph another holon binds is kept, with its
-portals, without the triples about the unbinding holon, and the method
-returns `False`. It raises `ValueError` when the holon does not bind the
-graph, and records no provenance.
+template declared in a deleted graph keeps its triples in every other
+graph. It loses its registry mirror unless one graph other than the
+registry states its `cga:sourceHolon` with its `cga:targetHolon` (a
+portal) or with the type `cga:PortalTemplate` (a template), the
+statements `find_portals_from()` and `find_portal_templates()` read. A
+graph another holon binds is kept, with its portals, without the triples
+about the unbinding holon, and the method returns `False`. Those triples
+include the holon's bindings stated in the graph, so `get_holon()` can
+lose a layer other than the one unbound. It raises `ValueError` when the
+holon does not bind the graph, and records no provenance.
 
 **Portal lifecycle.** `HolonicDataset.add_portal(iri, source_iri,
 target_iri, construct_query=None, *, portal_type="cga:TransformPortal",

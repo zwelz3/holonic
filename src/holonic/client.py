@@ -815,11 +815,14 @@ class HolonicDataset:
         ``keep`` is the result of :meth:`_layer_graph_registered_elsewhere`
         for the graph. A deleted graph loses its registry typing,
         metadata, and class inventory records. Each portal or portal
-        template that states its ``cga:sourceHolon`` in the deleted graph,
-        and in no graph other than the registry, also loses its registry
-        mirror. No graph other than the registry and ``graph_iri``
-        changes. A kept graph loses the triples whose subject is
-        ``holon_iri`` and each layer-registration ``cga:graphRole`` value
+        template that states its ``cga:sourceHolon`` in the deleted graph
+        also loses its registry mirror, unless one graph other than the
+        registry and ``graph_iri`` states its ``cga:sourceHolon`` with its
+        ``cga:targetHolon`` (a portal) or with the type
+        ``cga:PortalTemplate`` (a template). No graph other than the
+        registry and ``graph_iri`` changes. A kept graph loses the triples
+        whose subject is ``holon_iri``, which include the holon's bindings
+        stated in it, and each layer-registration ``cga:graphRole`` value
         no other registered holon backs.
         """
         registry = self.registry_iri
@@ -956,8 +959,9 @@ class HolonicDataset:
         - Each portal and portal template declared in a deleted layer
           graph, such as a portal between two other holons written into
           this holon's boundary: its triples go with the graph, and its
-          registry mirror goes when no graph other than the registry
-          still states its ``cga:sourceHolon``
+          registry mirror goes unless one graph other than the registry
+          states its ``cga:sourceHolon`` with its ``cga:targetHolon`` (a
+          portal) or with the type ``cga:PortalTemplate`` (a template)
 
         What is preserved:
 
@@ -1116,12 +1120,17 @@ class HolonicDataset:
         holon binds it, by the rule :meth:`remove_holon` applies to each
         layer graph. A portal or portal template that states its
         ``cga:sourceHolon`` in the deleted graph loses its triples there
-        with the graph, and loses its registry mirror when no graph other
-        than the registry still states its ``cga:sourceHolon``. Its
-        triples in other graphs stay. A graph another registered holon
-        binds keeps its contents except the triples whose subject is
-        ``holon_iri``, and loses each ``cga:graphRole`` value that no
-        remaining binding backs. Nothing is recorded in provenance.
+        with the graph. It loses its registry mirror unless one graph
+        other than the registry states its ``cga:sourceHolon`` with its
+        ``cga:targetHolon`` (a portal) or with the type
+        ``cga:PortalTemplate`` (a template). Its triples in other graphs
+        stay. A graph another registered holon binds keeps its contents
+        except the triples whose subject is ``holon_iri``, and loses each
+        ``cga:graphRole`` value that no remaining binding backs. The
+        deleted triples include each binding of ``holon_iri`` stated in
+        that graph, so the holon can lose a layer other than
+        ``graph_iri``; that layer's graph stays. Nothing is recorded in
+        provenance.
 
         Args:
             holon_iri: IRI of the holon that keeps existing.
@@ -1133,7 +1142,8 @@ class HolonicDataset:
 
         Raises:
             ValueError: If either IRI is invalid, or if the registry holds
-                no layer binding from ``holon_iri`` to ``graph_iri``.
+                no layer binding from ``holon_iri`` to ``graph_iri``. The
+                registry need not type ``holon_iri`` ``cga:Holon``.
 
         When ``metadata_updates="eager"``, the metadata of the registry
         is refreshed, and that of a kept graph that held statements about

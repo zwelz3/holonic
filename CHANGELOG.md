@@ -94,15 +94,19 @@ All notable changes to this project will be documented in this file.
   with its typing, metadata, and class inventory records, when no other
   registered holon binds it, by the rule `remove_holon` applies, and returns
   `True`. The registry mirror of a portal or portal template declared in the
-  deleted graph is removed when no graph other than the registry still
-  declares it, so `find_portals_from` and `find_path` no longer return a
-  portal whose only declaring graph was deleted. The portal's triples in
-  other graphs stay. A graph that another registered holon binds keeps its
-  contents except the triples whose subject is the holon, and loses each
-  `cga:graphRole` value that no remaining binding backs. The method then
-  returns `False`. It raises `ValueError` when the registry holds no layer
-  binding from the holon to the graph, and records nothing in provenance
-  (D-0.9.0-11).
+  deleted graph is removed unless one graph other than the registry states its
+  `cga:sourceHolon` with its `cga:targetHolon` (a portal) or with the type
+  `cga:PortalTemplate` (a template), so `find_portals_from`, `find_path`, and
+  `find_portal_templates` no longer return a portal or template whose only
+  declaring graph was deleted. A lone `cga:sourceHolon` triple in another graph
+  does not keep the mirror. The portal's triples in other graphs stay. A graph
+  that another registered holon binds keeps its contents except the triples
+  whose subject is the holon, and loses each `cga:graphRole` value that no
+  remaining binding backs. Those triples include the holon's bindings stated in
+  the graph, so the holon can lose a layer other than the one unbound. The
+  method then returns `False`. It raises `ValueError` when the registry holds
+  no layer binding from the holon to the graph, and records nothing in
+  provenance (D-0.9.0-11).
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
   property has domain `cga:Portal` and range `cga:Capability`; a portal may
@@ -250,7 +254,7 @@ All notable changes to this project will be documented in this file.
   after its other metadata was deleted. `remove_holon` and `remove_layer` now
   release a layer graph through one helper, which deletes them. The helper
   also removes the registry mirror of a portal or portal template declared
-  in a deleted graph when no graph other than the registry still declares
+  in a deleted graph unless another graph declares it as discovery reads
   it, so a portal between two other holons written only into the removed
   holon's boundary no longer stays in the registry.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
