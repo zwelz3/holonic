@@ -6,8 +6,14 @@ with guaranteed cleanup (the container is always stopped, even if the tests
 fail or the run is interrupted):
 
     docker compose -f docker-compose.fuseki.yml up -d --wait
-    pytest --integration -m integration
-    docker compose -f docker-compose.fuseki.yml down
+    HOLONIC_FUSEKI_REQUIRED=1 pytest --integration -m integration src/holonic/test
+    docker compose -f docker-compose.fuseki.yml down --volumes
+
+The container log is printed when the container or a test fails.
+
+``HOLONIC_FUSEKI_REQUIRED=1`` makes the integration tests fail rather than
+skip when the server or its dataset does not answer, so a run of this script
+cannot pass without having tested against Fuseki.
 
 Usage (pixi)::
 
@@ -19,11 +25,12 @@ container fails to start or any integration test fails.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 
 COMPOSE = ["docker", "compose", "-f", "docker-compose.fuseki.yml"]
-PYTEST = ["pytest", "--integration", "-m", "integration"]
+PYTEST = ["pytest", "--integration", "-m", "integration", "src/holonic/test"]
 
 
 def main() -> int:
@@ -38,13 +45,19 @@ def main() -> int:
         return 127
     if up.returncode != 0:
         print("Fuseki container failed to become healthy", file=sys.stderr)
-        subprocess.run([*COMPOSE, "down"], check=False)
+        subprocess.run([*COMPOSE, "logs"], check=False)
+        subprocess.run([*COMPOSE, "down", "--volumes"], check=False)
         return up.returncode
 
+    returncode = 1
     try:
-        return subprocess.run(PYTEST, check=False).returncode
+        env = {**os.environ, "HOLONIC_FUSEKI_REQUIRED": "1"}
+        returncode = subprocess.run(PYTEST, check=False, env=env).returncode
     finally:
-        subprocess.run([*COMPOSE, "down"], check=False)
+        if returncode != 0:
+            subprocess.run([*COMPOSE, "logs", "--tail", "200"], check=False)
+        subprocess.run([*COMPOSE, "down", "--volumes"], check=False)
+    return returncode
 
 
 if __name__ == "__main__":
