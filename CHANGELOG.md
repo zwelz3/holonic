@@ -88,9 +88,8 @@ All notable changes to this project will be documented in this file.
   `cga:PortalTemplate` and states its `cga:sourceHolon`.
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
-  property has domain `cga:TraversalSpecification`, the superclass of
-  `cga:Portal` and `cga:PortalTemplate` (#60), and range `cga:Capability`; a
-  portal may serve several capabilities. `find_path`, `find_portals_from`, and
+  property has domain `cga:Portal` and range `cga:Capability`; a portal may
+  serve several capabilities. `find_path`, `find_portals_from`, and
   `iter_portals_from` take a `capability` IRI and then use only the portals
   serving it. `cga:ServesCapabilityShape` in `cga-shapes.ttl` reports a
   literal value as a Violation and a value not typed `cga:Capability` as a
@@ -194,8 +193,10 @@ All notable changes to this project will be documented in this file.
   From a kept layer graph, `remove_holon` deletes every triple whose subject
   is the removed holon, so a holon recreated under the same IRI no longer
   inherits its `cga:permitsType` policy. A graph bound with `cga:hasLayer` is
-  now removed with the holon's other layer graphs; it was left behind
-  (D-0.9.0-6).
+  now removed with the holon's other layer graphs; it was left behind. The
+  keep-or-delete decision is made for every layer graph before any is
+  deleted, so it no longer depends on the order the holon registered its
+  layers (D-0.9.0-6).
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
   matched severities by suffix and dropped any result it could not classify,

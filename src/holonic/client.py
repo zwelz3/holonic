@@ -928,19 +928,72 @@ class HolonicDataset:
             for portal_iri in portal_iris:
                 self._portals.remove_traversal_specification(portal_iri)
 
-            # 4. Delete each layer graph no other holon registers, and this
-            # holon's registry bindings to every layer graph
-            for graph_iri in layer_graphs:
-                shared = self.backend.ask(
+            # 4. Decide keep or delete for every layer graph before deleting
+            # any: a binding that keeps one graph may be stated in another.
+            kept_graphs = {
+                graph_iri
+                for graph_iri in layer_graphs
+                if self.backend.ask(
                     Q.LAYER_GRAPH_REGISTERED_ELSEWHERE,
                     holon=_bind_iri(iri),
                     graph=_bind_iri(graph_iri, "graph_iri"),
                     registry=_bind_iri(self.registry_iri, "registry_iri"),
                 )
-                if not shared:
-                    stale_graphs.discard(graph_iri)
-                    if self.backend.graph_exists(graph_iri):
-                        self.backend.delete_graph(graph_iri)
+            }
+
+            # 5. From each kept layer graph, remove this holon's statements
+            # and the roles that no other holon's binding backs
+            role_of_predicate = " ".join(
+                f"(cga:{predicate} cga:{role})"
+                for predicate, role in self._PREDICATE_ROLE_MAP.items()
+            )
+            for graph_iri in layer_graphs:
+                if graph_iri not in kept_graphs:
+                    continue
+                if self.backend.ask(
+                    Q.HOLON_STATED_IN_GRAPH,
+                    holon=_bind_iri(iri),
+                    graph=_bind_iri(graph_iri, "graph_iri"),
+                ):
+                    stale_graphs.add(graph_iri)
+                    self.backend.update(
+                        f"""
+                        DELETE WHERE {{
+                            GRAPH <{graph_iri}> {{
+                                <{iri}> ?p ?o .
+                            }}
+                        }}
+                        """
+                    )
+                self.backend.update(
+                    f"""
+                    PREFIX cga: <urn:holonic:ontology:>
+                    DELETE {{
+                        GRAPH <{self.registry_iri}> {{
+                            <{graph_iri}> cga:graphRole ?role .
+                        }}
+                    }}
+                    WHERE {{
+                        VALUES (?pred ?role) {{ {role_of_predicate} }}
+                        GRAPH <{self.registry_iri}> {{
+                            <{graph_iri}> cga:graphRole ?role .
+                        }}
+                        FILTER NOT EXISTS {{
+                            GRAPH ?g {{
+                                ?other ?pred <{graph_iri}> .
+                                FILTER(?other != <{iri}>)
+                            }}
+                            GRAPH <{self.registry_iri}> {{
+                                ?other a cga:Holon .
+                            }}
+                        }}
+                    }}
+                    """
+                )
+
+            # 6. Delete this holon's registry bindings to every layer graph,
+            # and each layer graph no other holon registers
+            for graph_iri in layer_graphs:
                 self.backend.update(
                     f"""
                     PREFIX cga: <urn:holonic:ontology:>
@@ -951,64 +1004,23 @@ class HolonicDataset:
                     }}
                     """
                 )
-                if shared:
-                    if self.backend.ask(
-                        Q.HOLON_STATED_IN_GRAPH,
-                        holon=_bind_iri(iri),
-                        graph=_bind_iri(graph_iri, "graph_iri"),
-                    ):
-                        stale_graphs.add(graph_iri)
-                        self.backend.update(
-                            f"""
-                            DELETE WHERE {{
-                                GRAPH <{graph_iri}> {{
-                                    <{iri}> ?p ?o .
-                                }}
-                            }}
-                            """
-                        )
-                    role_of_predicate = " ".join(
-                        f"(cga:{predicate} cga:{role})"
-                        for predicate, role in self._PREDICATE_ROLE_MAP.items()
-                    )
-                    self.backend.update(
-                        f"""
-                        PREFIX cga: <urn:holonic:ontology:>
-                        DELETE {{
-                            GRAPH <{self.registry_iri}> {{
-                                <{graph_iri}> cga:graphRole ?role .
-                            }}
+                if graph_iri in kept_graphs:
+                    continue
+                stale_graphs.discard(graph_iri)
+                if self.backend.graph_exists(graph_iri):
+                    self.backend.delete_graph(graph_iri)
+                self.backend.update(
+                    f"""
+                    PREFIX cga: <urn:holonic:ontology:>
+                    DELETE WHERE {{
+                        GRAPH <{self.registry_iri}> {{
+                            <{graph_iri}> ?p ?o .
                         }}
-                        WHERE {{
-                            VALUES (?pred ?role) {{ {role_of_predicate} }}
-                            GRAPH <{self.registry_iri}> {{
-                                <{graph_iri}> cga:graphRole ?role .
-                            }}
-                            FILTER NOT EXISTS {{
-                                GRAPH ?g {{
-                                    ?other ?pred <{graph_iri}> .
-                                    FILTER(?other != <{iri}>)
-                                }}
-                                GRAPH <{self.registry_iri}> {{
-                                    ?other a cga:Holon .
-                                }}
-                            }}
-                        }}
-                        """
-                    )
-                else:
-                    self.backend.update(
-                        f"""
-                        PREFIX cga: <urn:holonic:ontology:>
-                        DELETE WHERE {{
-                            GRAPH <{self.registry_iri}> {{
-                                <{graph_iri}> ?p ?o .
-                            }}
-                        }}
-                        """
-                    )
+                    }}
+                    """
+                )
 
-            # 5. Remove cga:memberOf triples where OTHER holons reference
+            # 7. Remove cga:memberOf triples where OTHER holons reference
             # this holon as parent. Children become root-level; they are
             # not themselves deleted.
             self.backend.update(
@@ -1022,7 +1034,7 @@ class HolonicDataset:
                 """
             )
 
-            # 6. Remove the holon's own registry entry (type, label,
+            # 8. Remove the holon's own registry entry (type, label,
             # memberOf outgoing, per-holon rollup metadata, any other
             # registry-level triples about the holon).
             self.backend.update(
@@ -1037,7 +1049,7 @@ class HolonicDataset:
         finally:
             self._metadata_updates = original_mode
 
-        # 7. One consolidated metadata refresh after the cascade
+        # 9. One consolidated metadata refresh after the cascade
         if self._metadata_updates == "eager":
             for graph_iri in sorted(stale_graphs):
                 self._metadata.refresh_graph(graph_iri)
