@@ -304,7 +304,7 @@ spec:R4.5 a specl:Requirement ;
     specl:implementationStatus "in-progress" ;
     specl:constrains spec:component-4e7174b7 ;
     specl:constrains spec:component-b955441d ;
-    specl:acceptanceCriterion "Given a chain of three holons linked by portals, when find_path(source, target) is called, then a list of PortalInfo objects representing the path is returned. Given a shorter route through a sealed portal and another through a portal declaring `cga:isTraversable false`, when find_path(source, target) is called, then the open route is returned. Given a portal typed with a direct or an indirect subclass of `cga:SealedPortal` whose axioms a named graph states, when find_path(source, target) is called, then the route does not use that portal, and the portals `Q.TRAVERSABLE_PORTALS` excludes are those `cga:SealedPortalShape` targets in a registry that holds the axioms." ;
+    specl:acceptanceCriterion "Given a chain of three holons linked by portals, when find_path(source, target) is called, then a list of PortalInfo objects representing the path is returned. Given a shorter route through a sealed portal and another through a portal declaring `cga:isTraversable false`, when find_path(source, target) is called, then the open route is returned. Given a portal typed with a direct or an indirect subclass of `cga:SealedPortal` whose axioms a named graph states, when find_path(source, target) is called, then the route does not use that portal, and the sealed portals `Q.TRAVERSABLE_PORTALS` excludes are those `cga:SealedPortalShape` targets in a registry that holds the axioms." ;
     specl:verifiedBy spec:test-9df2df26 ;
     specl:verifiedBy spec:test-e72aaee9 ;
     specl:verifiedBy spec:test-c9f7a2b6 ;
