@@ -298,14 +298,17 @@ WHERE {
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
     }
-    FILTER NOT EXISTS {
+    MINUS {
+        {
+            SELECT DISTINCT ?sealedType
+            WHERE { GRAPH ?sealedAxiomsIn { ?sealedType rdfs:subClassOf* cga:SealedPortal } }
+        }
         GRAPH ?sealedIn { ?portal a ?sealedType }
-        GRAPH ?sealedAxiomsIn { ?sealedType rdfs:subClassOf* cga:SealedPortal }
     }
-    FILTER NOT EXISTS {
+    MINUS {
         GRAPH ?closedIn { ?portal cga:isTraversable ?open . FILTER(?open = false) }
     }
-    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
+    MINUS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
 
