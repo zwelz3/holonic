@@ -701,7 +701,8 @@ class TestPortalSubclassTraversability:
         projected, _ = ds.traverse("urn:holon:s", "urn:holon:t")
         assert len(projected) == 1
 
-    def test_a_chain_split_across_graphs_is_not_followed(self, ds):
+    @pytest.mark.parametrize("blocking", ["SealedPortal", "IconPortal"])
+    def test_a_chain_split_across_graphs_is_not_followed(self, ds, blocking):
         ds.backend.parse_into(
             "urn:ext:ontology-a",
             "<urn:ext:QuarantinePortal> <http://www.w3.org/2000/01/rdf-schema#subClassOf> "
@@ -710,7 +711,7 @@ class TestPortalSubclassTraversability:
         ds.backend.parse_into(
             "urn:ext:ontology-b",
             "<urn:ext:MaintenancePortal> <http://www.w3.org/2000/01/rdf-schema#subClassOf> "
-            "<urn:holonic:ontology:SealedPortal> .",
+            f"<urn:holonic:ontology:{blocking}> .",
         )
         ds.add_holon("urn:holon:s", "S")
         ds.add_interior("urn:holon:s", "<urn:x> a <urn:T> .")
@@ -723,6 +724,10 @@ class TestPortalSubclassTraversability:
             portal_type="urn:ext:QuarantinePortal",
         )
         assert [str(p.iri) for p in ds.find_path("urn:holon:s", "urn:holon:t")] == ["urn:portal:p"]
+        projected = ds.traverse_portal("urn:portal:p")
+        assert len(projected) == 1
+        projected, _ = ds.traverse("urn:holon:s", "urn:holon:t")
+        assert len(projected) == 1
 
 
 SEALED_SHAPE_MESSAGE = "SealedPortal should not carry a constructQuery"

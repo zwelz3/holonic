@@ -42,6 +42,12 @@ Registry validation against `cga-shapes.ttl` now reports a
 `0`, as a Violation. Such a value never blocked traversal. Write `false` or
 `true` as an `xsd:boolean`.
 
+`HolonicDataset` loads `cga-shapes.ttl` only into a store that lacks the
+`urn:holonic:ontology:cga-shapes` graph, so a persistent store loaded by an
+earlier version keeps the earlier shapes. To load the new ones, call
+`backend.delete_graph("urn:holonic:ontology:cga-shapes")` and construct the
+`HolonicDataset` again.
+
 ### Traversal activities use their portal or template (#60)
 
 A traversal activity recorded by `traverse()`, `traverse_template()`, or
