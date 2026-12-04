@@ -37,11 +37,14 @@ graph_iri)` unbinds one layer graph from a holon that stays. It removes
 the holon's `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`,
 `cga:hasContext`, and `cga:hasLayer` bindings to the graph. It deletes
 the graph when no other registered holon binds it, by the rule
-`remove_holon()` applies, and returns `True`. Each portal and portal
-template declared in a deleted graph is removed first, registry mirror
-included. A graph another holon binds is kept, with its portals, without
-the triples about the unbinding holon, and the method returns `False`. It raises `ValueError` when the holon does not
-bind the graph, and records no provenance.
+`remove_holon()` applies, and returns `True`. A portal or portal
+template declared in a deleted graph loses its registry mirror, and a
+template the registry's `cga:offersTemplate` triples naming it, when no
+graph other than the registry still declares it, and keeps its triples
+in every other graph. A graph another holon binds is kept, with its
+portals, without the triples about the unbinding holon, and the method
+returns `False`. It raises `ValueError` when the holon does not bind the
+graph, and records no provenance.
 
 **Portal lifecycle.** `HolonicDataset.add_portal(iri, source_iri,
 target_iri, construct_query=None, *, portal_type="cga:TransformPortal",
@@ -229,8 +232,10 @@ an IRI already declared as a template or a portal, `add_portal()` raises
 `add_portal_template()` records
 `<holon_iri> cga:offersTemplate <template>` in the registry.
 `remove_holon()` removes a template whose source is the removed holon and
-every template the registry records the removed holon as offering. `traverse_template()` raises
-`SealedPortalError` for a template typed `cga:SealedPortal` or marked
+every template the registry records the removed holon as offering, from
+every graph. A template declared in a layer graph `remove_holon()`
+deletes is treated as `remove_layer()` treats it.
+`traverse_template()` raises `SealedPortalError` for a template typed `cga:SealedPortal` or marked
 `cga:isTraversable false`, and `ValueError` for one typed
 `cga:IconPortal`.
 

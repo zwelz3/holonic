@@ -59,6 +59,19 @@ Per-run portals can be replaced by portal templates: declare the template once
 with `add_portal_template()` and call `traverse_template(template, target)` in
 each run instead of `add_portal()`, `traverse()`, and `remove_portal()`.
 
+### Removing a layer graph removes the registry mirror of its portals (#74)
+
+`remove_holon()` and the new `remove_layer()` remove the registry mirror of a
+portal or portal template that states its `cga:sourceHolon` in a deleted layer
+graph when no graph other than the registry states it. A portal between two
+other holons written with `graph_iri` into the removed holon's boundary was
+found by `find_portals_from()` and `find_path()` after the boundary was
+deleted, through the mirror `add_portal()` writes into the registry; it is no
+longer found. To keep such a portal, declare it in a graph that stays, for
+example the boundary of its source holon. A portal also declared in another
+graph keeps its declarations there and its mirror, and triples about a portal
+in any other graph are not deleted.
+
 ### `remove_holon` keeps layer graphs other holons register (#59)
 
 `remove_holon()` no longer deletes a layer graph that another holon also

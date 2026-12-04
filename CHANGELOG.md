@@ -93,19 +93,21 @@ All notable changes to this project will be documented in this file.
   and `cga:hasLayer` binding from the holon to the graph. It deletes the graph,
   with its typing, metadata, and class inventory records, when no other
   registered holon binds it, by the rule `remove_holon` applies, and returns
-  `True`. Before deleting the graph, it removes each portal and portal
-  template declared in it from every graph, including the registry mirror,
-  so `find_portals_from` and `find_path` no longer return them. A graph that another registered holon binds keeps its contents
-  except the triples whose subject is the holon, and loses each
+  `True`. The registry mirror of a portal or portal template declared in the
+  deleted graph, and the registry's `cga:offersTemplate` triples naming a
+  template, are removed when no graph other than the registry still
+  declares it, so `find_portals_from` and `find_path` no longer return a
+  portal whose only declaring graph was deleted. The portal's triples in
+  other graphs stay. A graph that another registered holon binds keeps its
+  contents except the triples whose subject is the holon, and loses each
   `cga:graphRole` value that no remaining binding backs. The method then
-  returns `False`. It raises `ValueError` when the
-  registry holds no layer binding from the holon to the graph, and records
-  nothing in provenance (D-0.9.0-11).
+  returns `False`. It raises `ValueError` when the registry holds no layer
+  binding from the holon to the graph, and records nothing in provenance
+  (D-0.9.0-11).
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
-  property has domain `cga:TraversalSpecification`, the superclass of
-  `cga:Portal` and `cga:PortalTemplate` (#60), and range `cga:Capability`; a
-  portal may serve several capabilities. `find_path`, `find_portals_from`, and
+  property has domain `cga:Portal` and range `cga:Capability`; a portal may
+  serve several capabilities. `find_path`, `find_portals_from`, and
   `iter_portals_from` take a `capability` IRI and then use only the portals
   serving it. `cga:ServesCapabilityShape` in `cga-shapes.ttl` reports a
   literal value as a Violation and a value not typed `cga:Capability` as a
@@ -207,9 +209,11 @@ All notable changes to this project will be documented in this file.
   removed a template whose source is the removed holon; removing the offering
   holon left the template discoverable and traversable. `remove_portal_template`
   and `remove_holon` delete the `cga:offersTemplate` triples naming a removed
-  template. For a sealed template the
-  `SealedPortalError` message names a portal template and says to remove the
-  type that makes it a `cga:SealedPortal`; the new keyword `template` of `SealedPortalError`
+  template, and `remove_holon` and `remove_layer` delete them with the
+  registry mirror of a template whose only declaring graph they delete
+  (D-0.9.0-11). For a sealed template the `SealedPortalError` message names a
+  portal template and says to remove the type that makes it a
+  `cga:SealedPortal`; the new keyword `template` of `SealedPortalError`
   selects that text (D-0.9.0-8).
 - **Portal declarations are honored by `find_path` and `traverse`**
   ([#58](https://github.com/zwelz3/holonic/issues/58), R4.5, R9.24).
@@ -248,16 +252,19 @@ All notable changes to this project will be documented in this file.
   From a kept layer graph, `remove_holon` deletes every triple whose subject
   is the removed holon, so a holon recreated under the same IRI no longer
   inherits its `cga:permitsType` policy. A graph bound with `cga:hasLayer` is
-  now removed with the holon's other layer graphs; it was left behind
-  (D-0.9.0-6).
+  now removed with the holon's other layer graphs; it was left behind. The
+  keep-or-delete decision is made for every layer graph before any is
+  deleted, so it no longer depends on the order the holon registered its
+  layers (D-0.9.0-6).
 - **`remove_holon` deletes the class inventory records of a deleted layer
   graph** ([#74](https://github.com/zwelz3/holonic/issues/74), R9.20). The
   `cga:ClassInstanceCount` records of a deleted graph stayed in the registry
   after its other metadata was deleted. `remove_holon` and `remove_layer` now
   release a layer graph through one helper, which deletes them. The helper
-  also removes each portal and portal template declared in a deleted graph,
-  so a portal between two other holons written into the removed holon's
-  boundary no longer stays in the registry.
+  also removes the registry mirror of a portal or portal template declared
+  in a deleted graph when no graph other than the registry still declares
+  it, so a portal between two other holons written only into the removed
+  holon's boundary no longer stays in the registry.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
   matched severities by suffix and dropped any result it could not classify,
