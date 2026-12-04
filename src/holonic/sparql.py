@@ -186,8 +186,9 @@ WHERE {
 # cga:sourceHolon too; cga:PortalTemplateShape reports one that also
 # carries cga:targetHolon.
 #
-# FIND_PORTALS_FROM, FIND_PORTALS_FROM_SERVING, FIND_PORTALS_TO, and
-# FIND_PORTAL_DIRECT select portals in a subquery, one row per portal and
+# FIND_PORTALS_FROM, FIND_PORTALS_FROM_SERVING, FIND_PORTALS_TO,
+# FIND_PORTALS_DIRECT, and FIND_PORTAL_DIRECT (its first page of one) select
+# portals in a subquery, one row per portal and
 # endpoint, and read each portal's details in the outer pattern. The outer
 # pattern returns a row per combination of label, query, type, and served
 # capability, so ORDER BY, LIMIT, and OFFSET go in the subquery, where the
@@ -301,7 +302,7 @@ WHERE {
 }
 """
 
-FIND_PORTAL_DIRECT = """
+FIND_PORTALS_DIRECT = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
@@ -316,7 +317,8 @@ WHERE {
             }
             FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
         }
-        LIMIT 1
+        ORDER BY ?portal
+        #PAGE
     }
     GRAPH ?g {
         ?portal cga:sourceHolon ?source ;
@@ -328,6 +330,8 @@ WHERE {
     }
 }
 """
+
+FIND_PORTAL_DIRECT = FIND_PORTALS_DIRECT.replace("#PAGE", "LIMIT 1")
 
 ALL_PORTALS = """
 PREFIX cga:  <urn:holonic:ontology:>
@@ -357,11 +361,17 @@ WHERE {
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
     }
-    FILTER NOT EXISTS { GRAPH ?sealedIn { ?portal a cga:SealedPortal } }
-    FILTER NOT EXISTS {
+    MINUS {
+        {
+            SELECT DISTINCT ?sealedType
+            WHERE { GRAPH ?sealedAxiomsIn { ?sealedType rdfs:subClassOf* cga:SealedPortal } }
+        }
+        GRAPH ?sealedIn { ?portal a ?sealedType }
+    }
+    MINUS {
         GRAPH ?closedIn { ?portal cga:isTraversable ?open . FILTER(?open = false) }
     }
-    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
+    MINUS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
 
@@ -432,9 +442,13 @@ ASK { GRAPH ?g { ?template a cga:PortalTemplate } }
 # ──────────────────────────────────────────────────────────────
 
 IS_SEALED_PORTAL = """
-PREFIX cga: <urn:holonic:ontology:>
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-ASK { GRAPH ?g { ?portal a cga:SealedPortal } }
+ASK {
+    GRAPH ?g { ?portal a ?type }
+    GRAPH ?axiomsIn { ?type rdfs:subClassOf* cga:SealedPortal }
+}
 """
 
 IS_CLOSED_PORTAL = """
@@ -444,9 +458,13 @@ ASK { GRAPH ?g { ?portal cga:isTraversable ?open . FILTER(?open = false) } }
 """
 
 IS_ICON_PORTAL = """
-PREFIX cga: <urn:holonic:ontology:>
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-ASK { GRAPH ?g { ?portal a cga:IconPortal } }
+ASK {
+    GRAPH ?g { ?portal a ?type }
+    GRAPH ?axiomsIn { ?type rdfs:subClassOf* cga:IconPortal }
+}
 """
 
 GET_PORTAL_QUERY = """

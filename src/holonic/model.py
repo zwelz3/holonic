@@ -135,6 +135,11 @@ class MembraneResult(_DictMixin):
 class PortalInfo(_DictMixin):
     """Descriptor for a discovered portal.
 
+    ``is_traversable`` is False for a portal that
+    :meth:`HolonicDataset.traverse_portal` refuses: one that any graph
+    types ``cga:SealedPortal`` or a subclass of it, or marks
+    ``cga:isTraversable false``.
+
     ``capabilities`` holds the IRIs the portal declares with
     ``cga:servesCapability`` in a graph that states this source and
     target, sorted. Where a portal has several values, ``portal_type`` is
@@ -142,7 +147,7 @@ class PortalInfo(_DictMixin):
     ``construct_query`` are the smallest values.
 
     .. versionchanged:: 0.9.0
-       Added ``capabilities``.
+       Added ``is_traversable`` and ``capabilities``.
     """
 
     iri: str
@@ -151,6 +156,7 @@ class PortalInfo(_DictMixin):
     label: str | None = None
     construct_query: str | None = None
     portal_type: str | None = None
+    is_traversable: bool = True
     capabilities: tuple[str, ...] = ()
 
     def __repr__(self) -> str:
@@ -281,7 +287,7 @@ class MembraneBreachError(HolonicError):
 
 
 class SealedPortalError(HolonicError, ValueError):
-    """Raised when traversal is attempted on a SealedPortal.
+    """Raised when traversal is attempted on a ``cga:SealedPortal`` or an instance of a subclass.
 
     Subclasses both :class:`HolonicError` and ``ValueError``: the latter is
     retained for backward compatibility with code that catches ``ValueError``
@@ -295,7 +301,8 @@ class SealedPortalError(HolonicError, ValueError):
        Also derives from :class:`HolonicError`; existing ``except ValueError``
        handlers are unaffected.
     .. versionchanged:: 0.9.0
-       Raised for ``cga:isTraversable false``.
+       Raised for ``cga:isTraversable false`` and for a subclass of
+       ``cga:SealedPortal``.
     """
 
     def __init__(self, portal_iri: str, *, declared_not_traversable: bool = False):

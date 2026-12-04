@@ -98,6 +98,19 @@ All notable changes to this project will be documented in this file.
   library does not run the shape. It applies when a caller validates the registry
   against `cga-shapes.ttl`, so a literal value written through
   `add_portal(extra_ttl=...)` is not rejected at write time.
+- **`traverse_path` takes `capability` and `unscoped_portals_allowed`**
+  ([#70](https://github.com/zwelz3/holonic/issues/70), R9.30). It passes
+  `capability` to `find_path`, so it traverses only portals serving that
+  capability, and `unscoped_portals_allowed` to the traversal of each hop.
+- **`PortalInfo.is_traversable`** ([#70](https://github.com/zwelz3/holonic/issues/70),
+  R4.5). The field is `False` for a portal that `traverse_portal` refuses
+  because a graph types it `cga:SealedPortal` or marks it
+  `cga:isTraversable false`. `find_path(include_blocked=True)`, `find_portal`,
+  `find_portals_from`, and `find_portals_to` set it, so a caller sees which
+  hops of a discovered route are blocked. It defaults to `True` for a
+  `PortalInfo` built by caller code. Each call of those discovery methods
+  costs one more query, except `find_portal`, which costs up to two ASK
+  queries (D-0.9.0-9).
 - **Untargeted-type check in membrane validation**
   ([#50](https://github.com/zwelz3/holonic/issues/50), R3.7, resolves SPEC
   OQ11). SHACL passes a node whose type no boundary shape targets, so a portal
@@ -173,6 +186,35 @@ All notable changes to this project will be documented in this file.
   records no traversal activity for it. With `validate=True` and an
   `agent_iri`, `traverse` still records the validation activity in the
   target's context graph and registers that graph (D-0.9.0-3).
+- **Subclasses of `cga:SealedPortal` and `cga:IconPortal` are honored**
+  ([#71](https://github.com/zwelz3/holonic/issues/71), R4.5, R9.24).
+  `find_path` returned a route through a portal typed with a subclass of
+  `cga:SealedPortal`, and `traverse` injected through it, while the registry's
+  SHACL treated the portal as sealed. A portal typed with a subclass of
+  `cga:IconPortal` raised `ValueError`. `Q.TRAVERSABLE_PORTALS`,
+  `Q.IS_SEALED_PORTAL`, and `Q.IS_ICON_PORTAL` now match the portal's types
+  through `rdfs:subClassOf*`, reading the type and the subclass chain each
+  from any named graph, and require no inference regime on the store. A
+  subclass is recognized only when one named graph states its whole chain.
+  The new `cga:IsTraversableShape` in `cga-shapes.ttl` reports a
+  `cga:isTraversable` value that is not an `xsd:boolean` as a Violation,
+  because only the boolean `false` blocks a portal (D-0.9.0-7).
+- **`cga:sourceLayer` no longer matches by substring**
+  ([#70](https://github.com/zwelz3/holonic/issues/70), R9.35). The scoping
+  that `traverse_portal` and `traverse_template` apply tested whether the
+  value contained `DatasetRole`, `InteriorRole`, or `ProjectionRole`. A value
+  such as `<urn:ex:NoDatasetRole>` therefore ran the CONSTRUCT against the
+  whole dataset and read other holons' interiors. Only the IRIs
+  `cga:DatasetRole`, `cga:InteriorRole`, and `cga:ProjectionRole` now select a
+  scope. Any other value, including a literal that spells one of those IRIs,
+  scopes the CONSTRUCT as if no `cga:sourceLayer` were declared (D-0.9.0-9).
+- **`traverse` and `dry_run` use an open portal where a blocked one joins the
+  same pair** ([#70](https://github.com/zwelz3/holonic/issues/70), R9.24).
+  Both took the first portal `find_portal` returned, so with a sealed or
+  `cga:isTraversable false` portal and an open portal between two holons the
+  result depended on which was added first. They now traverse a portal that
+  is neither and raise `SealedPortalError` only when every direct portal is
+  blocked. `find_portal` is unchanged (D-0.9.0-9).
 - **`remove_holon` keeps a layer graph another holon registers**
   ([#59](https://github.com/zwelz3/holonic/issues/59), R9.20). A graph can be
   registered on several holons, for example one boundary passed by IRI to

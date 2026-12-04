@@ -658,6 +658,23 @@ class PortalRegistry:
         if self._ds._metadata_updates == "eager":
             self._ds._metadata.refresh_graph(self._ds.registry_iri)
 
+    def _traversable_among(self, portal_iris: Iterable[str]) -> set[str]:
+        """Return the given portals that ``Q.TRAVERSABLE_PORTALS`` selects, in one query."""
+        from holonic.client import _bind_iri
+
+        terms = " ".join(
+            _bind_iri(iri, "portal_iri").n3() for iri in dict.fromkeys(map(str, portal_iris))
+        )
+        if not terms:
+            return set()
+        rows = self._ds.backend.query(f"{Q.TRAVERSABLE_PORTALS}VALUES ?portal {{ {terms} }}\n")
+        return {str(r["portal"]) for r in rows}
+
+    def _with_traversability(self, portals: list[PortalInfo]) -> list[PortalInfo]:
+        """Return ``portals`` with ``is_traversable`` set, in one query."""
+        traversable = self._traversable_among(p.iri for p in portals)
+        return [replace(p, is_traversable=p.iri in traversable) for p in portals]
+
     def iter_portals_from(
         self,
         source_iri: str,
@@ -703,7 +720,7 @@ class PortalRegistry:
             q = Q.FIND_PORTALS_FROM_SERVING
             bindings["capability"] = _bind_iri(capability, "capability")
         rows = self._ds.backend.query(_paged(q, limit, offset), **bindings)
-        yield from _portal_infos(rows, source_iri=source_iri)
+        yield from self._with_traversability(_portal_infos(rows, source_iri=source_iri))
 
     def find_portals_from(
         self,
@@ -760,7 +777,7 @@ class PortalRegistry:
             _paged(Q.FIND_PORTALS_TO, limit, offset),
             target=_bind_iri(target_iri, "target_iri"),
         )
-        yield from _portal_infos(rows, target_iri=target_iri)
+        yield from self._with_traversability(_portal_infos(rows, target_iri=target_iri))
 
     def find_portals_to(
         self,
@@ -776,6 +793,24 @@ class PortalRegistry:
         """
         return list(self.iter_portals_to(target_iri, limit=limit, offset=offset))
 
+    def is_traversable(self, portal_iri: str) -> bool:
+        """Return False if :meth:`HolonicDataset.traverse_portal` refuses the portal.
+
+        It refuses a portal that any graph types ``cga:SealedPortal`` or a
+        subclass of it, or marks ``cga:isTraversable false``. A subclass is
+        recognized when a graph in the store states its ``rdfs:subClassOf``
+        chain.
+
+        .. versionadded:: 0.9.0
+        """
+        from holonic.client import _bind_iri
+
+        portal = _bind_iri(portal_iri, "portal_iri")
+        return not (
+            self._ds.backend.ask(Q.IS_SEALED_PORTAL, portal=portal)
+            or self._ds.backend.ask(Q.IS_CLOSED_PORTAL, portal=portal)
+        )
+
     def find_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
         """Find a direct portal between two holons.  Returns None if none exists."""
         from holonic.client import _bind_iri
@@ -786,7 +821,29 @@ class PortalRegistry:
             target=_bind_iri(target_iri, "target_iri"),
         )
         portals = _portal_infos(rows, source_iri=source_iri, target_iri=target_iri)
-        return portals[0] if portals else None
+        if not portals:
+            return None
+        return replace(portals[0], is_traversable=self.is_traversable(portals[0].iri))
+
+    def find_traversable_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
+        """Find a direct portal between two holons that traversal does not refuse.
+
+        Returns None if every direct portal between the two holons is
+        sealed or marked ``cga:isTraversable false``, or none exists.
+
+        .. versionadded:: 0.9.0
+        """
+        from holonic.client import _bind_iri
+
+        rows = self._ds.backend.query(
+            Q.FIND_PORTALS_DIRECT,
+            source=_bind_iri(source_iri, "source_iri"),
+            target=_bind_iri(target_iri, "target_iri"),
+        )
+        for portal in _portal_infos(rows, source_iri=source_iri, target_iri=target_iri):
+            if self.is_traversable(portal.iri):
+                return portal
+        return None
 
     def find_path(
         self,
@@ -799,11 +856,15 @@ class PortalRegistry:
         """Find a portal chain via BFS over the SPARQL-discovered portal graph.
 
         Returns a list of PortalInfo forming a path, or None if unreachable.
-        A path never crosses a ``cga:SealedPortal`` or a portal declaring
-        ``cga:isTraversable false`` unless ``include_blocked`` is True.
+        A path never crosses a portal typed ``cga:SealedPortal`` or a
+        subclass of it, or a portal declaring ``cga:isTraversable false``,
+        unless ``include_blocked`` is True. A subclass is recognized when a
+        graph in the store states its ``rdfs:subClassOf`` chain.
         With ``capability``, every portal on the path declares
         ``cga:servesCapability`` that capability IRI in a graph that
-        states the source and target the path uses.
+        states the source and target the path uses. Each portal's
+        ``is_traversable`` is False where ``include_blocked`` let the path
+        cross a blocked portal.
 
         .. versionchanged:: 0.9.0
            Skips sealed and non-traversable portals by default. Added
@@ -834,6 +895,9 @@ class PortalRegistry:
             for portal in adj.get(current, []):
                 new_path = path + [portal]
                 if portal.target_iri == target_iri:
+                    if include_blocked:
+                        traversable = self._traversable_among(p.iri for p in new_path)
+                        return [replace(p, is_traversable=p.iri in traversable) for p in new_path]
                     return new_path
                 if portal.target_iri not in visited:
                     visited.add(portal.target_iri)

@@ -1712,13 +1712,17 @@ class HolonicDataset:
         source_iri, target_iri :
             Source and target holon IRIs.
         include_blocked :
-            If True, the path may cross a ``cga:SealedPortal`` or a portal
-            declaring ``cga:isTraversable false``, which :meth:`traverse`
-            refuses. Use it to discover a route rather than to follow one.
+            If True, the path may cross a portal typed ``cga:SealedPortal``
+            or a subclass of it, or a portal declaring
+            ``cga:isTraversable false``, which :meth:`traverse` refuses. Use
+            it to discover a route rather than to follow one.
         capability :
             If given, every portal on the path declares
             ``cga:servesCapability`` this capability IRI in a graph that
             states the source and target the path uses.
+
+        Each portal's ``is_traversable`` is False where ``include_blocked``
+        let the path cross a blocked portal.
 
         .. versionchanged:: 0.9.0
            Skips sealed and non-traversable portals by default. Added
@@ -1797,11 +1801,13 @@ class HolonicDataset:
         This is the graph-native pattern: the portal definition IS the
         traversal specification.
 
-        Raises :class:`SealedPortalError` if the portal is a
-        ``cga:SealedPortal`` or declares ``cga:isTraversable false`` --
-        traversal is explicitly blocked regardless of whether the portal
-        carries a CONSTRUCT query. A ``cga:IconPortal`` returns an empty
-        graph and injects nothing.
+        Raises :class:`SealedPortalError` if the portal is typed
+        ``cga:SealedPortal`` or a subclass of it, or declares
+        ``cga:isTraversable false`` -- traversal is explicitly blocked
+        regardless of whether the portal carries a CONSTRUCT query. A portal
+        typed ``cga:IconPortal`` or a subclass of it returns an empty graph
+        and injects nothing. A subclass is recognized when a graph in the
+        store states its ``rdfs:subClassOf`` chain.
 
         Raises :class:`ValueError` if any graph types ``portal_iri``
         ``cga:PortalTemplate``. A template is traversed with
@@ -1873,9 +1879,13 @@ class HolonicDataset:
             portal CONSTRUCT against the whole dataset (fail-closed off by
             default).
 
-        A ``cga:IconPortal`` yields an empty graph: nothing is injected or
-        registered on the target, and no traversal activity is recorded.
+        A portal typed ``cga:IconPortal`` or a subclass of it yields an
+        empty graph: nothing is injected or registered on the target, and no
+        traversal activity is recorded.
         Validation still runs when requested.
+
+        A direct portal that is neither sealed nor marked
+        ``cga:isTraversable false`` is chosen over a blocked one.
 
         Returns:
         -------
@@ -1884,8 +1894,11 @@ class HolonicDataset:
         Raises:
         ------
         SealedPortalError
-            If the portal is a ``cga:SealedPortal`` or declares
+            If every direct portal between the two holons is typed
+            ``cga:SealedPortal`` or a subclass of it, or declares
             ``cga:isTraversable false``.
+        ValueError
+            If no direct portal exists.
         """
         return self._traversal.traverse(
             source_iri,
@@ -1981,6 +1994,8 @@ class HolonicDataset:
         validate: bool = True,
         fail_on_breach: bool = False,
         agent_iri: str | None = None,
+        capability: str | None = None,
+        unscoped_portals_allowed: bool = False,
     ) -> list[tuple[Graph, MembraneResult | None]]:
         """Execute a multi-hop traversal along the shortest portal path.
 
@@ -2001,6 +2016,13 @@ class HolonicDataset:
             hops are not executed).
         agent_iri :
             If provided, record PROV-O provenance per hop.
+        capability :
+            Passed to :meth:`find_path`; every portal on the path declares
+            ``cga:servesCapability`` this capability IRI.
+        unscoped_portals_allowed :
+            Passed to :meth:`traverse_portal` for each hop; opt in to
+            running each portal CONSTRUCT against the whole dataset
+            (fail-closed off by default).
 
         Returns:
         -------
@@ -2015,6 +2037,8 @@ class HolonicDataset:
             If ``fail_on_breach=True`` and a hop produces COMPROMISED.
 
         .. versionadded:: 0.6.0
+        .. versionchanged:: 0.9.0
+           Added ``capability`` and ``unscoped_portals_allowed``.
         """
         return self._traversal.traverse_path(
             source_iri,
@@ -2022,6 +2046,8 @@ class HolonicDataset:
             validate=validate,
             fail_on_breach=fail_on_breach,
             agent_iri=agent_iri,
+            capability=capability,
+            unscoped_portals_allowed=unscoped_portals_allowed,
         )
 
     # ══════════════════════════════════════════════════════════
@@ -2055,6 +2081,8 @@ class HolonicDataset:
         Useful for CI/CD validation of CONSTRUCT query changes, mapping
         updates, and interactive development.
 
+        The portal is chosen as :meth:`traverse` chooses it.
+
         Parameters
         ----------
         source_iri, target_iri :
@@ -2067,6 +2095,10 @@ class HolonicDataset:
 
         Raises:
         ------
+        SealedPortalError
+            If every direct portal between the two holons is typed
+            ``cga:SealedPortal`` or a subclass of it, or declares
+            ``cga:isTraversable false``.
         ValueError
             If no direct portal exists.
 

@@ -1195,6 +1195,10 @@ Only the `xsd:boolean` value `false` of `cga:isTraversable` blocks a portal. A p
 
 `rollback_traversal` and `dry_run` run through `traverse_portal`. They raise `SealedPortalError` for a portal that was sealed or marked `cga:isTraversable false` after the traversal was recorded.
 
+**Amended by D-0.9.0-7:** `Q.TRAVERSABLE_PORTALS`, `Q.IS_SEALED_PORTAL`, and `Q.IS_ICON_PORTAL` match a portal typed with a subclass of `cga:SealedPortal` or `cga:IconPortal` when a named graph states the subclass chain. `cga:IsTraversableShape` reports a `cga:isTraversable` value that is not an `xsd:boolean` as a Violation. Only the `xsd:boolean` value `false` still blocks a portal.
+
+**Amended by D-0.9.0-9:** `traverse` and `dry_run` choose a direct portal that is neither sealed nor marked `cga:isTraversable false` before they fall back to `find_portal`, so a blocked portal between the pair no longer hides an open one.
+
 ### D-0.9.0-4 -- A portal names the capability it serves
 
 **Context.** `cga:Capability` states a service with `cga:requiresInput` and `cga:producesOutput`, and a `cga:TransformPortal` carries data between holons. No term linked the two, so a reader of the registry could not tell which portals carry a capability's input, and `find_path` could not be restricted to them (holonic#57).
@@ -1242,6 +1246,57 @@ Specified in R4.7 and R5.5, with R4.6 and R9.34 amended.
 - `traverse_template` does not read `cga:isTraversable`, `cga:SealedPortal`, or `cga:IconPortal` declared on a template, so a template carrying any of them is traversed and injects.
 - `traverse_template` does not require the target to be a registered holon. For an unregistered target IRI it injects into `<target>/interior` and registers that graph with `cga:hasInterior`.
 
+### D-0.9.0-7 -- Sealed and icon portals are matched through their subclasses
+
+**Context.** D-0.9.0-3 matched `cga:SealedPortal` and `cga:IconPortal` by the exact `rdf:type`, and D-0.4.2-5 invites portal subclasses in a downstream namespace. A portal typed with a subclass of `cga:SealedPortal` was returned by `find_path` and traversed by `traverse`. The registry's SHACL treated the same portal as sealed, because `sh:targetClass` follows `rdfs:subClassOf*` in the data graph. A portal typed with a subclass of `cga:IconPortal` raised `ValueError` for its missing CONSTRUCT query. Only the `xsd:boolean` value `false` of `cga:isTraversable` blocked a portal, and no shape constrained the datatype (holonic#71).
+
+**Decision.**
+
+- `Q.TRAVERSABLE_PORTALS` and `Q.IS_SEALED_PORTAL` match a portal with a type `?t` such that `?t rdfs:subClassOf* cga:SealedPortal`. `Q.IS_ICON_PORTAL` matches `?t rdfs:subClassOf* cga:IconPortal`. The path has length zero for the exact class, so a portal typed `cga:SealedPortal` or `cga:IconPortal` matches as before.
+- The type triple is read from any named graph, as the queries already read declarations. The subclass axioms are read from any named graph. The whole chain from the portal's type to `cga:SealedPortal` or `cga:IconPortal` is matched within one graph, because a property path inside `GRAPH` is evaluated against one graph.
+- A subclass is recognized only when its `rdfs:subClassOf` axiom is in a graph the query reads. A type whose chain no named graph states is treated as an ordinary portal type. The store needs no inference regime.
+- `Q.IS_SEALED_PORTAL` and `Q.IS_ICON_PORTAL` start each path at a type of the portal under test, so the store follows `rdfs:subClassOf` from that portal's types and does not enumerate the classes of the store.
+- `Q.TRAVERSABLE_PORTALS` selects the distinct subclasses of `cga:SealedPortal` once, following `rdfs:subClassOf` down from `cga:SealedPortal`, and removes the portals typed with one of them through `MINUS`. Its `cga:isTraversable false` and `cga:PortalTemplate` conditions also use `MINUS`, with the same meaning as the `FILTER NOT EXISTS` they replace, because each `MINUS` pattern shares only `?portal` with the outer pattern.
+- `Q.IS_CLOSED_PORTAL` is unchanged.
+- `cga:IsTraversableShape` targets the subjects of `cga:isTraversable` and reports a value that is not an `xsd:boolean` as a Violation.
+
+Specified in R4.5 and R9.24.
+
+**Alternatives considered.** (a) Require an RDFS inference regime on the store; rejected because rdflib's in-memory store and a default Fuseki dataset provide none, so the result would depend on the deployment. (b) Write the superclass types onto the portal in `add_portal`; rejected because an axiom stated after the portal would not reach it, and every portal would gain triples in the graph contract. (c) An exact-type pattern and an `rdfs:subClassOf+` pattern joined by `UNION`, as the review proposed; rejected in favor of `rdfs:subClassOf*`, which expresses both in one pattern. (d) Follow a chain whose axioms are stated in different graphs; rejected because SPARQL 1.1 has no portable form for a path over the union of the named graphs, and the default graph holds that union in some store configurations and not in others. (e) Keep the conditions of `Q.TRAVERSABLE_PORTALS` in `FILTER NOT EXISTS`; rejected because rdflib evaluates that pattern again for each candidate portal, while it evaluates a `MINUS` pattern once. (f) Also block on the plain literal `"false"` or the integer `0`; rejected because the shape reports such a value, and a query that accepted several spellings would read values the range of `cga:isTraversable` excludes.
+
+**Rationale.** Matching subclasses fails closed: a portal the data declares sealed is not traversed. The traversal queries and `cga-shapes.ttl` then select the same portals from the same data. Property paths keep the behavior identical on every store that implements SPARQL 1.1.
+
+**Implications.**
+
+- A portal typed with a subclass of `cga:SealedPortal` is excluded from `find_path` and raises `SealedPortalError` from `traverse` and `traverse_portal`, where it was traversed before. A portal typed with a subclass of `cga:IconPortal` yields an empty projection where it raised `ValueError`.
+- A chain to `cga:SealedPortal` stated in any named graph seals every portal of that type, including a chain stated in a holon's interior. This follows D-0.9.0-3, which reads `cga:SealedPortal` itself from any graph.
+- The queries and the registry's SHACL agree when the validated graph holds the subclass axioms. SHACL reads only the validated graph, so a registry validated without the axioms does not report a subclass instance as sealed, while the queries still block it.
+- On rdflib, `Q.TRAVERSABLE_PORTALS` iterates the named graphs once per condition and once per subclass of `cga:SealedPortal` rather than once per candidate portal, so it costs less than the exact-type form it replaces. `Q.IS_SEALED_PORTAL` and `Q.IS_ICON_PORTAL` iterate them once for the portal's types and once more for each type.
+- The library does not run `cga:IsTraversableShape`. It applies when a caller validates the registry against `cga-shapes.ttl`, as `cga:ServesCapabilityShape` does.
+
+### D-0.9.0-9 -- Traversal chooses an open portal and reads `cga:sourceLayer` by IRI
+
+**Context.** A review at `4550710` found three defects in how a traversal chooses and scopes a portal (holonic#70). `_run_specification` tested whether the `cga:sourceLayer` value contained `DatasetRole`, `InteriorRole`, or `ProjectionRole`, so `<urn:ex:NoDatasetRole>` ran a portal's or template's CONSTRUCT against the whole dataset and read another holon's interior, against R9.35. `traverse` and `dry_run` took the portal `find_portal` returned (`LIMIT 1`, unordered), which can be blocked while an open portal joins the same pair, as the implications of D-0.9.0-3 recorded. `traverse_path` took no `capability`, so a route that `find_path(..., capability=c)` returned could not be traversed under the same restriction.
+
+**Decision.**
+
+- `_run_specification` reads only IRI values of `cga:sourceLayer` and compares them with `cga:DatasetRole`, `cga:InteriorRole`, and `cga:ProjectionRole` as IRIs. Any other value, including a literal that spells one of those IRIs, is treated as no declaration. The CONSTRUCT then reads the source's projections, else its interiors. Templates run through the same method.
+- `traverse` and `dry_run` resolve the portal through `PortalRegistry.find_traversable_portal`, which reads every direct portal between the pair with `Q.FIND_PORTALS_DIRECT` and returns the first that is neither sealed nor marked `cga:isTraversable false`. When none is, they fall back to `find_portal`, and `traverse_portal` raises `SealedPortalError` for that portal as before. `find_portal` keeps its behavior, and `Q.FIND_PORTAL_DIRECT` is `Q.FIND_PORTALS_DIRECT` with `LIMIT 1`.
+- `traverse_path` takes `capability`, passed to `find_path`, and `unscoped_portals_allowed`, passed to the traversal of each hop.
+- `PortalInfo` gains `is_traversable`, default `True`. `find_portals_from`, `iter_portals_from`, `find_portals_to`, `iter_portals_to`, and `find_path` with `include_blocked=True` set it from one read of `Q.TRAVERSABLE_PORTALS` per call, the query `find_path` builds its adjacency from. The read appends a `VALUES ?portal` block listing the portals the call returns, so it restricts the query without restating its conditions. Without `include_blocked`, every portal on a path already passed `Q.TRAVERSABLE_PORTALS`. `find_portal` and `find_traversable_portal` examine one or a few portals and use `PortalRegistry.is_traversable`, which runs `Q.IS_SEALED_PORTAL` and `Q.IS_CLOSED_PORTAL`, the queries `traverse_portal` runs before it refuses a portal.
+
+Specified in R4.5, R9.24, R9.30, and R9.35.
+
+**Alternatives considered.** (a) Raise `ValueError` for an unrecognized `cga:sourceLayer` value; rejected because a value outside the three IRIs that contained none of the role names already received the default scope, and the default scope is bounded to the source holon. `cga:PortalTemplateShape` reports such a value on a template when the registry is validated. (b) Make `find_portal` prefer a traversable portal; rejected because `find_portal` is discovery, which returns blocked portals as `find_path(include_blocked=True)` does, and `is_traversable` now tells a caller which it got. (c) Compute `is_traversable` inside the discovery SELECT queries with `EXISTS` patterns; rejected because it copies the sealed and closed conditions into every discovery query, where they can drift from the ASK queries `traverse_portal` runs. (d) Run the two ASK queries for each portal a discovery method returns; rejected because a page of N portals then costs up to 2N requests, which on `FusekiBackend` are HTTP round trips. (e) Choose the direct portal with `Q.TRAVERSABLE_PORTALS` restricted to the pair; not taken because few portals join one pair, and the ASK queries are the checks `traverse_portal` applies, so the chosen portal is one it does not refuse. The restriction would also need a `VALUES` block rather than bindings, because `FusekiBackend` binds a variable by substituting the term into the query text and that query selects `?source` and `?target`.
+
+**Implications.** A call of `find_portals_from`, `iter_portals_from`, `find_portals_to`, `iter_portals_to`, or `find_path` with `include_blocked=True` issues one more SELECT whatever the number of portals it returns, and none when it returns no portal. `TestTraversabilityQueryCount` pins the count at two queries and no ASK. `find_portal` issues up to two ASK queries more than before.
+
+`is_traversable` therefore has two sources, `Q.TRAVERSABLE_PORTALS` and the two ASK queries. They state the same conditions, including the subclass matching of D-0.9.0-7, and D-0.9.0-3 already depends on that agreement between `find_path` and `traverse_portal`. A change to the conditions in one is made in the other.
+
+Where two open portals join one pair, which one `traverse` and `dry_run` use is still the first the store returns.
+
+A specification with several IRI values of `cga:sourceLayer` is scoped by one of them, chosen by store order, as before.
+
 ### D-0.9.0-10 -- A capability is checked on write and matched per declaration
 
 Amends D-0.9.0-4.
@@ -1269,3 +1324,5 @@ Specified in R4.2 and R4.6.
 - `find_path` runs the capability query on every call, with or without `capability`.
 - Triples written to the store without `add_portal` or `add_portal_template` are not checked. `cga:ServesCapabilityShape` remains the check for them.
 - `PortalTemplateInfo` does not carry the capabilities a template serves.
+- `Q.FIND_PORTALS_DIRECT`, which D-0.9.0-9 introduced, selects the portals between a pair in the same kind of subquery, ordered by IRI, and `Q.FIND_PORTAL_DIRECT` is its first page of one. `find_portal` therefore returns the portal with the smallest IRI between the pair, and `find_traversable_portal` the open portal with the smallest IRI, where D-0.9.0-9 records store order.
+- `find_path` reads `Q.PORTAL_CAPABILITIES` besides its adjacency query, so with `include_blocked=True` it issues three SELECT queries, and `TestTraversabilityQueryCount` counts three for it.
