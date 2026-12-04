@@ -1,5 +1,6 @@
 @prefix cga:    <urn:holonic:ontology:> .
 @prefix sh:     <http://www.w3.org/ns/shacl#> .
+@prefix rdf:    <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix xsd:    <http://www.w3.org/2001/XMLSchema#> .
 @prefix prov:   <http://www.w3.org/ns/prov#> .
@@ -125,9 +126,10 @@ cga:PortalTemplateShape a sh:NodeShape ;
     sh:property [
         sh:path     cga:constructQuery ;
         sh:minCount 1 ;
+        sh:maxCount 1 ;
         sh:datatype xsd:string ;
         sh:severity sh:Violation ;
-        sh:message  "PortalTemplate must have a constructQuery."
+        sh:message  "PortalTemplate must have exactly one constructQuery."
     ] ;
     sh:property [
         sh:path     cga:targetHolon ;
@@ -142,6 +144,12 @@ cga:PortalTemplateShape a sh:NodeShape ;
         sh:in       ( cga:ProjectionRole cga:InteriorRole cga:DatasetRole ) ;
         sh:severity sh:Violation ;
         sh:message  "PortalTemplate sourceLayer must be at most one of cga:ProjectionRole, cga:InteriorRole, or cga:DatasetRole."
+    ] ;
+    sh:property [
+        sh:path     rdf:type ;
+        sh:not      [ sh:in ( cga:Portal cga:TransformPortal cga:IconPortal cga:SealedPortal ) ] ;
+        sh:severity sh:Violation ;
+        sh:message  "PortalTemplate must not be typed a portal (cga:Portal, cga:TransformPortal, cga:IconPortal, or cga:SealedPortal)."
     ] ;
     .
 
@@ -485,11 +493,11 @@ cga:PortalTargetExistsShape a sh:NodeShape ;
     ] ;
     .
 
-# Portal source must exist as a holon in the registry.
+# Portal or template source must exist as a holon in the registry.
 cga:PortalSourceExistsShape a sh:NodeShape ;
-    sh:targetClass cga:Portal ;
+    sh:targetClass cga:Portal , cga:PortalTemplate ;
     sh:sparql [
-        sh:message  "Portal source holon does not exist in the holarchy." ;
+        sh:message  "Portal or template source holon does not exist in the holarchy." ;
         sh:severity sh:Violation ;
         sh:select """
             SELECT $this WHERE {

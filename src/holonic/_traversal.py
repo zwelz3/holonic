@@ -627,7 +627,8 @@ class TraversalEngine:
 
         .. versionadded:: 0.9.0
         """
-        from holonic.client import _validate_iri
+        from holonic.client import _bind_iri, _validate_iri
+        from holonic.model import SealedPortalError
 
         _validate_iri(target_iri, "target_iri")
         template = self._ds._portals.get_portal_template(template_iri)
@@ -635,6 +636,16 @@ class TraversalEngine:
             raise ValueError(
                 f"Portal template {template_iri} not found: no graph types it "
                 "cga:PortalTemplate with a cga:sourceHolon"
+            )
+        template_term = _bind_iri(template_iri, "template_iri")
+        if self._ds.backend.ask(Q.IS_SEALED_PORTAL, portal=template_term):
+            raise SealedPortalError(template_iri)
+        if self._ds.backend.ask(Q.IS_CLOSED_PORTAL, portal=template_term):
+            raise SealedPortalError(template_iri, declared_not_traversable=True)
+        if self._ds.backend.ask(Q.IS_ICON_PORTAL, portal=template_term):
+            raise ValueError(
+                f"Portal template {template_iri} is typed cga:IconPortal; a template "
+                "carries a CONSTRUCT query and cannot be an icon portal"
             )
         log.debug("traverse_template(%s -> %s)", template_iri, target_iri)
 

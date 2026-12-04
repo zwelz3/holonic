@@ -830,6 +830,9 @@ class HolonicDataset:
           NOT themselves deleted)
         - Any portals where this holon is the source or target
           (delegated to :meth:`remove_portal`)
+        - Any portal templates whose source is this holon, and any
+          declared in a layer graph this call deletes, from every graph
+          that holds their triples
 
         What is preserved:
 
@@ -852,7 +855,8 @@ class HolonicDataset:
         registers it is removed.
 
         .. versionchanged:: 0.9.0
-           Keeps a layer graph that another holon also registers.
+           Keeps a layer graph that another holon also registers. Removes
+           the portal templates declared in a layer graph it deletes.
 
         When ``metadata_updates="eager"``, metadata refresh fires once
         after the full removal: for the registry, and for each graph
@@ -907,8 +911,30 @@ class HolonicDataset:
             """
             )
         )
-        portal_iris = list(dict.fromkeys(str(r["portal"]) for r in portal_rows))
-        stale_graphs = {str(r["g"]) for r in portal_rows} - {self.registry_iri}
+        shared_graphs = {
+            graph_iri
+            for graph_iri in layer_graphs
+            if self.backend.ask(
+                Q.LAYER_GRAPH_REGISTERED_ELSEWHERE,
+                holon=_bind_iri(iri),
+                graph=_bind_iri(graph_iri, "graph_iri"),
+            )
+        }
+        template_rows = [
+            row
+            for graph_iri in layer_graphs
+            if graph_iri not in shared_graphs
+            for row in self.backend.query(
+                Q.PORTAL_TEMPLATES_DECLARED_IN, graph=_bind_iri(graph_iri, "graph_iri")
+            )
+        ]
+        portal_iris = list(
+            dict.fromkeys(
+                [str(r["portal"]) for r in portal_rows]
+                + [str(r["template"]) for r in template_rows]
+            )
+        )
+        stale_graphs = {str(r["g"]) for r in portal_rows + template_rows} - {self.registry_iri}
 
         # Suppress per-step metadata refresh during cascading cleanup --
         # we'll fire one consolidated refresh at the end.
@@ -922,11 +948,7 @@ class HolonicDataset:
             # 4. Delete each layer graph no other holon registers, and this
             # holon's registry bindings to every layer graph
             for graph_iri in layer_graphs:
-                shared = self.backend.ask(
-                    Q.LAYER_GRAPH_REGISTERED_ELSEWHERE,
-                    holon=_bind_iri(iri),
-                    graph=_bind_iri(graph_iri, "graph_iri"),
-                )
+                shared = graph_iri in shared_graphs
                 if not shared:
                     stale_graphs.discard(graph_iri)
                     if self.backend.graph_exists(graph_iri):
@@ -1456,6 +1478,12 @@ class HolonicDataset:
         not portals; :meth:`find_path` and the ``find_portals_*`` methods
         never return them.
 
+        The graph the template is written to is registered as a
+        ``cga:hasBoundary`` graph of ``holon_iri``, so
+        :meth:`remove_holon` on that holon removes the template. To change
+        a template, remove it with :meth:`remove_portal_template` and
+        declare it again.
+
         Parameters
         ----------
         template_iri :
@@ -1494,8 +1522,9 @@ class HolonicDataset:
         Raises:
         ------
         ValueError
-            If an IRI is unsafe or ``source_layer`` is neither a prefixed
-            name nor a safe IRI.
+            If an IRI is unsafe, ``source_layer`` is neither a prefixed
+            name nor a safe IRI, or any graph already types
+            ``template_iri`` ``cga:PortalTemplate``. Nothing is written.
 
         .. versionadded:: 0.9.0
         """
@@ -1869,12 +1898,13 @@ class HolonicDataset:
         declaration, so traversals of one template into different targets
         leave no state behind them but their own target's.
 
-        ``cga:isTraversable``, ``cga:SealedPortal``, and ``cga:IconPortal``
-        declared on a template are not read: the template is traversed and
-        injects. The target is not required to be a registered holon. For
-        an unregistered target IRI the projection is injected into
-        ``<target_iri>/interior`` and that graph is registered with
-        ``cga:hasInterior``.
+        A template that any graph types ``cga:SealedPortal`` or marks
+        ``cga:isTraversable false`` is not traversed, as for a portal. A
+        template typed ``cga:IconPortal`` is rejected, because a template
+        carries a CONSTRUCT query. The target is not required to be a
+        registered holon. For an unregistered target IRI the projection is
+        injected into ``<target_iri>/interior`` and that graph is
+        registered with ``cga:hasInterior``.
 
         Parameters
         ----------
@@ -1905,10 +1935,14 @@ class HolonicDataset:
 
         Raises:
         ------
+        SealedPortalError
+            If any graph types the template ``cga:SealedPortal`` or marks it
+            ``cga:isTraversable false`` (``declared_not_traversable`` is then
+            True). Nothing is injected or recorded.
         ValueError
             If ``template_iri`` is not a ``cga:PortalTemplate`` with a
-            ``cga:sourceHolon``, carries no CONSTRUCT query, or cannot be
-            scoped.
+            ``cga:sourceHolon``, is typed ``cga:IconPortal``, carries no
+            CONSTRUCT query, or cannot be scoped.
         MembraneBreachError
             If ``fail_on_breach=True`` and the target is COMPROMISED.
 

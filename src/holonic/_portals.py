@@ -222,7 +222,7 @@ class PortalRegistry:
 
         .. versionadded:: 0.9.0
         """
-        from holonic.client import _escape_ttl, _type_term, _validate_iri
+        from holonic.client import _bind_iri, _escape_ttl, _type_term, _validate_iri
 
         _validate_iri(template_iri, "template_iri")
         _validate_iri(holon_iri, "holon_iri")
@@ -232,6 +232,13 @@ class PortalRegistry:
             _validate_iri(capability, "capabilities")
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
+        if self._ds.backend.ask(
+            Q.IS_PORTAL_TEMPLATE, template=_bind_iri(template_iri, "template_iri")
+        ):
+            raise ValueError(
+                f"Portal template {template_iri} is already declared; remove it with "
+                "remove_portal_template before declaring it again"
+            )
         graph_iri = graph_iri or f"{holon_iri}/boundary"
         lbl = label or f"{source_iri} -> ?"
         extra_prefixes, extra_body = _split_prefixes(extra_ttl)
@@ -255,6 +262,7 @@ class PortalRegistry:
 
         self._ds.backend.parse_into(graph_iri, ttl, "turtle")
         self._ds.backend.parse_into(self._ds.registry_iri, ttl, "turtle")
+        self._ds._register_layer(holon_iri, graph_iri, "hasBoundary")
         self._ds._maybe_refresh(graph_iri)
         return template_iri
 

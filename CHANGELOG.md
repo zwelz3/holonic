@@ -156,6 +156,31 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **A portal template holds one query, honors blocking declarations, and is
+  removed with the holon that offers it**
+  ([#69](https://github.com/zwelz3/holonic/issues/69), R4.7, R9.20).
+  `add_portal_template` raises `ValueError` for an IRI that any graph already
+  types `cga:PortalTemplate`; it appended a second `cga:constructQuery` and
+  `cga:sourceLayer`, and which query ran depended on store order. To change a
+  template, remove it with `remove_portal_template` and declare it again.
+  `traverse_template` raises `SealedPortalError` for a template that any graph
+  types `cga:SealedPortal` or marks `cga:isTraversable false`, as
+  `traverse_portal` does for a portal, and raises `ValueError` for a template
+  typed `cga:IconPortal`; it injected in each case. `cga:isTraversable` takes
+  the domain `cga:TraversalSpecification` (was `cga:Portal`), and `cga.ttl`
+  states `cga:Portal owl:disjointWith cga:PortalTemplate`.
+  `cga:PortalTemplateShape` reports a second `cga:constructQuery` and a
+  template typed `cga:Portal`, `cga:TransformPortal`, `cga:IconPortal`, or
+  `cga:SealedPortal` as Violations, and `cga:PortalSourceExistsShape` targets
+  templates, with its message now naming both. `COUNT_PORTALS`, which
+  `holarchy_summary` reads, and the portal walks `resolve` follows exclude a
+  template that carries `cga:targetHolon`. `add_portal_template` registers the
+  graph it writes as a `cga:hasBoundary` graph of the offering holon, and
+  `remove_holon` removes every template declared in a layer graph it deletes,
+  from every graph (D-0.9.0-8). The offering holon's membrane validation then
+  reads that graph, so a holon with no shapes reports its typed interior nodes
+  as untargeted, and a `fail_on_breach` traversal into it breaches on injected
+  nodes no shape targets.
 - **Portal declarations are honored by `find_path` and `traverse`**
   ([#58](https://github.com/zwelz3/holonic/issues/58), R4.5, R9.24).
   `find_path` returned routes through a `cga:SealedPortal` and through a portal

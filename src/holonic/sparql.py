@@ -176,6 +176,7 @@ WHERE {
         ?portal cga:sourceHolon ?source ;
                 cga:targetHolon ?target .
     }
+    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
 
@@ -366,6 +367,16 @@ IS_PORTAL_TEMPLATE = """
 PREFIX cga: <urn:holonic:ontology:>
 
 ASK { GRAPH ?g { ?template a cga:PortalTemplate } }
+"""
+
+PORTAL_TEMPLATES_DECLARED_IN = """
+PREFIX cga: <urn:holonic:ontology:>
+
+SELECT DISTINCT ?template ?g
+WHERE {
+    GRAPH ?graph { ?template a cga:PortalTemplate }
+    GRAPH ?g { ?template ?p ?o }
+}
 """
 
 # ──────────────────────────────────────────────────────────────
@@ -874,6 +885,7 @@ WHERE {
         ?portal cga:sourceHolon ?from_holon ;
                 cga:targetHolon ?neighbor .
     }
+    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 ORDER BY ?neighbor
 """
@@ -887,6 +899,7 @@ WHERE {
         ?portal cga:targetHolon ?from_holon ;
                 cga:sourceHolon ?neighbor .
     }
+    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 ORDER BY ?neighbor
 """

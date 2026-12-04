@@ -52,7 +52,7 @@ The three portal subclasses differ in whether they carry a `cga:constructQuery` 
 | `cga:IconPortal` | **forbidden** (maxCount 0) | Returns empty projection; relationship is purely referential | Warning if present |
 | `cga:SealedPortal` | **forbidden** (maxCount 0) | Traversal blocked entirely; any query would never fire | Warning if present |
 
-A `cga:PortalTemplate` must carry one `cga:sourceHolon` and a `cga:constructQuery` and must not carry a `cga:targetHolon`; `cga:PortalTemplateShape` reports each breach as a Violation. `traverse_template()` binds the target for one traversal.
+A `cga:PortalTemplate` must carry one `cga:sourceHolon` and one `cga:constructQuery`, must not carry a `cga:targetHolon`, and must not be typed one of the four portal classes; `cga:PortalTemplateShape` reports each breach as a Violation, and `cga.ttl` declares `cga:Portal owl:disjointWith cga:PortalTemplate`. `traverse_template()` binds the target for one traversal. It raises `SealedPortalError` for a template typed `cga:SealedPortal` or marked `cga:isTraversable false`, and `ValueError` for one typed `cga:IconPortal`.
 
 Downstream extensions may declare subclasses of `cga:TransformPortal` that substitute a domain-specific transformation predicate (for example, a reference to a learned function) for `cga:constructQuery`. Such subclasses override the query requirement with their own SHACL shape; the ontology does not force every portal to carry a SPARQL query.
 
