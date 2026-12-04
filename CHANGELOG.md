@@ -170,6 +170,23 @@ All notable changes to this project will be documented in this file.
   also exercises a representative holarchy and collects what actually reaches
   the graph, and counts terms referenced by `cga-shapes.ttl`, which do work when
   a *user* writes them even though the library never does.
+- **The Fuseki integration suite runs in CI**
+  ([#73](https://github.com/zwelz3/holonic/issues/73)). The `integration` job
+  in `.github/workflows/ci.yml` runs `pixi run -e py312 test-integration` on
+  every pull request into `main` and every push to `main`.
+  `scripts/run_fuseki_integration.py` starts `docker-compose.fuseki.yml`, runs
+  `pytest --integration -m integration src/holonic/test` with
+  `HOLONIC_FUSEKI_REQUIRED=1`,
+  prints the container log when a test fails, and removes the container. With
+  `HOLONIC_FUSEKI_REQUIRED=1`, an unreachable server or dataset fails the
+  Fuseki tests instead of skipping them. New Fuseki tests cover `remove_holon`
+  on a layer graph two holons register
+  ([#59](https://github.com/zwelz3/holonic/issues/59)), the `capability`
+  filter of `find_portals_from`, `iter_portals_from`, and `find_path`
+  ([#57](https://github.com/zwelz3/holonic/issues/57)), and the
+  `rollback_traversal` paths that run `TRAVERSAL_NAMED_SPECIFICATIONS`. The
+  `test-integration` task lists every module under `src/holonic` as an input,
+  so pixi reruns it after any library change.
 
 ### Fixed
 
@@ -190,6 +207,19 @@ All notable changes to this project will be documented in this file.
   records no traversal activity for it. With `validate=True` and an
   `agent_iri`, `traverse` still records the validation activity in the
   target's context graph and registers that graph (D-0.9.0-3).
+- **Subclasses of `cga:SealedPortal` and `cga:IconPortal` are honored**
+  ([#71](https://github.com/zwelz3/holonic/issues/71), R4.5, R9.24).
+  `find_path` returned a route through a portal typed with a subclass of
+  `cga:SealedPortal`, and `traverse` injected through it, while the registry's
+  SHACL treated the portal as sealed. A portal typed with a subclass of
+  `cga:IconPortal` raised `ValueError`. `Q.TRAVERSABLE_PORTALS`,
+  `Q.IS_SEALED_PORTAL`, and `Q.IS_ICON_PORTAL` now match the portal's types
+  through `rdfs:subClassOf*`, reading the type and the subclass chain each
+  from any named graph, and require no inference regime on the store. A
+  subclass is recognized only when one named graph states its whole chain.
+  The new `cga:IsTraversableShape` in `cga-shapes.ttl` reports a
+  `cga:isTraversable` value that is not an `xsd:boolean` as a Violation,
+  because only the boolean `false` blocks a portal (D-0.9.0-7).
 - **`remove_holon` keeps a layer graph another holon registers**
   ([#59](https://github.com/zwelz3/holonic/issues/59), R9.20). A graph can be
   registered on several holons, for example one boundary passed by IRI to
@@ -250,6 +280,15 @@ All notable changes to this project will be documented in this file.
   `splitRationale`, `mergeRationale` and `splitTarget`, each sitting beside
   documented siblings. Now documented; a term nobody but its author can read is
   dead in a second sense. Guarded by `test_every_term_is_documented`.
+- **`docker-compose.fuseki.yml` names an image that exists**
+  ([#73](https://github.com/zwelz3/holonic/issues/73)). Docker Hub has no
+  `apache/jena-fuseki` repository, so `pixi run test-integration` failed at
+  `docker compose up`. The file now runs `stain/jena-fuseki:5.1.0`, which
+  packages the Apache Jena Fuseki 5.1.0 binary distribution, and starts
+  `fuseki-server --mem --update /holonic_itest` in place of the image's
+  entrypoint. The image's entrypoint installs a `shiro.ini` that requires
+  admin credentials for the `/data` and `/update` endpoints. Fuseki's default
+  `shiro.ini` leaves dataset endpoints anonymous.
 
 ### Fixed
 

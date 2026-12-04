@@ -1203,6 +1203,8 @@ Only the `xsd:boolean` value `false` of `cga:isTraversable` blocks a portal. A p
 
 `rollback_traversal` and `dry_run` run through `traverse_portal`. They raise `SealedPortalError` for a portal that was sealed or marked `cga:isTraversable false` after the traversal was recorded.
 
+**Amended by D-0.9.0-7:** `Q.TRAVERSABLE_PORTALS`, `Q.IS_SEALED_PORTAL`, and `Q.IS_ICON_PORTAL` match a portal typed with a subclass of `cga:SealedPortal` or `cga:IconPortal` when a named graph states the subclass chain. `cga:IsTraversableShape` reports a `cga:isTraversable` value that is not an `xsd:boolean` as a Violation. Only the `xsd:boolean` value `false` still blocks a portal.
+
 ### D-0.9.0-4 -- A portal names the capability it serves
 
 **Context.** `cga:Capability` states a service with `cga:requiresInput` and `cga:producesOutput`, and a `cga:TransformPortal` carries data between holons. No term linked the two, so a reader of the registry could not tell which portals carry a capability's input, and `find_path` could not be restricted to them (holonic#57).
@@ -1274,6 +1276,35 @@ Specified in R9.20.
 - A registered holon whose binding to a graph is stated only in one of the removed holon's deleted layer graphs keeps the graph, and loses the binding with the graph that held it.
 - Provenance activities stored in the removed holon's own context graph are deleted with it. A traversal activity is written to the target's context graph, so removing a holon deletes the record of every traversal into it. Activities in other holons' graphs that reference the removed holon are kept, as D-0.4.2-2 states.
 - A context graph that another holon also registers is kept, and the deletion of every triple whose subject is the removed holon removes provenance from it. After a traversal from `urn:holon:src` into `urn:holon:dst`, `add_context("urn:holon:peer", "", graph_iri="urn:holon:dst/context")`, and `remove_holon("urn:holon:dst")`, the kept graph still holds the activity's `prov:generated <urn:holon:dst>` triple but no longer holds `<urn:holon:dst> prov:wasDerivedFrom <urn:holon:src>` or `<urn:holon:dst> cga:lastProjectionHash`. D-0.4.2-2 treats provenance as immutable history, and this record does not resolve the conflict.
+
+### D-0.9.0-7 -- Sealed and icon portals are matched through their subclasses
+
+**Context.** D-0.9.0-3 matched `cga:SealedPortal` and `cga:IconPortal` by the exact `rdf:type`, and D-0.4.2-5 invites portal subclasses in a downstream namespace. A portal typed with a subclass of `cga:SealedPortal` was returned by `find_path` and traversed by `traverse`. The registry's SHACL treated the same portal as sealed, because `sh:targetClass` follows `rdfs:subClassOf*` in the data graph. A portal typed with a subclass of `cga:IconPortal` raised `ValueError` for its missing CONSTRUCT query. Only the `xsd:boolean` value `false` of `cga:isTraversable` blocked a portal, and no shape constrained the datatype (holonic#71).
+
+**Decision.**
+
+- `Q.TRAVERSABLE_PORTALS` and `Q.IS_SEALED_PORTAL` match a portal with a type `?t` such that `?t rdfs:subClassOf* cga:SealedPortal`. `Q.IS_ICON_PORTAL` matches `?t rdfs:subClassOf* cga:IconPortal`. The path has length zero for the exact class, so a portal typed `cga:SealedPortal` or `cga:IconPortal` matches as before.
+- The type triple is read from any named graph, as the queries already read declarations. The subclass axioms are read from any named graph. The whole chain from the portal's type to `cga:SealedPortal` or `cga:IconPortal` is matched within one graph, because a property path inside `GRAPH` is evaluated against one graph.
+- A subclass is recognized only when its `rdfs:subClassOf` axiom is in a graph the query reads. A type whose chain no named graph states is treated as an ordinary portal type. The store needs no inference regime.
+- `Q.IS_SEALED_PORTAL` and `Q.IS_ICON_PORTAL` bind the path's start to a type of the portal under test. On rdflib the store then follows `rdfs:subClassOf` from that portal's types and does not enumerate the classes of the store; SPARQL 1.1 leaves the evaluation order to the engine, and Jena's order is not measured.
+- `Q.TRAVERSABLE_PORTALS` selects the distinct subclasses of `cga:SealedPortal` once, following `rdfs:subClassOf` down from `cga:SealedPortal`, and removes the portals typed with one of them through `MINUS`. Its `cga:isTraversable false` and `cga:PortalTemplate` conditions also use `MINUS`, with the same meaning as the `FILTER NOT EXISTS` they replace, because each `MINUS` pattern shares only `?portal` with the outer pattern.
+- `Q.IS_CLOSED_PORTAL` is unchanged.
+- `cga:IsTraversableShape` targets the subjects of `cga:isTraversable` and reports a value that is not an `xsd:boolean` as a Violation.
+
+Specified in R4.5 and R9.24.
+
+**Alternatives considered.** (a) Require an RDFS inference regime on the store; rejected because rdflib's in-memory store and a default Fuseki dataset provide none, so the result would depend on the deployment. (b) Write the superclass types onto the portal in `add_portal`; rejected because an axiom stated after the portal would not reach it, and every portal would gain triples in the graph contract. (c) An exact-type pattern and an `rdfs:subClassOf+` pattern joined by `UNION`, as the review proposed; rejected in favor of `rdfs:subClassOf*`, which expresses both in one pattern. (d) Follow a chain whose axioms are stated in different graphs; rejected because SPARQL 1.1 has no portable form for a path over the union of the named graphs, and the default graph holds that union in some store configurations and not in others. (e) Keep the conditions of `Q.TRAVERSABLE_PORTALS` in `FILTER NOT EXISTS`; rejected because rdflib evaluates that pattern again for each candidate portal, while it evaluates a `MINUS` pattern once. (f) Also block on the plain literal `"false"` or the integer `0`; rejected because the shape reports such a value, and a query that accepted several spellings would read values the range of `cga:isTraversable` excludes.
+
+**Rationale.** Matching subclasses fails closed: a portal the data declares sealed is not traversed. The traversal queries and `cga-shapes.ttl` then select the same portals from the same data. Property paths keep the behavior identical on every store that implements SPARQL 1.1.
+
+**Implications.**
+
+- A portal typed with a subclass of `cga:SealedPortal` is excluded from `find_path` and raises `SealedPortalError` from `traverse` and `traverse_portal`, where it was traversed before. A portal typed with a subclass of `cga:IconPortal` yields an empty projection where it raised `ValueError`.
+- A chain to `cga:SealedPortal` stated in any named graph seals every portal of that type, including a chain stated in a holon's interior. This follows D-0.9.0-3, which reads `cga:SealedPortal` itself from any graph. A stray type triple changed one portal; a stray axiom changes every portal of a class.
+- A chain to `cga:IconPortal` stated in any named graph does the same silently: every portal of that type then yields an empty projection from `traverse` and `traverse_portal`, with no error, while `find_path` still crosses it. A holon interior receives such an axiom from any traversal whose CONSTRUCT copies a graph that states it. Whether axioms are read only from the registry and the ontology graphs is open.
+- The queries and the registry's SHACL agree when the validated graph holds the subclass axioms. SHACL reads only the validated graph, so a registry validated without the axioms does not report a subclass instance as sealed, while the queries still block it.
+- On rdflib, `Q.TRAVERSABLE_PORTALS` iterates the named graphs once per condition and once per subclass of `cga:SealedPortal` rather than once per candidate portal, so it costs less than the exact-type form it replaces. `Q.IS_SEALED_PORTAL` and `Q.IS_ICON_PORTAL` iterate them once for the portal's types and once more for each type.
+- The library does not run `cga:IsTraversableShape`. It applies when a caller validates the registry against `cga-shapes.ttl`, as `cga:ServesCapabilityShape` does.
 
 ### D-0.9.0-11 -- `remove_layer` unbinds one layer graph from a holon that stays
 

@@ -110,6 +110,19 @@ cga:ServesCapabilityShape a sh:NodeShape ;
     ] ;
     .
 
+# Targets the subjects of cga:isTraversable for the reason given at
+# cga:ServesCapabilityShape. Traversal blocks a portal only on the
+# xsd:boolean value false, so another datatype would leave it open.
+cga:IsTraversableShape a sh:NodeShape ;
+    sh:targetSubjectsOf cga:isTraversable ;
+    sh:property [
+        sh:path     cga:isTraversable ;
+        sh:datatype xsd:boolean ;
+        sh:severity sh:Violation ;
+        sh:message  "isTraversable must be an xsd:boolean; only the boolean false blocks traversal."
+    ] ;
+    .
+
 # add_portal_template types a template cga:PortalTemplate directly, so
 # sh:targetClass selects it without rdfs:subClassOf triples.
 cga:PortalTemplateShape a sh:NodeShape ;
