@@ -442,6 +442,219 @@ class TestTraversePathFollowsFoundPortals:
         }
 
 
+EXT_ONTOLOGY = "urn:ext:ontology"
+
+SUBCLASS_AXIOMS = """
+@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .
+@prefix cga:  <urn:holonic:ontology:> .
+<urn:ext:MaintenancePortal> rdfs:subClassOf cga:SealedPortal .
+<urn:ext:QuarantinePortal> rdfs:subClassOf <urn:ext:MaintenancePortal> .
+<urn:ext:LinkPortal> rdfs:subClassOf cga:IconPortal .
+<urn:ext:SeeAlsoPortal> rdfs:subClassOf <urn:ext:LinkPortal> .
+"""
+
+SUBCLASS_PORTALS = {
+    "sealed-direct": "urn:ext:MaintenancePortal",
+    "sealed-indirect": "urn:ext:QuarantinePortal",
+    "icon-direct": "urn:ext:LinkPortal",
+    "icon-indirect": "urn:ext:SeeAlsoPortal",
+}
+
+
+def add_subclass_fixture(ds, axioms_graph=EXT_ONTOLOGY):
+    """One portal out of ``urn:holon:src`` per entry of ``SUBCLASS_PORTALS``.
+
+    Each portal ``urn:portal:<name>`` leads to ``urn:holon:<name>`` and is
+    typed only with its downstream class. The sealed ones carry a query that
+    would inject the source's one triple; the icon ones carry none.
+    """
+    ds.backend.parse_into(axioms_graph, SUBCLASS_AXIOMS)
+    ds.add_holon("urn:holon:src", "src")
+    ds.add_interior("urn:holon:src", "<urn:x> a <urn:T> .")
+    for name, portal_type in SUBCLASS_PORTALS.items():
+        ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior(f"urn:holon:{name}", "")
+        ds.add_portal(
+            f"urn:portal:{name}",
+            "urn:holon:src",
+            f"urn:holon:{name}",
+            COPY_ALL if name.startswith("sealed") else None,
+            portal_type=portal_type,
+        )
+
+
+class TestPortalSubclassTraversability:
+    """Subclasses of ``cga:SealedPortal`` and ``cga:IconPortal`` (holonic#71)."""
+
+    AGENT = "urn:agent:test"
+
+    @pytest.fixture
+    def portals(self, ds):
+        add_subclass_fixture(ds)
+        return ds
+
+    @pytest.mark.parametrize("name", ["sealed-direct", "sealed-indirect"])
+    def test_find_path_skips_a_sealed_subclass(self, portals, name):
+        assert portals.find_path("urn:holon:src", f"urn:holon:{name}") is None
+
+    @pytest.mark.parametrize("name", ["sealed-direct", "sealed-indirect"])
+    def test_find_path_includes_a_sealed_subclass_on_request(self, portals, name):
+        path = portals.find_path("urn:holon:src", f"urn:holon:{name}", include_blocked=True)
+        assert [str(p.iri) for p in path] == [f"urn:portal:{name}"]
+
+    @pytest.mark.parametrize("name", ["sealed-direct", "sealed-indirect"])
+    def test_traverse_a_sealed_subclass_raises(self, portals, name):
+        with pytest.raises(SealedPortalError) as raised:
+            portals.traverse("urn:holon:src", f"urn:holon:{name}")
+        assert not raised.value.declared_not_traversable
+        assert len(portals.backend.get_graph(f"urn:holon:{name}/interior")) == 0
+
+    @pytest.mark.parametrize("name", ["sealed-direct", "sealed-indirect"])
+    def test_traverse_portal_a_sealed_subclass_raises(self, portals, name):
+        with pytest.raises(SealedPortalError):
+            portals.traverse_portal(f"urn:portal:{name}")
+
+    @pytest.mark.parametrize("name", ["icon-direct", "icon-indirect"])
+    def test_find_path_crosses_an_icon_subclass(self, portals, name):
+        path = portals.find_path("urn:holon:src", f"urn:holon:{name}")
+        assert [str(p.iri) for p in path] == [f"urn:portal:{name}"]
+
+    @pytest.mark.parametrize("name", ["icon-direct", "icon-indirect"])
+    def test_traverse_an_icon_subclass_returns_empty_and_writes_nothing(self, portals, name):
+        projected, _ = portals.traverse("urn:holon:src", f"urn:holon:{name}", agent_iri=self.AGENT)
+        assert len(projected) == 0
+        assert len(portals.backend.get_graph(f"urn:holon:{name}/interior")) == 0
+        assert not portals.backend.ask(f"""
+            PREFIX prov: <http://www.w3.org/ns/prov#>
+            ASK {{ GRAPH ?g {{ <urn:holon:{name}> prov:wasDerivedFrom ?source }} }}
+        """)
+
+    def test_a_subclass_without_its_axiom_is_an_ordinary_portal(self, ds):
+        ds.add_holon("urn:holon:s", "S")
+        ds.add_interior("urn:holon:s", "<urn:x> a <urn:T> .")
+        ds.add_holon("urn:holon:t", "T")
+        ds.add_portal(
+            "urn:portal:p",
+            "urn:holon:s",
+            "urn:holon:t",
+            COPY_ALL,
+            portal_type="urn:ext:MaintenancePortal",
+        )
+        projected, _ = ds.traverse("urn:holon:s", "urn:holon:t")
+        assert len(projected) == 1
+
+    @pytest.mark.parametrize("blocking", ["SealedPortal", "IconPortal"])
+    def test_a_chain_split_across_graphs_is_not_followed(self, ds, blocking):
+        ds.backend.parse_into(
+            "urn:ext:ontology-a",
+            "<urn:ext:QuarantinePortal> <http://www.w3.org/2000/01/rdf-schema#subClassOf> "
+            "<urn:ext:MaintenancePortal> .",
+        )
+        ds.backend.parse_into(
+            "urn:ext:ontology-b",
+            "<urn:ext:MaintenancePortal> <http://www.w3.org/2000/01/rdf-schema#subClassOf> "
+            f"<urn:holonic:ontology:{blocking}> .",
+        )
+        ds.add_holon("urn:holon:s", "S")
+        ds.add_interior("urn:holon:s", "<urn:x> a <urn:T> .")
+        ds.add_holon("urn:holon:t", "T")
+        ds.add_portal(
+            "urn:portal:p",
+            "urn:holon:s",
+            "urn:holon:t",
+            COPY_ALL,
+            portal_type="urn:ext:QuarantinePortal",
+        )
+        assert [str(p.iri) for p in ds.find_path("urn:holon:s", "urn:holon:t")] == ["urn:portal:p"]
+        projected = ds.traverse_portal("urn:portal:p")
+        assert len(projected) == 1
+        projected, _ = ds.traverse("urn:holon:s", "urn:holon:t")
+        assert len(projected) == 1
+
+
+SEALED_SHAPE_MESSAGE = "SealedPortal should not carry a constructQuery"
+ICON_SHAPE_MESSAGE = "IconPortal should not carry a constructQuery"
+
+
+class TestPortalQueriesAgreeWithRegistryShapes:
+    """The traversal queries and ``cga-shapes.ttl`` select the same portals (holonic#71)."""
+
+    @pytest.fixture
+    def declared(self, ds):
+        """Every portal carries a query, so each sealed or icon shape reports its portal."""
+        ds.backend.parse_into(ds.registry_iri, SUBCLASS_AXIOMS)
+        ds.add_holon("urn:holon:src", "src")
+        portal_types = {
+            **SUBCLASS_PORTALS,
+            "sealed-exact": "cga:SealedPortal",
+            "icon-exact": "cga:IconPortal",
+            "transform": "cga:TransformPortal",
+            "unrelated": "urn:ext:AuditedPortal",
+        }
+        for name, portal_type in portal_types.items():
+            ds.add_holon(f"urn:holon:{name}", name)
+            ds.add_portal(
+                f"urn:portal:{name}",
+                "urn:holon:src",
+                f"urn:holon:{name}",
+                COPY_ALL,
+                portal_type=portal_type,
+            )
+        return ds
+
+    @staticmethod
+    def shape_focus_nodes(ds, message):
+        import pyshacl
+        from rdflib import Namespace
+
+        sh = Namespace("http://www.w3.org/ns/shacl#")
+        _, report, _ = pyshacl.validate(
+            ds.backend.get_graph(ds.registry_iri),
+            shacl_graph=ds.backend.get_graph("urn:holonic:ontology:cga-shapes"),
+            allow_infos=True,
+            allow_warnings=True,
+        )
+        return {
+            str(report.value(result, sh.focusNode))
+            for result in report.subjects(sh.resultMessage, None)
+            if message in str(report.value(result, sh.resultMessage))
+        }
+
+    @staticmethod
+    def asked(ds, query):
+        from rdflib import URIRef
+
+        from holonic import sparql as Q
+
+        portals = {str(r["portal"]) for r in ds.backend.query(Q.ALL_PORTALS)}
+        return {p for p in portals if ds.backend.ask(query, portal=URIRef(p))}
+
+    def test_sealed(self, declared):
+        from holonic import sparql as Q
+
+        expected = {
+            "urn:portal:sealed-exact",
+            "urn:portal:sealed-direct",
+            "urn:portal:sealed-indirect",
+        }
+        all_portals = {str(r["portal"]) for r in declared.backend.query(Q.ALL_PORTALS)}
+        traversable = {str(r["portal"]) for r in declared.backend.query(Q.TRAVERSABLE_PORTALS)}
+        assert self.shape_focus_nodes(declared, SEALED_SHAPE_MESSAGE) == expected
+        assert self.asked(declared, Q.IS_SEALED_PORTAL) == expected
+        assert all_portals - traversable == expected
+
+    def test_icon(self, declared):
+        from holonic import sparql as Q
+
+        expected = {
+            "urn:portal:icon-exact",
+            "urn:portal:icon-direct",
+            "urn:portal:icon-indirect",
+        }
+        assert self.shape_focus_nodes(declared, ICON_SHAPE_MESSAGE) == expected
+        assert self.asked(declared, Q.IS_ICON_PORTAL) == expected
+
+
 class TestCapabilityPortals:
     """Portals restricted to the capability they serve (holonic#57)."""
 

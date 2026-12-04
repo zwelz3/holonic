@@ -220,6 +220,25 @@ class TestFusekiPortalTraversability:
         projected, _ = ds.traverse("urn:holon:src", "urn:holon:a")
         assert len(projected) == 1
 
+    def test_subclass_declarations_hold(self, backend):
+        """Subclasses of sealed and icon portals, read through property paths (holonic#71)."""
+        from holonic import HolonicDataset
+        from holonic.model import SealedPortalError
+        from holonic.test.test_portal import add_subclass_fixture
+
+        ds = HolonicDataset(backend)
+        add_subclass_fixture(ds)
+
+        for name in ("sealed-direct", "sealed-indirect"):
+            assert ds.find_path("urn:holon:src", f"urn:holon:{name}") is None
+            with pytest.raises(SealedPortalError):
+                ds.traverse("urn:holon:src", f"urn:holon:{name}")
+        for name in ("icon-direct", "icon-indirect"):
+            path = ds.find_path("urn:holon:src", f"urn:holon:{name}")
+            assert [str(p.iri) for p in path] == [f"urn:portal:{name}"]
+            projected, _ = ds.traverse("urn:holon:src", f"urn:holon:{name}")
+            assert len(projected) == 0
+
 
 class TestFusekiPortalTemplates:
     """Template traversal, its provenance, and rollback hold on Fuseki (holonic#60)."""
