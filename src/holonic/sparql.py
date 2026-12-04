@@ -90,6 +90,17 @@ ASK {
                           cga:hasLayer))
         FILTER(?other != ?holon)
     }
+    graph ?registry {
+        ?other a cga:Holon .
+    }
+}
+"""
+
+HOLON_STATED_IN_GRAPH = """
+ASK {
+    graph ?graph {
+        ?holon ?p ?o .
+    }
 }
 """
 
