@@ -29,7 +29,9 @@ import logging
 from collections import deque
 from collections.abc import Iterable
 from dataclasses import replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
+
+from rdflib import BNode, Graph, Literal, URIRef
 
 from holonic import sparql as Q
 
@@ -63,6 +65,105 @@ def _split_prefixes(extra_ttl: str | None) -> tuple[str, str]:
     return prefixes, body
 
 
+def _capability_iris(capabilities: Iterable[str]) -> list[str]:
+    """Return ``capabilities`` as a list of IRIs safe to write as Turtle.
+
+    Raises:
+        TypeError: If ``capabilities`` is a single string.
+        ValueError: If a value is an rdflib ``Literal`` or ``BNode``, or an
+            unsafe IRI.
+    """
+    from holonic.client import _validate_iri
+
+    if isinstance(capabilities, str):
+        raise TypeError("capabilities takes an iterable of IRIs, not a single string")
+    iris = list(capabilities)
+    for capability in iris:
+        if isinstance(capability, Literal | BNode):
+            raise ValueError(
+                f"capabilities must hold IRIs, not the {type(capability).__name__} {capability!r}"
+            )
+        _validate_iri(capability, "capabilities")
+    return iris
+
+
+def _refuse_non_iri_capabilities(ttl: str) -> None:
+    """Raise ``ValueError`` if ``ttl`` states ``cga:servesCapability`` with a non-IRI value."""
+    from holonic.client import CGA
+
+    for subject, value in (
+        Graph().parse(data=ttl, format="turtle").subject_objects(CGA.servesCapability)
+    ):
+        if not isinstance(value, URIRef):
+            raise ValueError(
+                f"cga:servesCapability of <{subject}> must be an IRI, not {value.n3()}"
+            )
+
+
+def _paged(query: str, limit: int | None, offset: int | None) -> str:
+    """Put LIMIT and OFFSET where ``query`` marks ``#PAGE``."""
+    page = ""
+    if limit is not None:
+        page += f"LIMIT {int(limit)} "
+    if offset is not None:
+        page += f"OFFSET {int(offset)}"
+    return query.replace("#PAGE", page)
+
+
+_CGA_PORTAL = "urn:holonic:ontology:Portal"
+
+
+def _portal_type(types: set[str]) -> str | None:
+    """Return the smallest type IRI other than ``cga:Portal``, else ``cga:Portal`` or None."""
+    specific = {t for t in types if t != _CGA_PORTAL}
+    return min(specific or types, default=None)
+
+
+def _portal_infos(
+    rows: Iterable[dict[str, Any]],
+    *,
+    source_iri: str | None = None,
+    target_iri: str | None = None,
+) -> list[PortalInfo]:
+    """Fold discovery rows into one ``PortalInfo`` per portal, source, and target.
+
+    A row binds ``source`` unless ``source_iri`` is given, and ``target``
+    unless ``target_iri`` is given. Where rows bind several values,
+    ``label`` and ``construct_query`` take the smallest, ``portal_type``
+    takes :func:`_portal_type` of them, and ``capabilities`` holds all
+    ``served`` values, sorted. The list is sorted by portal IRI, then
+    source IRI, then target IRI.
+    """
+    edges: dict[tuple[str, str, str], dict[str, set[str]]] = {}
+    for r in rows:
+        edge = (
+            str(r["portal"]),
+            source_iri or str(r["source"]),
+            target_iri or str(r["target"]),
+        )
+        values = edges.setdefault(edge, {k: set() for k in ("label", "query", "type", "served")})
+        for key, column in (
+            ("label", "label"),
+            ("query", "query"),
+            ("type", "portalType"),
+            ("served", "served"),
+        ):
+            if r.get(column) is not None:
+                values[key].add(str(r[column]))
+    return [
+        PortalInfo(
+            iri=portal,
+            source_iri=source,
+            target_iri=target,
+            label=min(values["label"], default=None),
+            construct_query=min(values["query"], default=None),
+            portal_type=_portal_type(values["type"]),
+            capabilities=tuple(sorted(values["served"])),
+        )
+        for (portal, source, target), values in sorted(edges.items())
+    ]
+
+
 def _template_info(template_iri: str, row: dict) -> PortalTemplateInfo:
     return PortalTemplateInfo(
         iri=template_iri,
@@ -87,6 +188,7 @@ class PortalRegistry:
         construct_query: str | None = None,
         *,
         portal_type: str = "cga:TransformPortal",
+        capabilities: Iterable[str] = (),
         extra_ttl: str | None = None,
         label: str | None = None,
         graph_iri: str | None = None,
@@ -116,6 +218,9 @@ class PortalRegistry:
             ``"ext:NeuralPortal"``) or a full IRI. The caller is
             responsible for ensuring the type resolves to a declared
             class.
+        capabilities :
+            Capability IRIs the portal serves, each written as
+            ``cga:servesCapability``.
         extra_ttl :
             Additional Turtle triples appended verbatim to the portal
             block before parsing. Useful for portal subclasses that
@@ -133,6 +238,19 @@ class PortalRegistry:
         -------
         str
             The portal's IRI (same as the input, returned for chaining).
+
+        Raises:
+        ------
+        TypeError
+            If ``capabilities`` is a single string.
+        ValueError
+            If an IRI is unsafe, a capability is an rdflib ``Literal`` or
+            ``BNode``, or ``extra_ttl`` states ``cga:servesCapability`` with
+            a literal or blank node. Nothing is written.
+
+        .. versionchanged:: 0.9.0
+           Added ``capabilities``. Refuses a ``cga:servesCapability``
+           value that is not an IRI.
 
         Examples:
         --------
@@ -174,6 +292,7 @@ class PortalRegistry:
         _validate_iri(portal_iri, "portal_iri")
         _validate_iri(source_iri, "source_iri")
         _validate_iri(target_iri, "target_iri")
+        capability_iris = _capability_iris(capabilities)
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
         graph_iri = graph_iri or f"{source_iri}/boundary"
@@ -193,10 +312,13 @@ class PortalRegistry:
         if construct_query is not None:
             escaped_query = construct_query.replace("\\", "\\\\").replace('"', '\\"')
             ttl += f' ;\n                cga:constructQuery """{escaped_query}"""'
+        for capability in capability_iris:
+            ttl += f" ;\n                cga:servesCapability <{capability}>"
         ttl += " .\n"
 
         if extra_body.strip():
             ttl += extra_body + "\n"
+        _refuse_non_iri_capabilities(ttl)
 
         self._ds.backend.parse_into(graph_iri, ttl, "turtle")
         # Also ensure portal is visible from registry
@@ -228,9 +350,7 @@ class PortalRegistry:
         _validate_iri(template_iri, "template_iri")
         _validate_iri(holon_iri, "holon_iri")
         _validate_iri(source_iri, "source_iri")
-        capability_iris = list(capabilities)
-        for capability in capability_iris:
-            _validate_iri(capability, "capabilities")
+        capability_iris = _capability_iris(capabilities)
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
         graph_iri = graph_iri or f"{holon_iri}/boundary"
@@ -253,6 +373,7 @@ class PortalRegistry:
         ttl += " .\n"
         if extra_body.strip():
             ttl += extra_body + "\n"
+        _refuse_non_iri_capabilities(ttl)
 
         self._ds.backend.parse_into(graph_iri, ttl, "turtle")
         self._ds.backend.parse_into(self._ds.registry_iri, ttl, "turtle")
@@ -549,6 +670,11 @@ class PortalRegistry:
         rows = self._ds.backend.query(f"{Q.TRAVERSABLE_PORTALS}VALUES ?portal {{ {terms} }}\n")
         return {str(r["portal"]) for r in rows}
 
+    def _with_traversability(self, portals: list[PortalInfo]) -> list[PortalInfo]:
+        """Return ``portals`` with ``is_traversable`` set, in one query."""
+        traversable = self._traversable_among(p.iri for p in portals)
+        return [replace(p, is_traversable=p.iri in traversable) for p in portals]
+
     def iter_portals_from(
         self,
         source_iri: str,
@@ -558,6 +684,13 @@ class PortalRegistry:
         capability: str | None = None,
     ):
         """Yield portals originating from a holon.
+
+        Portals are yielded once per portal and target, ordered by portal
+        IRI and then target IRI. ``limit`` and ``offset`` count those
+        portals, not query rows.
+        Where a portal has several values, ``portal_type`` is the smallest
+        type IRI other than ``cga:Portal``, and ``label`` and
+        ``construct_query`` are the smallest values.
 
         Parameters
         ----------
@@ -575,7 +708,9 @@ class PortalRegistry:
 
         .. versionadded:: 0.5.0
         .. versionchanged:: 0.9.0
-           Added ``capability``.
+           Added ``capability``. Pages by portal and orders by IRI; a
+           portal with several types or labels was yielded once per
+           combination.
         """
         from holonic.client import _bind_iri
 
@@ -584,22 +719,8 @@ class PortalRegistry:
         if capability is not None:
             q = Q.FIND_PORTALS_FROM_SERVING
             bindings["capability"] = _bind_iri(capability, "capability")
-        if limit is not None:
-            q += f"\nLIMIT {int(limit)}"
-        if offset is not None:
-            q += f"\nOFFSET {int(offset)}"
-        rows = self._ds.backend.query(q, **bindings)
-        traversable = self._traversable_among(r["portal"] for r in rows)
-        for r in rows:
-            yield PortalInfo(
-                iri=r["portal"],
-                source_iri=source_iri,
-                target_iri=r["target"],
-                label=r.get("label"),
-                construct_query=r.get("query"),
-                portal_type=r.get("portalType"),
-                is_traversable=r["portal"] in traversable,
-            )
+        rows = self._ds.backend.query(_paged(q, limit, offset), **bindings)
+        yield from self._with_traversability(_portal_infos(rows, source_iri=source_iri))
 
     def find_portals_from(
         self,
@@ -627,6 +748,13 @@ class PortalRegistry:
     ):
         """Yield portals targeting a holon.
 
+        Portals are yielded once per portal and source, ordered by portal
+        IRI and then source IRI. ``limit`` and ``offset`` count those
+        portals, not query rows.
+        Where a portal has several values, ``portal_type`` is the smallest
+        type IRI other than ``cga:Portal``, and ``label`` and
+        ``construct_query`` are the smallest values.
+
         Parameters
         ----------
         limit :
@@ -639,26 +767,17 @@ class PortalRegistry:
         PortalInfo
 
         .. versionadded:: 0.5.0
+        .. versionchanged:: 0.9.0
+           Pages by portal and orders by IRI; a portal with several types
+           or labels was yielded once per combination.
         """
         from holonic.client import _bind_iri
 
-        q = Q.FIND_PORTALS_TO
-        if limit is not None:
-            q += f"\nLIMIT {int(limit)}"
-        if offset is not None:
-            q += f"\nOFFSET {int(offset)}"
-        rows = self._ds.backend.query(q, target=_bind_iri(target_iri, "target_iri"))
-        traversable = self._traversable_among(r["portal"] for r in rows)
-        for r in rows:
-            yield PortalInfo(
-                iri=r["portal"],
-                source_iri=r["source"],
-                target_iri=target_iri,
-                label=r.get("label"),
-                construct_query=r.get("query"),
-                portal_type=r.get("portalType"),
-                is_traversable=r["portal"] in traversable,
-            )
+        rows = self._ds.backend.query(
+            _paged(Q.FIND_PORTALS_TO, limit, offset),
+            target=_bind_iri(target_iri, "target_iri"),
+        )
+        yield from self._with_traversability(_portal_infos(rows, target_iri=target_iri))
 
     def find_portals_to(
         self,
@@ -692,19 +811,6 @@ class PortalRegistry:
             or self._ds.backend.ask(Q.IS_CLOSED_PORTAL, portal=portal)
         )
 
-    def _direct_portal_info(
-        self, source_iri: str, target_iri: str, row: dict, is_traversable: bool
-    ) -> PortalInfo:
-        return PortalInfo(
-            iri=row["portal"],
-            source_iri=source_iri,
-            target_iri=target_iri,
-            label=row.get("label"),
-            construct_query=row.get("query"),
-            portal_type=row.get("portalType"),
-            is_traversable=is_traversable,
-        )
-
     def find_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
         """Find a direct portal between two holons.  Returns None if none exists."""
         from holonic.client import _bind_iri
@@ -714,11 +820,10 @@ class PortalRegistry:
             source=_bind_iri(source_iri, "source_iri"),
             target=_bind_iri(target_iri, "target_iri"),
         )
-        if not rows:
+        portals = _portal_infos(rows, source_iri=source_iri, target_iri=target_iri)
+        if not portals:
             return None
-        return self._direct_portal_info(
-            source_iri, target_iri, rows[0], self.is_traversable(rows[0]["portal"])
-        )
+        return replace(portals[0], is_traversable=self.is_traversable(portals[0].iri))
 
     def find_traversable_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
         """Find a direct portal between two holons that traversal does not refuse.
@@ -735,13 +840,9 @@ class PortalRegistry:
             source=_bind_iri(source_iri, "source_iri"),
             target=_bind_iri(target_iri, "target_iri"),
         )
-        checked: set[str] = set()
-        for r in rows:
-            if r["portal"] in checked:
-                continue
-            checked.add(r["portal"])
-            if self.is_traversable(r["portal"]):
-                return self._direct_portal_info(source_iri, target_iri, r, True)
+        for portal in _portal_infos(rows, source_iri=source_iri, target_iri=target_iri):
+            if self.is_traversable(portal.iri):
+                return portal
         return None
 
     def find_path(
@@ -760,7 +861,8 @@ class PortalRegistry:
         unless ``include_blocked`` is True. A subclass is recognized when a
         graph in the store states its ``rdfs:subClassOf`` chain.
         With ``capability``, every portal on the path declares
-        ``cga:servesCapability`` that capability IRI. Each portal's
+        ``cga:servesCapability`` that capability IRI in a graph that
+        states the source and target the path uses. Each portal's
         ``is_traversable`` is False where ``include_blocked`` let the path
         cross a blocked portal.
 
@@ -770,28 +872,20 @@ class PortalRegistry:
         """
         from holonic.client import _bind_iri
 
-        serving: set[str] | None = None
-        if capability is not None:
-            serving = {
-                str(r["portal"])
-                for r in self._ds.backend.query(
-                    Q.PORTALS_SERVING_CAPABILITY,
-                    capability=_bind_iri(capability, "capability"),
-                )
-            }
+        wanted = None if capability is None else str(_bind_iri(capability, "capability"))
+        served: dict[tuple[str, str, str], set[str]] = {}
+        for r in self._ds.backend.query(Q.PORTAL_CAPABILITIES):
+            edge = (str(r["portal"]), str(r["source"]), str(r["target"]))
+            served.setdefault(edge, set()).add(str(r["capability"]))
         rows = self._ds.backend.query(Q.ALL_PORTALS if include_blocked else Q.TRAVERSABLE_PORTALS)
         adj: dict[str, list[PortalInfo]] = {}
-        for r in rows:
-            if serving is not None and str(r["portal"]) not in serving:
+        for found in _portal_infos(rows):
+            capabilities = served.get((found.iri, found.source_iri, found.target_iri), set())
+            if wanted is not None and wanted not in capabilities:
                 continue
-            p = PortalInfo(
-                iri=r["portal"],
-                source_iri=r["source"],
-                target_iri=r["target"],
-                label=r.get("label"),
-                portal_type=r.get("portalType"),
+            adj.setdefault(found.source_iri, []).append(
+                replace(found, capabilities=tuple(sorted(capabilities)))
             )
-            adj.setdefault(p.source_iri, []).append(p)
 
         # BFS
         queue: deque[tuple[str, list[PortalInfo]]] = deque([(source_iri, [])])

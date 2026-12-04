@@ -140,8 +140,14 @@ class PortalInfo(_DictMixin):
     types ``cga:SealedPortal`` or a subclass of it, or marks
     ``cga:isTraversable false``.
 
+    ``capabilities`` holds the IRIs the portal declares with
+    ``cga:servesCapability`` in a graph that states this source and
+    target, sorted. Where a portal has several values, ``portal_type`` is
+    the smallest type IRI other than ``cga:Portal``, and ``label`` and
+    ``construct_query`` are the smallest values.
+
     .. versionchanged:: 0.9.0
-       Added ``is_traversable``.
+       Added ``is_traversable`` and ``capabilities``.
     """
 
     iri: str
@@ -151,6 +157,7 @@ class PortalInfo(_DictMixin):
     construct_query: str | None = None
     portal_type: str | None = None
     is_traversable: bool = True
+    capabilities: tuple[str, ...] = ()
 
     def __repr__(self) -> str:
         lbl = self.label or self.iri.rsplit(":", 1)[-1]

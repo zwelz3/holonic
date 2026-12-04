@@ -1,8 +1,10 @@
 """Tests for portal discovery, traversal, and path finding."""
 
 import pytest
+from rdflib import BNode, Literal
 
-from holonic.model import SealedPortalError
+from holonic._portals import _portal_infos
+from holonic.model import PortalInfo, SealedPortalError
 
 
 class TestPortalDiscovery:
@@ -597,7 +599,7 @@ class TestTraversabilityQueryCount:
         counts = count_backend_reads(mixed, monkeypatch)
         path = mixed.find_path("urn:holon:leaf-0", f"urn:holon:leaf-{n}", include_blocked=True)
         assert {str(p.iri): p.is_traversable for p in path} == self.expected("hop", range(n))
-        assert counts == {"query": 2, "ask": 0}
+        assert counts == {"query": 3, "ask": 0}
 
 
 EXT_ONTOLOGY = "urn:ext:ontology"
@@ -936,6 +938,265 @@ class TestCapabilityPortals:
             capabilities.find_path("urn:holon:src", "urn:holon:work", capability="urn:cap:none")
             is None
         )
+
+
+CGA = "urn:holonic:ontology:"
+CGA_PORTAL = f"{CGA}Portal"
+SERVES = f"<{CGA}servesCapability>"
+
+
+def states(ds, graph_iri, triple):
+    return ds.backend.ask(f"ASK {{ GRAPH <{graph_iri}> {{ {triple} }} }}")
+
+
+class TestCapabilityDeclarations:
+    """Capabilities checked on write and matched per declaration (holonic#72)."""
+
+    COPY_ALL = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+    SRC = "urn:holon:src"
+
+    @pytest.fixture
+    def holons(self, ds):
+        for name in ("src", "a", "b"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        return ds
+
+    def declare(self, ds, method, **kwargs):
+        """Declare ``urn:portal:p`` from ``src`` as a portal or a template."""
+        if method == "add_portal":
+            ds.add_portal("urn:portal:p", self.SRC, "urn:holon:a", self.COPY_ALL, **kwargs)
+        else:
+            ds.add_portal_template("urn:portal:p", "urn:holon:a", self.SRC, self.COPY_ALL, **kwargs)
+
+    def nothing_written(self, ds):
+        return not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:p> ?p ?o } }")
+
+    def test_add_portal_writes_capabilities_to_boundary_and_registry(self, holons):
+        holons.add_portal(
+            "urn:portal:p",
+            self.SRC,
+            "urn:holon:a",
+            self.COPY_ALL,
+            capabilities=["urn:cap:x", "urn:cap:y"],
+        )
+        for graph in (f"{self.SRC}/boundary", holons.registry_iri):
+            for capability in ("urn:cap:x", "urn:cap:y"):
+                assert states(holons, graph, f"<urn:portal:p> {SERVES} <{capability}>")
+        found = holons.find_portals_from(self.SRC, capability="urn:cap:y")
+        assert [str(p.iri) for p in found] == ["urn:portal:p"]
+
+    @pytest.mark.parametrize("value", [Literal("urn:cap:x"), BNode()])
+    @pytest.mark.parametrize("method", ["add_portal", "add_portal_template"])
+    def test_a_capability_that_is_not_an_iri_is_refused(self, holons, method, value):
+        with pytest.raises(ValueError, match="capabilities"):
+            self.declare(holons, method, capabilities=[value])
+        assert self.nothing_written(holons)
+
+    @pytest.mark.parametrize("method", ["add_portal", "add_portal_template"])
+    def test_a_single_string_for_capabilities_is_refused(self, holons, method):
+        with pytest.raises(TypeError, match="iterable"):
+            self.declare(holons, method, capabilities="urn:cap:x")
+        assert self.nothing_written(holons)
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            '"urn:cap:x"',
+            '"urn:cap:x"^^<http://www.w3.org/2001/XMLSchema#anyURI>',
+            "[ a cga:Capability ]",
+        ],
+    )
+    @pytest.mark.parametrize("method", ["add_portal", "add_portal_template"])
+    def test_a_capability_in_extra_ttl_that_is_not_an_iri_is_refused(self, holons, method, value):
+        extra_ttl = f"<urn:portal:p> cga:servesCapability <urn:cap:ok>, {value} ."
+        with pytest.raises(ValueError, match="servesCapability"):
+            self.declare(holons, method, extra_ttl=extra_ttl)
+        assert self.nothing_written(holons)
+
+    def test_capability_path_uses_only_the_declaration_that_serves_it(self, holons):
+        holons.add_portal(
+            "urn:portal:p",
+            self.SRC,
+            "urn:holon:a",
+            self.COPY_ALL,
+            extra_ttl=f"<urn:portal:p> {SERVES} <urn:cap:c> .",
+        )
+        holons.backend.parse_into(
+            "urn:graph:elsewhere",
+            "<urn:portal:p> <urn:holonic:ontology:sourceHolon> <urn:holon:src> ;"
+            " <urn:holonic:ontology:targetHolon> <urn:holon:b> .",
+            "turtle",
+        )
+        assert holons.find_path(self.SRC, "urn:holon:b", capability="urn:cap:c") is None
+        to_a = holons.find_path(self.SRC, "urn:holon:a", capability="urn:cap:c")
+        assert [p.target_iri for p in to_a] == ["urn:holon:a"]
+        serving = holons.find_portals_from(self.SRC, capability="urn:cap:c")
+        assert [p.target_iri for p in serving] == ["urn:holon:a"]
+        assert [p.target_iri for p in holons.find_path(self.SRC, "urn:holon:b")] == ["urn:holon:b"]
+
+    def test_traverse_path_crosses_only_the_declaration_that_serves_the_capability(self, holons):
+        holons.add_portal(
+            "urn:portal:p",
+            self.SRC,
+            "urn:holon:a",
+            self.COPY_ALL,
+            extra_ttl=f"<urn:portal:p> {SERVES} <urn:cap:c> .",
+        )
+        holons.backend.parse_into(
+            "urn:graph:elsewhere",
+            "<urn:portal:p> <urn:holonic:ontology:sourceHolon> <urn:holon:src> ;"
+            " <urn:holonic:ontology:targetHolon> <urn:holon:b> .",
+            "turtle",
+        )
+        holons.add_interior(self.SRC, "<urn:x> a <urn:T> .")
+        with pytest.raises(ValueError, match="No path"):
+            holons.traverse_path(self.SRC, "urn:holon:b", capability="urn:cap:c", validate=False)
+        assert not holons.backend.graph_exists("urn:holon:b/interior")
+
+    def test_portal_info_lists_the_capabilities_its_declaration_serves(self, holons):
+        holons.add_portal(
+            "urn:portal:1",
+            self.SRC,
+            "urn:holon:a",
+            self.COPY_ALL,
+            extra_ttl=f"<urn:portal:1> {SERVES} <urn:cap:y>, <urn:cap:x> .",
+        )
+        holons.add_portal("urn:portal:2", "urn:holon:a", "urn:holon:b", self.COPY_ALL)
+        holons.add_interior("urn:holon:b", f"<urn:portal:2> {SERVES} <urn:cap:z> .")
+        holons.backend.parse_into(
+            holons.registry_iri, f'<urn:portal:1> {SERVES} "urn:cap:w" .', "turtle"
+        )
+        served = ("urn:cap:x", "urn:cap:y")
+        assert [p.capabilities for p in holons.find_portals_from(self.SRC)] == [served]
+        assert [p.capabilities for p in holons.iter_portals_from(self.SRC)] == [served]
+        assert [p.capabilities for p in holons.find_portals_to("urn:holon:a")] == [served]
+        assert [p.capabilities for p in holons.iter_portals_to("urn:holon:a")] == [served]
+        assert holons.find_portal(self.SRC, "urn:holon:a").capabilities == served
+        path = holons.find_path(self.SRC, "urn:holon:b")
+        assert [p.capabilities for p in path] == [served, ()]
+        serving_x = holons.find_portals_from(self.SRC, capability="urn:cap:x")
+        assert [p.capabilities for p in serving_x] == [served]
+
+    def test_portal_info_serves_no_capability_by_default(self):
+        assert PortalInfo("urn:portal:p", "urn:holon:s", "urn:holon:t").capabilities == ()
+
+    def test_portals_from_a_holon_page_by_portal(self, holons):
+        holons.add_portal(
+            "urn:portal:1",
+            self.SRC,
+            "urn:holon:a",
+            self.COPY_ALL,
+            extra_ttl=f"<urn:portal:1> a <urn:ex:Special> ; {SERVES} <urn:cap:x>, <urn:cap:y> .",
+        )
+        holons.add_portal(
+            "urn:portal:2",
+            self.SRC,
+            "urn:holon:b",
+            self.COPY_ALL,
+            extra_ttl=f"<urn:portal:2> {SERVES} <urn:cap:x> .",
+        )
+        assert [str(p.iri) for p in holons.find_portals_from(self.SRC)] == [
+            "urn:portal:1",
+            "urn:portal:2",
+        ]
+        for capability in (None, "urn:cap:x"):
+            pages = [
+                holons.find_portals_from(self.SRC, limit=1, offset=n, capability=capability)
+                for n in (0, 1, 2)
+            ]
+            assert [[str(p.iri) for p in page] for page in pages] == [
+                ["urn:portal:1"],
+                ["urn:portal:2"],
+                [],
+            ]
+
+    def test_portals_to_a_holon_page_by_portal(self, holons):
+        holons.add_portal(
+            "urn:portal:1",
+            self.SRC,
+            "urn:holon:b",
+            self.COPY_ALL,
+            extra_ttl="<urn:portal:1> a <urn:ex:Special> .",
+        )
+        holons.add_portal("urn:portal:2", "urn:holon:a", "urn:holon:b", self.COPY_ALL)
+        assert [str(p.iri) for p in holons.find_portals_to("urn:holon:b")] == [
+            "urn:portal:1",
+            "urn:portal:2",
+        ]
+        pages = [holons.find_portals_to("urn:holon:b", limit=1, offset=n) for n in (0, 1, 2)]
+        assert [[str(p.iri) for p in page] for page in pages] == [
+            ["urn:portal:1"],
+            ["urn:portal:2"],
+            [],
+        ]
+
+    def test_discovery_orders_portals_by_iri(self, holons):
+        for portal, source, target in (
+            ("urn:portal:c", self.SRC, "urn:holon:b"),
+            ("urn:portal:a", self.SRC, "urn:holon:b"),
+            ("urn:portal:b", "urn:holon:a", "urn:holon:b"),
+            ("urn:portal:a", self.SRC, "urn:holon:a"),
+        ):
+            holons.add_portal(portal, source, target, self.COPY_ALL)
+        from_src = holons.find_portals_from(self.SRC)
+        into_b = holons.find_portals_to("urn:holon:b")
+        assert [(str(p.iri), p.target_iri) for p in from_src] == [
+            ("urn:portal:a", "urn:holon:a"),
+            ("urn:portal:a", "urn:holon:b"),
+            ("urn:portal:c", "urn:holon:b"),
+        ]
+        assert [(str(p.iri), p.source_iri) for p in into_b] == [
+            ("urn:portal:a", self.SRC),
+            ("urn:portal:b", "urn:holon:a"),
+            ("urn:portal:c", self.SRC),
+        ]
+
+    def test_folded_portals_are_sorted_whatever_the_row_order(self):
+        rows = [
+            {"portal": "urn:portal:b", "source": "urn:holon:s", "target": "urn:holon:t"},
+            {"portal": "urn:portal:a", "source": "urn:holon:s", "target": "urn:holon:u"},
+            {"portal": "urn:portal:a", "source": "urn:holon:s", "target": "urn:holon:t"},
+        ]
+        for ordered in (rows, rows[::-1]):
+            assert [(p.iri, p.target_iri) for p in _portal_infos(ordered)] == [
+                ("urn:portal:a", "urn:holon:t"),
+                ("urn:portal:a", "urn:holon:u"),
+                ("urn:portal:b", "urn:holon:t"),
+            ]
+
+    def test_folded_fields_do_not_depend_on_the_row_order(self):
+        edge = {"portal": "urn:portal:p", "source": "urn:holon:s", "target": "urn:holon:t"}
+        rows = [
+            {**edge, "portalType": CGA_PORTAL, "label": "zeta", "query": "Q2"},
+            {**edge, "portalType": f"{CGA}TransformPortal", "label": "alpha", "query": "Q1"},
+            {**edge, "portalType": "urn:ex:Special"},
+        ]
+        for ordered in (rows, rows[::-1]):
+            (portal,) = _portal_infos(ordered)
+            assert (portal.portal_type, portal.label, portal.construct_query) == (
+                "urn:ex:Special",
+                "alpha",
+                "Q1",
+            )
+        (only_base,) = _portal_infos([{**edge, "portalType": CGA_PORTAL}])
+        assert only_base.portal_type == CGA_PORTAL
+
+    def test_a_portal_typed_portal_and_sealed_reports_sealed(self, holons):
+        holons.add_portal(
+            "urn:portal:p",
+            self.SRC,
+            "urn:holon:a",
+            portal_type="cga:SealedPortal",
+            label="zeta",
+            extra_ttl='<urn:portal:p> a cga:Portal ; rdfs:label "alpha" .',
+        )
+        found = [
+            *holons.find_portals_from(self.SRC),
+            *holons.find_portals_to("urn:holon:a"),
+            holons.find_portal(self.SRC, "urn:holon:a"),
+            *holons.find_path(self.SRC, "urn:holon:a", include_blocked=True),
+        ]
+        assert {(p.portal_type, p.label) for p in found} == {(f"{CGA}SealedPortal", "alpha")}
 
 
 TEMPLATE = "urn:template:records"

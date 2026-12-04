@@ -1297,6 +1297,7 @@ class HolonicDataset:
         construct_query: str | None = None,
         *,
         portal_type: str = "cga:TransformPortal",
+        capabilities: Iterable[str] = (),
         extra_ttl: str | None = None,
         label: str | None = None,
         graph_iri: str | None = None,
@@ -1326,6 +1327,11 @@ class HolonicDataset:
             ``"ext:NeuralPortal"``) or a full IRI. The caller is
             responsible for ensuring the type resolves to a declared
             class.
+        capabilities :
+            Capability IRIs the portal serves, each written as
+            ``cga:servesCapability``. :meth:`find_path` and
+            :meth:`find_portals_from` take ``capability`` to restrict
+            discovery to the portals serving one.
         extra_ttl :
             Additional Turtle triples appended verbatim to the portal
             block before parsing. Useful for portal subclasses that
@@ -1343,6 +1349,19 @@ class HolonicDataset:
         -------
         str
             The portal's IRI (same as the input, returned for chaining).
+
+        Raises:
+        ------
+        TypeError
+            If ``capabilities`` is a single string.
+        ValueError
+            If an IRI is unsafe, a capability is an rdflib ``Literal`` or
+            ``BNode``, or ``extra_ttl`` states ``cga:servesCapability``
+            with a literal or blank node. Nothing is written.
+
+        .. versionchanged:: 0.9.0
+           Added ``capabilities``. Refuses a ``cga:servesCapability``
+           value that is not an IRI.
 
         Examples:
         --------
@@ -1385,6 +1404,7 @@ class HolonicDataset:
             target_iri,
             construct_query,
             portal_type=portal_type,
+            capabilities=capabilities,
             extra_ttl=extra_ttl,
             label=label,
             graph_iri=graph_iri,
@@ -1493,9 +1513,13 @@ class HolonicDataset:
 
         Raises:
         ------
+        TypeError
+            If ``capabilities`` is a single string.
         ValueError
-            If an IRI is unsafe or ``source_layer`` is neither a prefixed
-            name nor a safe IRI.
+            If an IRI is unsafe, ``source_layer`` is neither a prefixed
+            name nor a safe IRI, a capability is an rdflib ``Literal`` or
+            ``BNode``, or ``extra_ttl`` states ``cga:servesCapability``
+            with a literal or blank node. Nothing is written.
 
         .. versionadded:: 0.9.0
         """
@@ -1562,6 +1586,13 @@ class HolonicDataset:
     ):
         """Yield portals originating from a holon.
 
+        Portals are yielded once per portal and target, ordered by portal
+        IRI and then target IRI. ``limit`` and ``offset`` count those
+        portals, not query rows.
+        Where a portal has several values, ``portal_type`` is the smallest
+        type IRI other than ``cga:Portal``, and ``label`` and
+        ``construct_query`` are the smallest values.
+
         Parameters
         ----------
         limit :
@@ -1570,7 +1601,8 @@ class HolonicDataset:
             Number of portals to skip.
         capability :
             If given, yield only portals declaring
-            ``cga:servesCapability`` this capability IRI.
+            ``cga:servesCapability`` this capability IRI in a graph that
+            states the source and target.
 
         Yields:
         ------
@@ -1578,7 +1610,9 @@ class HolonicDataset:
 
         .. versionadded:: 0.5.0
         .. versionchanged:: 0.9.0
-           Added ``capability``.
+           Added ``capability``. Pages by portal and orders by IRI; a
+           portal with several types or labels was yielded once per
+           combination.
         """
         return self._portals.iter_portals_from(
             source_iri, limit=limit, offset=offset, capability=capability
@@ -1595,11 +1629,12 @@ class HolonicDataset:
         """Discover portals originating from a holon.  Pure SPARQL.
 
         Returns a materialized list. For lazy iteration, use
-        :meth:`iter_portals_from`. With ``capability``, only portals
-        declaring ``cga:servesCapability`` that capability IRI are returned.
+        :meth:`iter_portals_from`, whose ordering and paging this
+        follows. With ``capability``, only portals declaring
+        ``cga:servesCapability`` that capability IRI are returned.
 
         .. versionchanged:: 0.9.0
-           Added ``capability``.
+           Added ``capability``. Pages by portal rather than by query row.
         """
         return self._portals.find_portals_from(
             source_iri, limit=limit, offset=offset, capability=capability
@@ -1614,6 +1649,13 @@ class HolonicDataset:
     ):
         """Yield portals targeting a holon.
 
+        Portals are yielded once per portal and source, ordered by portal
+        IRI and then source IRI. ``limit`` and ``offset`` count those
+        portals, not query rows.
+        Where a portal has several values, ``portal_type`` is the smallest
+        type IRI other than ``cga:Portal``, and ``label`` and
+        ``construct_query`` are the smallest values.
+
         Parameters
         ----------
         limit :
@@ -1626,6 +1668,9 @@ class HolonicDataset:
         PortalInfo
 
         .. versionadded:: 0.5.0
+        .. versionchanged:: 0.9.0
+           Pages by portal and orders by IRI; a portal with several types
+           or labels was yielded once per combination.
         """
         return self._portals.iter_portals_to(target_iri, limit=limit, offset=offset)
 
@@ -1639,7 +1684,10 @@ class HolonicDataset:
         """Discover portals targeting a holon.  Pure SPARQL.
 
         Returns a materialized list. For lazy iteration, use
-        :meth:`iter_portals_to`.
+        :meth:`iter_portals_to`, whose ordering and paging this follows.
+
+        .. versionchanged:: 0.9.0
+           Pages by portal rather than by query row.
         """
         return self._portals.find_portals_to(target_iri, limit=limit, offset=offset)
 
@@ -1670,7 +1718,8 @@ class HolonicDataset:
             it to discover a route rather than to follow one.
         capability :
             If given, every portal on the path declares
-            ``cga:servesCapability`` this capability IRI.
+            ``cga:servesCapability`` this capability IRI in a graph that
+            states the source and target the path uses.
 
         Each portal's ``is_traversable`` is False where ``include_blocked``
         let the path cross a blocked portal.

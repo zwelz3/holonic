@@ -225,6 +225,23 @@ All notable changes to this project will be documented in this file.
   holon's binding. A kept graph loses a `cga:graphRole` value that no
   remaining holon's binding backs. With `metadata_updates="eager"`, the
   metadata of each surviving graph that held a removed portal is refreshed.
+- **Capabilities are checked on write and matched per portal declaration**
+  ([#72](https://github.com/zwelz3/holonic/issues/72), R4.2, R4.6).
+  `add_portal` takes `capabilities`, an iterable of IRIs written as
+  `cga:servesCapability`, as `add_portal_template` does. Both methods raise
+  `ValueError` and write nothing when a capability, or a
+  `cga:servesCapability` value stated in `extra_ttl`, is a literal or a blank
+  node. A literal value was written before and then never matched.
+  `find_path(capability=...)` crosses a portal only between the source and
+  target of a declaration that serves the capability. It filtered by portal
+  IRI, so a portal declared twice with different targets crossed both.
+  `PortalInfo.capabilities` lists the capability IRIs each portal declares.
+  `find_portals_from` and `find_portals_to` order portals by IRI and apply
+  `limit` and `offset` to portals. A portal with two types took two places in
+  a page and was returned twice. Of several types, labels, or queries, a
+  `PortalInfo` reports the smallest type IRI other than `cga:Portal` and the
+  smallest label and query. `sparql.PORTAL_CAPABILITIES` replaces
+  `sparql.PORTALS_SERVING_CAPABILITY` (D-0.9.0-10).
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
   matched severities by suffix and dropped any result it could not classify,

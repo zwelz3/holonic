@@ -428,7 +428,12 @@ class TestServesCapabilityShape:
             source_iri="urn:holon:a",
             target_iri="urn:holon:b",
             portal_type="cga:IconPortal",
-            extra_ttl=extra_ttl,
+        )
+        ds.backend.parse_into(
+            ds.registry_iri,
+            "@prefix cga: <urn:holonic:ontology:> .\n"
+            "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n" + extra_ttl,
+            "turtle",
         )
         conforms, _graph, text = pyshacl.validate(
             ds.backend.get_graph(ds.registry_iri),
