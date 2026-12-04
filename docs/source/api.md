@@ -225,10 +225,10 @@ source_layer=None, capabilities=(), ...)` writes it to the boundary
 graph of `holon_iri`, the holon that offers it, and mirrors it into the
 registry. `traverse_template(iri, target_iri, ...)` takes the same
 keywords as `traverse()`: it runs the query against the source, injects
-into the target, validates, rolls back on breach, and records an activity
-that names the template. Nothing is written to the source holon's graphs,
-so concurrent traversals into per-run target holons leave no portals
-behind. `find_portal_templates(capability=)` and
+into the target, validates, rolls back on breach, and records an
+activity that names the template. Nothing is written to the source
+holon's graphs, so concurrent traversals into per-run target holons
+leave no portals behind. `find_portal_templates(capability=)` and
 `get_portal_template(iri)` discover templates, and
 `remove_portal_template(iri)` removes one. Templates are not portals:
 `find_path()` and the `find_portals_*()` methods never return them,
@@ -238,13 +238,13 @@ an IRI already declared as a template or a portal, `add_portal()` raises
 `ValueError` for an IRI already declared as a template, and
 `add_portal_template()` records
 `<holon_iri> cga:offersTemplate <template>` in the registry.
-`remove_holon()` removes a template whose source is the removed holon and
-every template the registry records the removed holon as offering, from
-every graph. A template declared in a layer graph `remove_holon()`
-deletes is treated as `remove_layer()` treats it.
-`traverse_template()` raises `SealedPortalError` for a template typed `cga:SealedPortal` or marked
-`cga:isTraversable false`, and `ValueError` for one typed
-`cga:IconPortal`.
+`remove_holon()` removes a template whose source is the removed holon
+and every template the registry records the removed holon as offering,
+from every graph. A template declared in a layer graph `remove_holon()`
+deletes is treated as `remove_layer()` treats it. `traverse_template()`
+raises `SealedPortalError` for a template typed `cga:SealedPortal` or a
+subclass of it, or marked `cga:isTraversable false`, and `ValueError`
+for one typed `cga:IconPortal` or a subclass of it.
 
 **Traversal provenance (0.9.0).** A traversal activity, by portal or
 template, records `prov:used` both the source holon and the

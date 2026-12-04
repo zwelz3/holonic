@@ -603,7 +603,14 @@ class TestPortalTemplateShape:
         assert "PortalTemplate must not be typed a portal" in text
         assert self._violations_on_template(report, SH.NotConstraintComponent)
 
-    @pytest.mark.parametrize("value", ['"urn:template:t"', "<urn:template:missing>"])
+    @pytest.mark.parametrize(
+        "value",
+        [
+            '"urn:template:t"',
+            "<urn:template:missing>",
+            "[ a <urn:holonic:ontology:PortalTemplate> ]",
+        ],
+    )
     def test_offering_a_non_template_is_a_violation(self, loaded_ds, value):
         self._add_template(loaded_ds)
         loaded_ds.backend.parse_into(

@@ -759,6 +759,7 @@ class TestCapabilityPortals:
 TEMPLATE = "urn:template:records"
 TEMPLATE_QUERY = "CONSTRUCT { ?r a <urn:ex:Input> } WHERE { ?r a <urn:ex:Record> }"
 PROV = "http://www.w3.org/ns/prov#"
+SUBCLASS_OF = "<http://www.w3.org/2000/01/rdf-schema#subClassOf>"
 OFFERS = "urn:holonic:ontology:offersTemplate"
 
 
@@ -1026,8 +1027,14 @@ class TestPortalTemplates:
         "declaration,error,declared_not_traversable",
         [
             ("a cga:SealedPortal", SealedPortalError, False),
+            (
+                f"a <urn:ext:Locked> . <urn:ext:Locked> {SUBCLASS_OF} cga:SealedPortal",
+                SealedPortalError,
+                False,
+            ),
             ("cga:isTraversable false", SealedPortalError, True),
             ("a cga:IconPortal", ValueError, None),
+            (f"a <urn:ext:Badge> . <urn:ext:Badge> {SUBCLASS_OF} cga:IconPortal", ValueError, None),
         ],
     )
     def test_blocking_declaration_stops_traversal(

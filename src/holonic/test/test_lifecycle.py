@@ -1203,6 +1203,9 @@ class TestRegistryMirrorRule:
 
         assert ds.find_portal_templates() == []
         assert not registry_triples_about(ds, "urn:tmpl:T2")
+        assert not ds.backend.ask(f"""
+            ASK {{ GRAPH <{REGISTRY}> {{ ?holon <{CGA}offersTemplate> <urn:tmpl:T2> }} }}
+        """)
         with pytest.raises(ValueError, match="not found"):
             ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
         assert not ds.backend.graph_exists("urn:holon:run/interior")
