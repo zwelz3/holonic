@@ -516,3 +516,30 @@ class TestFusekiTraversalNamedSpecifications:
 
         assert templated.rollback_traversal("urn:prov:traversal:legacy") == 2
         assert graph_triples(templated, "urn:holon:run-1/interior") == set()
+
+
+class TestFusekiRemoveHolonSharingScope:
+    """Only a holon typed in the registry keeps a shared layer graph on Fuseki (holonic#68)."""
+
+    def test_stray_bindings_keep_nothing_and_policy_goes_with_the_holon(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import (
+            CGA,
+            REGISTRY,
+            TestRemoveHolonSharedLayer,
+            add_stray_bindings_fixture,
+            statements_about,
+        )
+
+        policy = TestRemoveHolonSharedLayer.POLICY
+        ds = HolonicDataset(backend)
+        add_stray_bindings_fixture(ds)
+
+        ds.remove_holon("urn:holon:v1")
+        assert not statements_about(ds, "urn:holon:v1", policy)
+        assert statements_about(ds, "urn:holon:v2", policy) == {(f"{CGA}permitsType", "urn:Kept")}
+        assert not ds.backend.graph_exists("urn:graph:extra")
+
+        ds.remove_holon("urn:holon:v2")
+        assert not ds.backend.graph_exists(policy)
+        assert not statements_about(ds, policy, REGISTRY)

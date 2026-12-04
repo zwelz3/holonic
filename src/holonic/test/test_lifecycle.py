@@ -560,3 +560,206 @@ class TestRemoveHolonSharedLayer:
         self._two_holons_sharing_a_boundary(ds)
         ds.remove_holon("urn:holon:v1")
         assert ds.get_graph_metadata(self.POLICY) is None
+
+
+CGA = "urn:holonic:ontology:"
+REGISTRY = "urn:holarchy:registry"
+
+
+def add_stray_bindings_fixture(ds):
+    """Two holons share a boundary that only they register in the registry.
+
+    The shared boundary also holds a binding by an unregistered subject and
+    a policy triple about ``urn:holon:v1``. A third holon's interior binds
+    ``urn:holon:v1`` to the shared boundary, and ``urn:holon:v1`` binds an
+    extra graph with ``cga:hasLayer``.
+    """
+    policy = TestRemoveHolonSharedLayer.POLICY
+    for name in ("v1", "v2"):
+        holon = ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_boundary(holon, TestRemoveHolonSharedLayer.SHAPES, graph_iri=policy)
+    ds.backend.parse_into(
+        policy,
+        f"""
+        <urn:holon:unregistered> <{CGA}hasBoundary> <{policy}> .
+        <urn:holon:v1> <{CGA}permitsType> <urn:Aux> .
+        <urn:holon:v2> <{CGA}permitsType> <urn:Kept> .
+        """,
+    )
+    ds.add_holon("urn:holon:archive", "archive")
+    ds.add_interior("urn:holon:archive", f"<urn:holon:v1> <{CGA}hasBoundary> <{policy}> .")
+    ds.backend.parse_into(REGISTRY, f"<urn:holon:v1> <{CGA}hasLayer> <urn:graph:extra> .")
+    ds.backend.parse_into("urn:graph:extra", "<urn:s> <urn:p> <urn:o> .")
+
+
+def statements_about(ds, subject, graph_iri):
+    rows = ds.query(f"SELECT ?p ?o WHERE {{ GRAPH <{graph_iri}> {{ <{subject}> ?p ?o }} }}")
+    return {(str(r["p"]), str(r["o"])) for r in rows}
+
+
+class TestRemoveHolonSharingScope:
+    """Only a holon typed in the registry keeps a shared layer graph (#68)."""
+
+    POLICY = TestRemoveHolonSharedLayer.POLICY
+
+    def _binding(self, holon, predicate="hasBoundary", graph_iri=POLICY):
+        return f"<{holon}> <{CGA}{predicate}> <{graph_iri}> ."
+
+    def test_a_binding_in_another_holons_interior_does_not_keep_the_graph(self, ds):
+        add_stray_bindings_fixture(ds)
+        ds.remove_holon("urn:holon:v1")
+        ds.remove_holon("urn:holon:v2")
+        assert not ds.backend.graph_exists(self.POLICY)
+        assert not statements_about(ds, self.POLICY, REGISTRY)
+
+    def test_a_binding_in_the_graph_itself_does_not_keep_it(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_boundary("urn:holon:a", "", graph_iri=self.POLICY)
+        ds.backend.parse_into(self.POLICY, self._binding(self.POLICY))
+        ds.remove_holon("urn:holon:a")
+        assert not ds.backend.graph_exists(self.POLICY)
+
+    def test_a_registered_holons_binding_outside_the_registry_keeps_the_graph(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_boundary("urn:holon:a", TestRemoveHolonSharedLayer.SHAPES, graph_iri=self.POLICY)
+        ds.add_interior("urn:holon:b", self._binding("urn:holon:b"))
+        before = len(ds.backend.get_graph(self.POLICY))
+        ds.remove_holon("urn:holon:a")
+        assert len(ds.backend.get_graph(self.POLICY)) == before
+
+    def test_a_role_only_an_unregistered_subject_binds_is_dropped(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:x")
+        ds.add_boundary("urn:holon:b", "", graph_iri="urn:graph:x")
+        ds.backend.parse_into(
+            "urn:graph:x", self._binding("urn:holon:gone", "hasInterior", "urn:graph:x")
+        )
+        ds.remove_holon("urn:holon:a")
+        assert statements_about(ds, "urn:graph:x", REGISTRY) >= {
+            (f"{CGA}graphRole", f"{CGA}BoundaryRole")
+        }
+        assert (f"{CGA}graphRole", f"{CGA}InteriorRole") not in statements_about(
+            ds, "urn:graph:x", REGISTRY
+        )
+
+    def test_a_kept_graph_loses_the_removed_holons_statements(self, ds):
+        add_stray_bindings_fixture(ds)
+        ds.remove_holon("urn:holon:v1")
+        assert not statements_about(ds, "urn:holon:v1", self.POLICY)
+        assert statements_about(ds, "urn:holon:v2", self.POLICY) == {
+            (f"{CGA}permitsType", "urn:Kept")
+        }
+
+    def test_a_recreated_holon_has_no_policy_from_the_removed_one(self, ds):
+        add_stray_bindings_fixture(ds)
+        ds.remove_holon("urn:holon:v1")
+        ds.add_holon("urn:holon:v1", "v1 recreated")
+        ds.add_interior("urn:holon:v1", "<urn:a> a <urn:Aux> .")
+        ds.add_boundary("urn:holon:v1", "", graph_iri=self.POLICY)
+        untargeted = ds.validate_membrane("urn:holon:v1").untargeted
+        assert [node.focus_node for node in untargeted] == ["urn:a"]
+
+    def test_eager_metadata_of_a_kept_graph_follows_the_statement_removal(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        add_stray_bindings_fixture(ds)
+        ds.refresh_all_metadata()
+        before = len(ds.backend.get_graph(self.POLICY))
+
+        ds.remove_holon("urn:holon:v1")
+
+        actual = len(ds.backend.get_graph(self.POLICY))
+        assert actual < before
+        assert ds.get_graph_metadata(self.POLICY).triple_count == actual
+
+    def test_a_has_layer_graph_only_the_removed_holon_registers_is_deleted(self, ds):
+        add_stray_bindings_fixture(ds)
+        ds.remove_holon("urn:holon:v1")
+        assert not ds.backend.graph_exists("urn:graph:extra")
+        assert not statements_about(ds, "urn:holon:v1", REGISTRY)
+
+    def test_a_has_layer_graph_another_holon_registers_is_kept(self, ds):
+        add_stray_bindings_fixture(ds)
+        ds.add_interior("urn:holon:v2", "", graph_iri="urn:graph:extra")
+        ds.remove_holon("urn:holon:v1")
+        assert len(ds.backend.get_graph("urn:graph:extra")) == 1
+
+    def test_a_has_layer_binding_of_another_holon_keeps_the_graph(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:graph:x")
+        ds.backend.parse_into(REGISTRY, self._binding("urn:holon:b", "hasLayer", "urn:graph:x"))
+        ds.remove_holon("urn:holon:a")
+        assert len(ds.backend.get_graph("urn:graph:x")) == 1
+
+    def test_a_holon_typed_outside_the_registry_does_not_keep_the_graph(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_boundary("urn:holon:a", TestRemoveHolonSharedLayer.SHAPES, graph_iri=self.POLICY)
+        ds.add_holon("urn:holon:c", "C")
+        ds.add_interior(
+            "urn:holon:c",
+            f"<urn:holon:ghost> a <{CGA}Holon> . " + self._binding("urn:holon:ghost"),
+        )
+        ds.remove_holon("urn:holon:a")
+        assert not ds.backend.graph_exists(self.POLICY)
+
+    def test_the_outcome_does_not_depend_on_registration_order(self):
+        def remove_after_registering(first, second):
+            ds = HolonicDataset(RdflibBackend())
+            ds.add_holon("urn:holon:a", "A")
+            ds.add_holon("urn:holon:b", "B")
+            binding = self._binding("urn:holon:b", graph_iri="urn:g2")
+            layers = {
+                "urn:g1": lambda: ds.add_interior("urn:holon:a", binding, graph_iri="urn:g1"),
+                "urn:g2": lambda: ds.add_boundary(
+                    "urn:holon:a", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:g2"
+                ),
+            }
+            layers[first]()
+            layers[second]()
+            ds.remove_holon("urn:holon:a")
+            return (
+                ds.backend.graph_exists("urn:g1"),
+                ds.backend.graph_exists("urn:g2"),
+                {o for p, o in statements_about(ds, "urn:g2", REGISTRY) if p == f"{CGA}graphRole"},
+            )
+
+        outcome = remove_after_registering("urn:g1", "urn:g2")
+        assert outcome == remove_after_registering("urn:g2", "urn:g1")
+        assert outcome == (False, True, {f"{CGA}BoundaryRole"})
+
+
+class TestRemoveHolonProvenance:
+    """A traversal activity lives in its target's context graph (#68)."""
+
+    def _traverse_source_to_target(self, ds):
+        ds.add_holon("urn:holon:src", "src")
+        ds.add_interior("urn:holon:src", "<urn:x> a <urn:T> .")
+        ds.add_holon("urn:holon:dst", "dst")
+        ds.add_portal(
+            "urn:portal:src-dst",
+            "urn:holon:src",
+            "urn:holon:dst",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+        ds.traverse("urn:holon:src", "urn:holon:dst", validate=False, agent_iri="urn:agent:a")
+
+    def _activity_graphs(self, ds):
+        rows = ds.query("""
+            SELECT ?g WHERE { GRAPH ?g {
+                ?activity <http://www.w3.org/ns/prov#used> <urn:holon:src>
+            } }
+        """)
+        return [str(r["g"]) for r in rows]
+
+    def test_an_activity_in_the_removed_holons_context_is_deleted(self, ds):
+        self._traverse_source_to_target(ds)
+        assert self._activity_graphs(ds) == ["urn:holon:dst/context"]
+        ds.remove_holon("urn:holon:dst")
+        assert self._activity_graphs(ds) == []
+
+    def test_an_activity_in_another_holons_context_is_kept(self, ds):
+        self._traverse_source_to_target(ds)
+        ds.remove_holon("urn:holon:src")
+        assert self._activity_graphs(ds) == ["urn:holon:dst/context"]

@@ -103,10 +103,15 @@ registry typing and metadata, remove every holon that registers it.
 bindings to the graph, its `cga:HolonicGraph` and `cga:graphRole` typing, and
 its metadata records stay in the registry.
 
-The check for another registration reads binding triples in every named graph
-and for any subject, so a binding triple outside the registry (for example in
-an export graph) keeps a layer graph after every holon that registers it is
-removed.
+Another holon registers a graph when a binding triple with that holon as
+subject is stated in any named graph and the registry types that subject
+`cga:Holon`. A binding triple whose subject is not a registered holon, for
+example in an export graph, keeps no graph (#68). From a graph that is kept,
+`remove_holon()` deletes every triple whose subject is the removed holon, so a
+holon recreated under the same IRI does not inherit a `cga:permitsType` or
+`cga:untargetedTypeSeverity` policy from a shared boundary. A graph the holon
+binds with `cga:hasLayer` is removed under the same rules as its other layer
+graphs.
 
 ### `find_path` and `traverse` honor sealed, closed, and icon portals (#58)
 
