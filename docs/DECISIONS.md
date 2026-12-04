@@ -928,6 +928,14 @@ specialize ASK handling to be compatible with `remove_holon`.
 The pattern generalizes — any future existence-check use case in
 the library can adopt the same COUNT-based idiom.
 
+**Amended by D-0.9.0-6:** `ask()` is an abstract method of
+`HolonicStore`, and `remove_holon` calls `backend.ask()` for its
+sharing check since 0.9.0. The rationale's statement that the
+contract of `backend.ask()` is less uniform than that of `query()`
+no longer holds. A backend must implement `ask()` to support
+`remove_holon`. The existence check keeps `SELECT COUNT`, which
+gives the same answer.
+
 ### D-0.4.2-4 — Warning severity for IconPortal / SealedPortal query shapes
 
 **Decision:** `cga:IconPortalShape` and `cga:SealedPortalShape`
@@ -1242,6 +1250,30 @@ Specified in R4.7 and R5.5, with R4.6 and R9.34 amended.
 - `traverse_template` does not read `cga:isTraversable`, `cga:SealedPortal`, or `cga:IconPortal` declared on a template, so a template carrying any of them is traversed and injects.
 - `traverse_template` does not require the target to be a registered holon. For an unregistered target IRI it injects into `<target>/interior` and registers that graph with `cga:hasInterior`.
 
+### D-0.9.0-6 -- `remove_holon` keeps a layer graph only for a registered holon
+
+**Context.** Since holonic#59, `remove_holon` keeps a layer graph that another holon also registers, and removes only the removed holon's binding to it. The rules had no record. A review at `4550710` found three gaps (holonic#68). The sharing check, `Q.LAYER_GRAPH_REGISTERED_ELSEWHERE`, matched a binding triple of any subject in any graph. A binding stated in a third holon's interior, or in the layer graph itself, therefore kept the graph and its registry typing after every holon that registered it was removed. Where the stray binding sat in one of the removed holon's own layer graphs, the outcome depended on the order in which the layers were deleted. A kept boundary also kept the policy triples whose subject is the removed holon, such as `cga:permitsType`, and a holon recreated under the same IRI inherited them. `remove_holon` collected only the four role predicates, so a graph bound with `cga:hasLayer` stayed after its holon was removed.
+
+**Decision.**
+
+- **Keep-if-shared rule.** `remove_holon` deletes a layer graph only when no other holon registers it. Another holon registers a graph when a binding triple (`cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`, or `cga:hasLayer`) with that holon as subject and the graph as object is stated in any named graph, and the registry types that subject `cga:Holon`. Otherwise the graph keeps its contents, its `cga:HolonicGraph` typing, and its metadata, and the removed holon's binding to it is deleted.
+- **Scope of the sharing ASK.** `Q.LAYER_GRAPH_REGISTERED_ELSEWHERE` requires the binding's subject to be typed `cga:Holon` in the registry graph. The registry IRI is passed as the binding `registry`, as the holon and graph IRIs are. The binding triple itself is read in every named graph, because the layer reads that validation uses (`Q.GET_HOLON_BOUNDARIES`, `Q.GET_HOLON_INTERIORS`, and the others) read bindings in every named graph.
+- **Role rule.** On a kept graph, a `cga:graphRole` value that layer registration writes (`cga:InteriorRole`, `cga:BoundaryRole`, `cga:ProjectionRole`, `cga:ContextRole`) is removed when no other holon registers the graph under the predicate of that role. The check uses the same scope as the sharing ASK. Any other `cga:graphRole` value is kept.
+- **Statements about the removed holon.** From each layer graph that is kept, `remove_holon` deletes every triple whose subject is the removed holon. With `metadata_updates="eager"`, the metadata of each such graph is refreshed after the removal.
+- **`cga:hasLayer`.** `remove_holon` collects `cga:hasLayer` bindings with the four role predicates, and applies the same rules to them.
+- **Existence check.** The existence check keeps `SELECT COUNT`. D-0.4.2-3 is amended to state that `backend.ask()` is part of the store contract.
+
+Specified in R9.20.
+
+**Alternatives considered.** (a) Read the binding triple only in the registry; rejected because a registered holon whose binding sits in another graph validates against that graph, and removing a different holon would delete it. (b) Leave the scope unrestricted and document it, as holonic#59 did; rejected because one stray triple then keeps a graph permanently, and the outcome depended on deletion order. (c) Delete only the policy predicates `cga:permitsType` and `cga:untargetedTypeSeverity` from a kept graph; rejected because any statement about a holon in its boundary acts as that holon's policy, and a list of predicates misses terms added later. (d) Also delete triples with the removed holon as object from a kept graph; rejected because those triples state facts about other resources, and D-0.4.2-2 keeps references to a removed holon.
+
+**Implications.**
+
+- A kept interior or projection graph that states facts about the removed holon's IRI as a domain resource loses those triples.
+- A binding triple whose subject is not a registered holon keeps no graph. The triple itself is not deleted, so a third holon's interior keeps a binding of the removed holon to a graph that no longer exists.
+- A registered holon whose only binding to a graph is stated in one of the removed holon's own layer graphs keeps that graph only if the check for the graph runs before the graph holding the binding is deleted. The order is the order of the registry query's rows.
+- Provenance activities stored in the removed holon's own context graph are deleted with it. A traversal activity is written to the target's context graph, so removing a holon deletes the record of every traversal into it. Activities in other holons' graphs that reference the removed holon are kept, as D-0.4.2-2 states.
+
 ### D-0.9.0-8 -- A portal template holds one query, honors blocking declarations, and is removed with the holon that offers it
 
 **Context.** A review of the templates of D-0.9.0-5 at `4550710` found five gaps (holonic#69). `cga:PortalTemplateShape` allowed several `cga:constructQuery` values, and `add_portal_template` appended to an existing template, so declaring a template a second time left two queries and two `cga:sourceLayer` values, and the query `traverse_template` ran depended on store order. `traverse_template` injected through a template typed `cga:SealedPortal` or `cga:IconPortal` or marked `cga:isTraversable false`, and a template also typed `cga:TransformPortal` conformed. `COUNT_PORTALS` and the two portal walks of scope resolution counted a template that carried `cga:targetHolon`. `cga:PortalSourceExistsShape` did not check a template's source. Nothing in the registry linked a template to the holon that offers it, so removing that holon left the template discoverable and traversable.
@@ -1260,12 +1292,40 @@ Specified in R4.7 and R5.5, with R4.6 and R9.34 amended.
 
 Specified in R4.7 and R9.20. This supersedes two implications of D-0.9.0-5: a template declared in a removed holon's boundary graph with another source no longer outlives that holon when the holon offers it, and `traverse_template` reads `cga:isTraversable`, `cga:SealedPortal`, and `cga:IconPortal` on a template.
 
-**Alternatives considered.** (a) Replace an existing template's triples in `add_portal_template`; rejected because a caller that reuses an IRI by mistake would overwrite another declaration without notice, while a removal followed by a declaration states the replacement. (b) Add `ORDER BY` to `Q.GET_PORTAL_QUERY` so one of two queries runs deterministically; rejected because the declaration would still state two queries and the shape would still accept it. (c) Reject `cga:isTraversable` on a template at Violation instead of honoring it; rejected because `false` suspends a template without deleting its declaration, and a traversal that ignores a blocking declaration fails open. (d) Traverse a template typed `cga:IconPortal` to an empty projection, as for an icon portal; rejected because a template exists to run its query, and an empty result would hide a declaration the shape reports. (e) Register the graph `add_portal_template` writes as a `cga:hasBoundary` graph of the offering holon, so that removing the holon deletes the graph and its templates; rejected because a registered boundary that holds no shape makes membrane validation run SHACL where it reported no shapes, which reports the holon's typed interior nodes as untargeted and lets a `fail_on_breach` traversal into the holon breach (D-0.9.0-2). Declaring a template changes nothing about how the offering holon validates. (f) Leave a template in place when its offering holon is removed, and document that `remove_portal_template` removes it; rejected because the template stays discoverable and traversable from a holon that no longer exists, which is the residue the issue reports. (g) Remove the templates typed in each layer graph `remove_holon` deletes; rejected because a template written to a graph the offering holon does not register would survive, while `cga:offersTemplate` names the offering holon wherever the template is written. (h) Reuse `cga:exposesPortal`; rejected because its range is `cga:Portal`, which is disjoint with `cga:PortalTemplate`. (i) A new `SealedPortalError` subclass for templates; rejected because a keyword keeps every existing `except SealedPortalError` handler and the portal message unchanged.
+**Alternatives considered.** (a) Replace an existing template's triples in `add_portal_template`; rejected because a caller that reuses an IRI by mistake would overwrite another declaration without notice, while a removal followed by a declaration states the replacement. (b) Add `ORDER BY` to `Q.GET_PORTAL_QUERY` so one of two queries runs deterministically; rejected because the declaration would still state two queries and the shape would still accept it. (c) Reject `cga:isTraversable` on a template at Violation instead of honoring it; rejected because `false` suspends a template without deleting its declaration, and a traversal that ignores a blocking declaration fails open. (d) Traverse a template typed `cga:IconPortal` to an empty projection, as for an icon portal; rejected because a template exists to run its query, and an empty result would hide a declaration the shape reports. (e) Register the graph `add_portal_template` writes as a `cga:hasBoundary` graph of the offering holon, so that removing the holon deletes the graph and its templates; rejected because a registered boundary that holds no shape makes membrane validation run SHACL where it reported no shapes, which reports the holon's typed interior nodes as untargeted and lets a `fail_on_breach` traversal into the holon breach (D-0.9.0-2). Declaring a template changes nothing about how the offering holon validates. (f) Leave a template in place when its offering holon is removed, and document that `remove_portal_template` removes it; rejected because the template stays discoverable and traversable from a holon that no longer exists, which is the residue the issue reports. (g) Rely only on the removal of the portals and templates declared in each layer graph `remove_holon` deletes (D-0.9.0-11); rejected as the only rule because a template written to a graph the offering holon does not register would survive, while `cga:offersTemplate` names the offering holon wherever the template is written. (h) Reuse `cga:exposesPortal`; rejected because its range is `cga:Portal`, which is disjoint with `cga:PortalTemplate`. (i) A new `SealedPortalError` subclass for templates; rejected because a keyword keeps every existing `except SealedPortalError` handler and the portal message unchanged.
 
 **Implications.**
 
 - `cga:offersTemplate` is an addition to the graph contract. A template written before it carries no offering link, so removing its offering holon leaves it; `remove_portal_template` removes it.
 - Removing a template's source holon or its offering holon removes the template, so a traversal recorded through it cannot be rolled back afterwards (D-0.9.0-5). Roll back before removing either holon.
-- A template declared in a layer graph `remove_holon` deletes, by a holon that neither offers it nor is its source, keeps its registry mirror, as a portal written to such a graph keeps its own.
+- A template declared in a layer graph `remove_holon` deletes is removed with that graph, under D-0.9.0-11, even when the removed holon neither offers it nor is its source. The three rules together leave no template whose source holon, offering holon, or declaring layer graph `remove_holon` removed.
 - Under RDFS inference, a resource carrying `cga:isTraversable` is inferred a `cga:TraversalSpecification`, no longer a `cga:Portal`. No library operation applies RDFS inference to the registry.
 - The blocking checks on a template are the portal's queries, so a later change to how those queries match types applies to templates too. A template typed only by a subclass of `cga:Portal` is not reported by the shape, which matches the four classes by IRI; the disjointness axiom covers it for an OWL reasoner.
+
+### D-0.9.0-11 -- `remove_layer` unbinds one layer graph from a holon that stays
+
+**Context.** `remove_holon` releases each layer graph of the holon it removes by the rules of D-0.9.0-6. No operation removed one binding from a holon that stays. Weft needs one when a version holon drops one of its interiors, such as an exported ontology, and is kept (holonic#74).
+
+**Decision.**
+
+- `HolonicDataset.remove_layer(holon_iri, graph_iri)` removes every `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`, and `cga:hasLayer` triple from the holon to the graph in the registry. A graph the holon binds in two roles loses both bindings.
+- The private helper `_release_layer_graph` releases the graph, and `remove_holon` calls the same helper for each of its layer graphs. The helper applies the keep-if-shared rule, the role rule, and the deletion of statements about the holon from a kept graph, as D-0.9.0-6 states them.
+- A graph no other registered holon binds is deleted with its registry triples and its `cga:ClassInstanceCount` records.
+- Before such a graph is deleted, each portal and portal template that states its `cga:sourceHolon` in it is removed through the step `remove_portal` and `remove_portal_template` share, which deletes its triples from every graph. `add_portal` and `add_portal_template` mirror a declaration into the registry, and the mirror would otherwise keep the portal discoverable by `find_portals_from` and `find_path` with no declaring graph. A kept graph keeps the portals declared in it.
+- The method returns `True` when it deleted the graph and `False` when it kept it.
+- The method raises `ValueError` when the registry holds no layer binding from the holon to the graph, which includes a holon that is not registered.
+- Nothing is recorded in provenance, as `remove_holon` records nothing.
+- With `metadata_updates="eager"`, the metadata of the registry is refreshed, and that of a kept graph that held statements about the holon, and that of each other graph that held triples of a removed portal or template.
+
+Specified as R9.45, with R9.20 amended.
+
+**Alternatives considered.** (a) Return `None`; rejected because a caller whose graphs are shared would need a second query to learn whether the graph still exists. (b) Keep the holon's own triples in a kept graph; rejected because a policy such as `<holon> cga:permitsType ...` in a shared boundary would take effect again if the holon later binds that boundary again. (c) Remove a binding wherever it is stated, as `remove_portal` removes a portal's triples from every graph; rejected because `_register_layer` writes bindings only to the registry, and a binding triple inside a layer graph is that graph's data.
+
+**Rationale.** One helper gives both operations one rule for when a graph outlives a binding. A shared graph therefore ends in the same state whether its holon is removed or only unbinds it.
+
+**Implications.**
+
+- `remove_holon` deletes the `cga:ClassInstanceCount` records of a deleted layer graph, where before they stayed in the registry.
+- `remove_holon` also removes a portal or template declared in a deleted layer graph whose source is another holon, such as a portal between two other holons written with `graph_iri` into the removed holon's boundary. Before, its registry mirror stayed. Portals incident to the removed holon are removed in an earlier step, so the helper finds none of them.
+- A portal or template is selected by `cga:sourceHolon` stated in the graph, because the registry holds no `rdfs:subClassOf` triples and a portal may be typed only by a subclass of `cga:Portal`.
+- A binding by a registered holon stated outside the registry keeps a graph. `remove_layer` cannot remove such a binding, and it raises `ValueError` when that is the holon's only binding to the graph.

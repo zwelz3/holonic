@@ -90,6 +90,44 @@ ASK {
                           cga:hasLayer))
         FILTER(?other != ?holon)
     }
+    graph ?registry {
+        ?other a cga:Holon .
+    }
+}
+"""
+
+HOLON_BINDS_LAYER_GRAPH = """
+PREFIX cga: <urn:holonic:ontology:>
+
+ASK {
+    graph ?registry {
+        ?holon ?pred ?graph .
+        FILTER(?pred IN (cga:hasInterior, cga:hasBoundary,
+                          cga:hasProjection, cga:hasContext,
+                          cga:hasLayer))
+    }
+}
+"""
+
+TRAVERSAL_SPECIFICATIONS_DECLARED_IN_GRAPH = """
+PREFIX cga: <urn:holonic:ontology:>
+
+SELECT DISTINCT ?specification ?g
+WHERE {
+    graph ?graph {
+        ?specification cga:sourceHolon ?source .
+    }
+    graph ?g {
+        ?specification ?p ?o .
+    }
+}
+"""
+
+HOLON_STATED_IN_GRAPH = """
+ASK {
+    graph ?graph {
+        ?holon ?p ?o .
+    }
 }
 """
 

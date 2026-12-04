@@ -249,3 +249,69 @@ class TestFusekiPortalTemplates:
         assert ds.rollback_traversal(activity_into(ds, "urn:holon:run-1")) == 2
         assert graph_triples(ds, "urn:holon:run-1/interior") == set()
         assert len(graph_triples(ds, "urn:holon:run-2/interior")) == 2
+
+
+class TestFusekiRemoveHolonSharingScope:
+    """Only a holon typed in the registry keeps a shared layer graph on Fuseki (holonic#68)."""
+
+    def test_stray_bindings_keep_nothing_and_policy_goes_with_the_holon(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import (
+            CGA,
+            REGISTRY,
+            TestRemoveHolonSharedLayer,
+            add_stray_bindings_fixture,
+            statements_about,
+        )
+
+        policy = TestRemoveHolonSharedLayer.POLICY
+        ds = HolonicDataset(backend)
+        add_stray_bindings_fixture(ds)
+
+        ds.remove_holon("urn:holon:v1")
+        assert not statements_about(ds, "urn:holon:v1", policy)
+        assert statements_about(ds, "urn:holon:v2", policy) == {(f"{CGA}permitsType", "urn:Kept")}
+        assert not ds.backend.graph_exists("urn:graph:extra")
+
+        ds.remove_holon("urn:holon:v2")
+        assert not ds.backend.graph_exists(policy)
+        assert not statements_about(ds, policy, REGISTRY)
+
+
+class TestFusekiRemoveLayer:
+    """Layer removal keeps a shared graph and deletes an unshared one on Fuseki (holonic#74)."""
+
+    def test_remove_layer_keeps_a_shared_graph_and_deletes_an_unshared_one(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import SHARED_BOUNDARY, add_shared_boundary_fixture, binds
+
+        ds = HolonicDataset(backend)
+        add_shared_boundary_fixture(ds)
+        ds.add_holon("urn:holon:ghost-holder", "Holder")
+        ds.add_interior(
+            "urn:holon:ghost-holder",
+            "<urn:holon:gone> <urn:holonic:ontology:hasBoundary> <urn:graph:x> .",
+        )
+        ds.add_boundary("urn:holon:v2", "", graph_iri="urn:graph:x")
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        ds.add_portal(
+            "urn:portal:kept", "urn:holon:v1", "urn:holon:v2", query, graph_iri=SHARED_BOUNDARY
+        )
+        ds.add_portal(
+            "urn:portal:gone", "urn:holon:v2", "urn:holon:v1", query, graph_iri="urn:graph:x"
+        )
+
+        assert ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY) is False
+        assert [p.iri for p in ds.find_portals_from("urn:holon:v1")] == ["urn:portal:kept"]
+        assert not binds(ds, "urn:holon:v1", SHARED_BOUNDARY)
+        assert not ds.backend.ask(f"ASK {{ GRAPH <{SHARED_BOUNDARY}> {{ <urn:holon:v1> ?p ?o }} }}")
+        assert not ds.validate_membrane("urn:holon:v2").conforms
+
+        assert ds.remove_layer("urn:holon:v2", SHARED_BOUNDARY) is True
+        assert not ds.backend.graph_exists(SHARED_BOUNDARY)
+        assert ds.remove_layer("urn:holon:v2", "urn:graph:x") is True
+        assert not ds.backend.graph_exists("urn:graph:x")
+        assert ds.find_portals_from("urn:holon:v2") == []
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:gone> ?p ?o } }")
+        with pytest.raises(ValueError, match="does not bind"):
+            ds.remove_layer("urn:holon:v2", "urn:graph:x")

@@ -848,6 +848,29 @@ class TestPortalTemplates:
         assert not templated.backend.ask(f"ASK {{ GRAPH ?g {{ <{TEMPLATE}> ?p ?o }} }}")
         assert templated.get_holon("urn:holon:records") is not None
 
+    def test_remove_holon_removes_templates_declared_in_its_deleted_layer_graph(self, templated):
+        boundary = "urn:holon:run-1/boundary"
+        templated.add_boundary(
+            "urn:holon:run-1",
+            "<urn:shape:Input> a sh:NodeShape ; sh:targetClass <urn:ex:Input> .",
+        )
+        templated.add_portal_template(
+            "urn:template:hosted",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            graph_iri=boundary,
+        )
+
+        assert templated.remove_holon("urn:holon:run-1")
+
+        assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE]
+        assert not templated.backend.graph_exists(boundary)
+        assert not templated.backend.ask("ASK { GRAPH ?g { <urn:template:hosted> ?p ?o } }")
+        assert not templated.backend.ask(
+            f"ASK {{ GRAPH ?g {{ ?holon <{OFFERS}> <urn:template:hosted> }} }}"
+        )
+
     def test_remove_holon_removes_templates_reading_it_from_any_graph(self, templated):
         catalog = "urn:graph:catalog"
         templated.add_boundary(

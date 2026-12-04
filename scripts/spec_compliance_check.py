@@ -695,6 +695,24 @@ check("R9.21", rp_result is True and portal_gone and boundary_survives and shape
       "remove_portal is targeted: portal triples gone, boundary graph + sibling shapes preserved, idempotent",
       f"portal_gone={portal_gone}, boundary_survives={boundary_survives}, shape_survives={shape_survives}, idempotent={rp_idempotent}")
 
+# R9.45: remove_layer keeps a shared graph and deletes an unshared one
+ds_rl = HolonicDataset()
+for name in ("a", "b"):
+    ds_rl.add_holon(f"urn:h:rl-{name}", name)
+    ds_rl.add_boundary(f"urn:h:rl-{name}", "<urn:x> a <urn:T> .", graph_iri="urn:g:rl-shared")
+ds_rl.add_interior("urn:h:rl-a", "<urn:y> a <urn:T> .")
+shared_kept = ds_rl.remove_layer("urn:h:rl-a", "urn:g:rl-shared") is False and ds_rl.backend.graph_exists("urn:g:rl-shared")
+unshared_deleted = ds_rl.remove_layer("urn:h:rl-a", "urn:h:rl-a/interior") is True and not ds_rl.backend.graph_exists("urn:h:rl-a/interior")
+holon_kept = "urn:h:rl-a" in [h.iri for h in ds_rl.list_holons()]
+try:
+    ds_rl.remove_layer("urn:h:rl-a", "urn:g:rl-shared")
+    unbound_raises = False
+except ValueError:
+    unbound_raises = True
+check("R9.45", shared_kept and unshared_deleted and holon_kept and unbound_raises,
+      "remove_layer keeps a shared graph, deletes an unshared one, keeps the holon, raises for an unbound graph",
+      f"shared_kept={shared_kept}, unshared_deleted={unshared_deleted}, holon_kept={holon_kept}, unbound_raises={unbound_raises}")
+
 # R9.22: add_portal extensibility + discovery subtype support
 ds_ap = HolonicDataset()
 ds_ap.add_holon("urn:h:ap-s", "S")
