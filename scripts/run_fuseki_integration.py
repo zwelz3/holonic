@@ -6,7 +6,7 @@ with guaranteed cleanup (the container is always stopped, even if the tests
 fail or the run is interrupted):
 
     docker compose -f docker-compose.fuseki.yml up -d --wait
-    HOLONIC_FUSEKI_REQUIRED=1 pytest --integration -m integration
+    HOLONIC_FUSEKI_REQUIRED=1 pytest --integration -m integration src/holonic/test
     docker compose -f docker-compose.fuseki.yml down --volumes
 
 The container log is printed when the container or a test fails.
@@ -30,7 +30,7 @@ import subprocess
 import sys
 
 COMPOSE = ["docker", "compose", "-f", "docker-compose.fuseki.yml"]
-PYTEST = ["pytest", "--integration", "-m", "integration"]
+PYTEST = ["pytest", "--integration", "-m", "integration", "src/holonic/test"]
 
 
 def main() -> int:
