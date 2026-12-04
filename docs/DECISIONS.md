@@ -1241,3 +1241,30 @@ Specified in R4.7 and R5.5, with R4.6 and R9.34 amended.
 - `traverse_portal` raises `ValueError` for a resource that any graph types `cga:PortalTemplate`, and `remove_portal` returns `False` for it. This is the rule by which portal discovery excludes a template. `remove_portal_template` returns `False` for a resource that no graph types `cga:PortalTemplate`.
 - `traverse_template` does not read `cga:isTraversable`, `cga:SealedPortal`, or `cga:IconPortal` declared on a template, so a template carrying any of them is traversed and injects.
 - `traverse_template` does not require the target to be a registered holon. For an unregistered target IRI it injects into `<target>/interior` and registers that graph with `cga:hasInterior`.
+
+### D-0.9.0-10 -- A capability is checked on write and matched per declaration
+
+Amends D-0.9.0-4.
+
+**Context.** A review of holonic#57 found three gaps (holonic#72). `add_portal(extra_ttl=...)` wrote a literal `cga:servesCapability` value, which no capability filter matched afterwards, and the library never runs `cga:ServesCapabilityShape`. `find_path` filtered its adjacency by portal IRI, so a portal declared in two graphs with different targets crossed both edges when only one declaration served the capability. `PortalInfo` did not carry the capabilities, and `find_portals_from` applied `limit` and `offset` to query rows, so a portal with two types took two places in a page.
+
+**Decision.**
+
+- `add_portal` takes `capabilities`, an iterable of IRIs, as `add_portal_template` does. Both raise `TypeError` for a single string and `ValueError` for an rdflib `Literal` or `BNode` among the capabilities. Both parse the Turtle they are about to write and raise `ValueError` when a `cga:servesCapability` value in it is not an IRI, which covers `extra_ttl`. Nothing is written when a check fails.
+- `find_path` reads `Q.PORTAL_CAPABILITIES`, one row per portal, source, target, and capability IRI stated together in one graph. It keeps an adjacency edge only when the row for that portal, source, and target serves the capability. `Q.PORTALS_SERVING_CAPABILITY`, which selected portal IRIs, is removed.
+- `PortalInfo.capabilities` holds the sorted capability IRIs a portal declares between the source and target it names. Every method that returns a `PortalInfo` fills it, and a literal value is not listed.
+- `Q.FIND_PORTALS_FROM`, `Q.FIND_PORTALS_FROM_SERVING`, `Q.FIND_PORTALS_TO`, and `Q.FIND_PORTAL_DIRECT` select portals in a subquery, which carries the ordering by IRI and any `LIMIT` and `OFFSET`. The outer pattern reads the details and capabilities, and the library folds its rows into one `PortalInfo` per portal and endpoint.
+
+Specified in R4.2 and R4.6.
+
+**Alternatives considered.** (a) Run `cga:ServesCapabilityShape` with pyshacl on each write; rejected because its Violation constraint is a node-kind check that a parse of the written Turtle performs without the shapes graph, and its Warning constraint depends on graphs the write does not touch. (b) Name the parameter `serves_capability`, as the issue proposed; rejected because `add_portal_template` already takes `capabilities` for the same property. (c) Keep `Q.PORTALS_SERVING_CAPABILITY` and select `?portal ?source ?target` in it, as the issue proposed; rejected because `find_path` needs every edge's capabilities to fill `PortalInfo.capabilities`, and a second query for the filter would read a subset of the same rows. (d) Fold all rows in Python and slice the list for `limit` and `offset`; rejected because each page would read every portal of the holon.
+
+**Rationale.** A declaration is a `cga:servesCapability` triple stated in one graph with the portal's source and target. The write check, the path filter, the listing on `PortalInfo`, and the page all use that unit, so they give one answer to which capabilities a portal serves on an edge.
+
+**Implications.**
+
+- A caller that passed a literal capability through `extra_ttl` now gets `ValueError`.
+- `find_portals_from` and `find_portals_to` return a portal with several types or labels once, ordered by IRI, with the first value the store returns for each field. They returned one item per combination before, in store order.
+- `find_path` runs the capability query on every call, with or without `capability`.
+- Triples written to the store without `add_portal` or `add_portal_template` are not checked. `cga:ServesCapabilityShape` remains the check for them.
+- `PortalTemplateInfo` does not carry the capabilities a template serves.

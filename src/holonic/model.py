@@ -133,7 +133,15 @@ class MembraneResult(_DictMixin):
 
 @dataclass
 class PortalInfo(_DictMixin):
-    """Descriptor for a discovered portal."""
+    """Descriptor for a discovered portal.
+
+    ``capabilities`` holds the IRIs the portal declares with
+    ``cga:servesCapability`` in a graph that states this source and
+    target, sorted.
+
+    .. versionchanged:: 0.9.0
+       Added ``capabilities``.
+    """
 
     iri: str
     source_iri: str
@@ -141,6 +149,7 @@ class PortalInfo(_DictMixin):
     label: str | None = None
     construct_query: str | None = None
     portal_type: str | None = None
+    capabilities: tuple[str, ...] = ()
 
     def __repr__(self) -> str:
         lbl = self.label or self.iri.rsplit(":", 1)[-1]
