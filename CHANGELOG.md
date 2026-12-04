@@ -173,6 +173,19 @@ All notable changes to this project will be documented in this file.
   records no traversal activity for it. With `validate=True` and an
   `agent_iri`, `traverse` still records the validation activity in the
   target's context graph and registers that graph (D-0.9.0-3).
+- **Subclasses of `cga:SealedPortal` and `cga:IconPortal` are honored**
+  ([#71](https://github.com/zwelz3/holonic/issues/71), R4.5, R9.24).
+  `find_path` returned a route through a portal typed with a subclass of
+  `cga:SealedPortal`, and `traverse` injected through it, while the registry's
+  SHACL treated the portal as sealed. A portal typed with a subclass of
+  `cga:IconPortal` raised `ValueError`. `Q.TRAVERSABLE_PORTALS`,
+  `Q.IS_SEALED_PORTAL`, and `Q.IS_ICON_PORTAL` now match the portal's types
+  through `rdfs:subClassOf*`, reading the type and the subclass chain each
+  from any named graph, and require no inference regime on the store. A
+  subclass is recognized only when one named graph states its whole chain.
+  The new `cga:IsTraversableShape` in `cga-shapes.ttl` reports a
+  `cga:isTraversable` value that is not an `xsd:boolean` as a Violation,
+  because only the boolean `false` blocks a portal (D-0.9.0-7).
 - **`remove_holon` keeps a layer graph another holon registers**
   ([#59](https://github.com/zwelz3/holonic/issues/59), R9.20). A graph can be
   registered on several holons, for example one boundary passed by IRI to

@@ -298,7 +298,10 @@ WHERE {
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
     }
-    FILTER NOT EXISTS { GRAPH ?sealedIn { ?portal a cga:SealedPortal } }
+    FILTER NOT EXISTS {
+        GRAPH ?sealedIn { ?portal a ?sealedType }
+        GRAPH ?sealedAxiomsIn { ?sealedType rdfs:subClassOf* cga:SealedPortal }
+    }
     FILTER NOT EXISTS {
         GRAPH ?closedIn { ?portal cga:isTraversable ?open . FILTER(?open = false) }
     }
@@ -373,9 +376,13 @@ ASK { GRAPH ?g { ?template a cga:PortalTemplate } }
 # ──────────────────────────────────────────────────────────────
 
 IS_SEALED_PORTAL = """
-PREFIX cga: <urn:holonic:ontology:>
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-ASK { GRAPH ?g { ?portal a cga:SealedPortal } }
+ASK {
+    GRAPH ?g { ?portal a ?type }
+    GRAPH ?axiomsIn { ?type rdfs:subClassOf* cga:SealedPortal }
+}
 """
 
 IS_CLOSED_PORTAL = """
@@ -385,9 +392,13 @@ ASK { GRAPH ?g { ?portal cga:isTraversable ?open . FILTER(?open = false) } }
 """
 
 IS_ICON_PORTAL = """
-PREFIX cga: <urn:holonic:ontology:>
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-ASK { GRAPH ?g { ?portal a cga:IconPortal } }
+ASK {
+    GRAPH ?g { ?portal a ?type }
+    GRAPH ?axiomsIn { ?type rdfs:subClassOf* cga:IconPortal }
+}
 """
 
 GET_PORTAL_QUERY = """

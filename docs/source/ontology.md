@@ -56,6 +56,8 @@ A `cga:PortalTemplate` must carry one `cga:sourceHolon` and a `cga:constructQuer
 
 Downstream extensions may declare subclasses of `cga:TransformPortal` that substitute a domain-specific transformation predicate (for example, a reference to a learned function) for `cga:constructQuery`. Such subclasses override the query requirement with their own SHACL shape; the ontology does not force every portal to carry a SPARQL query.
 
+A portal typed with a downstream subclass of `cga:SealedPortal` is blocked, and one typed with a subclass of `cga:IconPortal` yields an empty projection, as for the superclass. Traversal recognizes a subclass when one named graph in the store states its `rdfs:subClassOf` chain, and requires no inference regime. Only the `xsd:boolean` value `false` of `cga:isTraversable` blocks a portal, and `cga:IsTraversableShape` reports a value of another datatype as a Violation.
+
 ## Key Properties
 
 ### Layer bindings (0.2.x)

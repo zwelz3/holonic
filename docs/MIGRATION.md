@@ -7,6 +7,41 @@ introduces. Sections are newest-first.
 
 ## 0.8.x → 0.9.0
 
+### Subclasses of sealed and icon portals are honored (#71)
+
+A portal typed with a subclass of `cga:SealedPortal` is now blocked as a
+`cga:SealedPortal` is. `find_path()` skips it unless called with
+`include_blocked=True`, and `traverse()` and `traverse_portal()` raise
+`SealedPortalError` where they injected through it. A portal typed with a
+subclass of `cga:IconPortal` returns an empty graph from `traverse()` where
+it raised `ValueError`. To traverse such a portal again, retype it or remove
+the `rdfs:subClassOf` declaration.
+
+A subclass is recognized when a named graph in the store states its
+`rdfs:subClassOf` chain to `cga:SealedPortal` or `cga:IconPortal`, and the
+whole chain must be stated in one graph. A type whose chain no named graph
+states is still treated as an ordinary portal type. `add_portal()` writes its
+`extra_ttl` to the boundary graph and the registry, so an axiom passed there
+is read by traversal and by registry validation alike:
+
+```python
+ds.add_portal(
+    "urn:portal:maintenance",
+    "urn:holon:a",
+    "urn:holon:b",
+    portal_type="ext:MaintenancePortal",
+    extra_ttl='''
+        @prefix ext: <urn:ext:> .
+        ext:MaintenancePortal rdfs:subClassOf cga:SealedPortal .
+    ''',
+)
+```
+
+Registry validation against `cga-shapes.ttl` now reports a
+`cga:isTraversable` value that is not an `xsd:boolean`, such as `"false"` or
+`0`, as a Violation. Such a value never blocked traversal. Write `false` or
+`true` as an `xsd:boolean`.
+
 ### Traversal activities use their portal or template (#60)
 
 A traversal activity recorded by `traverse()`, `traverse_template()`, or
