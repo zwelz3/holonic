@@ -104,14 +104,16 @@ restricts the path as it restricts `find_path()`, and
 `unscoped_portals_allowed` applies to every hop.
 
 **Sealed portals.** `SealedPortalError` is raised when traversal is
-attempted on a `cga:SealedPortal` or on a portal declaring
-`cga:isTraversable false`. Use `update_portal(portal_type=
+attempted on a portal typed `cga:SealedPortal` or a subclass of it, or on a
+portal declaring `cga:isTraversable false`. Use `update_portal(portal_type=
 "cga:SealedPortal")` to seal a portal without removing it. `find_path()`
 skips both kinds unless called with `include_blocked=True`, and
 `PortalInfo.is_traversable` is `False` for each blocked portal it then
 returns. Where a blocked and an open portal join the same two holons,
-`traverse()` and `dry_run()` use the open one. Traversing a
-`cga:IconPortal` yields an empty graph and writes nothing to the target.
+`traverse()` and `dry_run()` use the open one. Traversing a portal typed
+`cga:IconPortal` or a subclass of it yields an empty graph and writes
+nothing to the target. A subclass is recognized when one named graph
+states its `rdfs:subClassOf` chain.
 
 **Batch validation.** `validate_all()` validates every holon's
 membrane and returns `dict[str, MembraneResult]`.

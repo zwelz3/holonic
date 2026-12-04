@@ -137,7 +137,8 @@ class PortalInfo(_DictMixin):
 
     ``is_traversable`` is False for a portal that
     :meth:`HolonicDataset.traverse_portal` refuses: one that any graph
-    types ``cga:SealedPortal`` or marks ``cga:isTraversable false``.
+    types ``cga:SealedPortal`` or a subclass of it, or marks
+    ``cga:isTraversable false``.
 
     .. versionchanged:: 0.9.0
        Added ``is_traversable``.
@@ -279,7 +280,7 @@ class MembraneBreachError(HolonicError):
 
 
 class SealedPortalError(HolonicError, ValueError):
-    """Raised when traversal is attempted on a SealedPortal.
+    """Raised when traversal is attempted on a ``cga:SealedPortal`` or an instance of a subclass.
 
     Subclasses both :class:`HolonicError` and ``ValueError``: the latter is
     retained for backward compatibility with code that catches ``ValueError``
@@ -293,7 +294,8 @@ class SealedPortalError(HolonicError, ValueError):
        Also derives from :class:`HolonicError`; existing ``except ValueError``
        handlers are unaffected.
     .. versionchanged:: 0.9.0
-       Raised for ``cga:isTraversable false``.
+       Raised for ``cga:isTraversable false`` and for a subclass of
+       ``cga:SealedPortal``.
     """
 
     def __init__(self, portal_iri: str, *, declared_not_traversable: bool = False):

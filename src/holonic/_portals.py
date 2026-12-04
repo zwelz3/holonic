@@ -677,8 +677,10 @@ class PortalRegistry:
     def is_traversable(self, portal_iri: str) -> bool:
         """Return False if :meth:`HolonicDataset.traverse_portal` refuses the portal.
 
-        It refuses a portal that any graph types ``cga:SealedPortal`` or
-        marks ``cga:isTraversable false``.
+        It refuses a portal that any graph types ``cga:SealedPortal`` or a
+        subclass of it, or marks ``cga:isTraversable false``. A subclass is
+        recognized when a graph in the store states its ``rdfs:subClassOf``
+        chain.
 
         .. versionadded:: 0.9.0
         """
@@ -753,8 +755,10 @@ class PortalRegistry:
         """Find a portal chain via BFS over the SPARQL-discovered portal graph.
 
         Returns a list of PortalInfo forming a path, or None if unreachable.
-        A path never crosses a ``cga:SealedPortal`` or a portal declaring
-        ``cga:isTraversable false`` unless ``include_blocked`` is True.
+        A path never crosses a portal typed ``cga:SealedPortal`` or a
+        subclass of it, or a portal declaring ``cga:isTraversable false``,
+        unless ``include_blocked`` is True. A subclass is recognized when a
+        graph in the store states its ``rdfs:subClassOf`` chain.
         With ``capability``, every portal on the path declares
         ``cga:servesCapability`` that capability IRI. Each portal's
         ``is_traversable`` is False where ``include_blocked`` let the path

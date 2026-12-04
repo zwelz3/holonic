@@ -218,11 +218,13 @@ class TraversalEngine:
         This is the graph-native pattern: the portal definition IS the
         traversal specification.
 
-        Raises :class:`SealedPortalError` if the portal is a
-        ``cga:SealedPortal`` or declares ``cga:isTraversable false`` --
-        traversal is explicitly blocked regardless of whether the portal
-        carries a CONSTRUCT query. A ``cga:IconPortal`` returns an empty
-        graph and injects nothing.
+        Raises :class:`SealedPortalError` if the portal is typed
+        ``cga:SealedPortal`` or a subclass of it, or declares
+        ``cga:isTraversable false`` -- traversal is explicitly blocked
+        regardless of whether the portal carries a CONSTRUCT query. A portal
+        typed ``cga:IconPortal`` or a subclass of it returns an empty graph
+        and injects nothing. A subclass is recognized when a graph in the
+        store states its ``rdfs:subClassOf`` chain.
 
         Raises :class:`ValueError` if any graph types ``portal_iri``
         ``cga:PortalTemplate``. A template is traversed with
@@ -602,8 +604,9 @@ class TraversalEngine:
             portal CONSTRUCT against the whole dataset (fail-closed off by
             default).
 
-        A ``cga:IconPortal`` yields an empty graph: nothing is injected or
-        registered on the target, and no traversal activity is recorded.
+        A portal typed ``cga:IconPortal`` or a subclass of it yields an
+        empty graph: nothing is injected or registered on the target, and no
+        traversal activity is recorded.
         Validation still runs when requested.
 
         Returns:
@@ -616,8 +619,9 @@ class TraversalEngine:
         Raises:
         ------
         SealedPortalError
-            If every direct portal between the two holons is a
-            ``cga:SealedPortal`` or declares ``cga:isTraversable false``.
+            If every direct portal between the two holons is typed
+            ``cga:SealedPortal`` or a subclass of it, or declares
+            ``cga:isTraversable false``.
         ValueError
             If no direct portal exists.
         """
@@ -784,8 +788,9 @@ class TraversalEngine:
         Raises:
         ------
         SealedPortalError
-            If every direct portal between the two holons is a
-            ``cga:SealedPortal`` or declares ``cga:isTraversable false``.
+            If every direct portal between the two holons is typed
+            ``cga:SealedPortal`` or a subclass of it, or declares
+            ``cga:isTraversable false``.
         ValueError
             If no direct portal exists.
 
