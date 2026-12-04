@@ -735,6 +735,50 @@ class TestRemoveHolonSharingScope:
         ds.remove_holon("urn:holon:v1")
         assert len(ds.backend.get_graph("urn:graph:extra")) == 1
 
+    def test_a_has_layer_binding_of_another_holon_keeps_the_graph(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:graph:x")
+        ds.backend.parse_into(REGISTRY, self._binding("urn:holon:b", "hasLayer", "urn:graph:x"))
+        ds.remove_holon("urn:holon:a")
+        assert len(ds.backend.get_graph("urn:graph:x")) == 1
+
+    def test_a_holon_typed_outside_the_registry_does_not_keep_the_graph(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_boundary("urn:holon:a", TestRemoveHolonSharedLayer.SHAPES, graph_iri=self.POLICY)
+        ds.add_holon("urn:holon:c", "C")
+        ds.add_interior(
+            "urn:holon:c",
+            f"<urn:holon:ghost> a <{CGA}Holon> . " + self._binding("urn:holon:ghost"),
+        )
+        ds.remove_holon("urn:holon:a")
+        assert not ds.backend.graph_exists(self.POLICY)
+
+    def test_the_outcome_does_not_depend_on_registration_order(self):
+        def remove_after_registering(first, second):
+            ds = HolonicDataset(RdflibBackend())
+            ds.add_holon("urn:holon:a", "A")
+            ds.add_holon("urn:holon:b", "B")
+            binding = self._binding("urn:holon:b", graph_iri="urn:g2")
+            layers = {
+                "urn:g1": lambda: ds.add_interior("urn:holon:a", binding, graph_iri="urn:g1"),
+                "urn:g2": lambda: ds.add_boundary(
+                    "urn:holon:a", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:g2"
+                ),
+            }
+            layers[first]()
+            layers[second]()
+            ds.remove_holon("urn:holon:a")
+            return (
+                ds.backend.graph_exists("urn:g1"),
+                ds.backend.graph_exists("urn:g2"),
+                {o for p, o in statements_about(ds, "urn:g2", REGISTRY) if p == f"{CGA}graphRole"},
+            )
+
+        outcome = remove_after_registering("urn:g1", "urn:g2")
+        assert outcome == remove_after_registering("urn:g2", "urn:g1")
+        assert outcome == (False, True, {f"{CGA}BoundaryRole"})
+
 
 class TestRemoveHolonProvenance:
     """A traversal activity lives in its target's context graph (#68)."""
