@@ -644,7 +644,7 @@ class TraversalEngine:
             raise SealedPortalError(template_iri, declared_not_traversable=True, template=True)
         if self._ds.backend.ask(Q.IS_ICON_PORTAL, portal=template_term):
             raise ValueError(
-                f"Portal template {template_iri} is typed cga:IconPortal; a template "
+                f"Portal template {template_iri} is a cga:IconPortal; a template "
                 "carries a CONSTRUCT query and cannot be an icon portal"
             )
         log.debug("traverse_template(%s -> %s)", template_iri, target_iri)

@@ -309,7 +309,7 @@ class SealedPortalError(HolonicError, ValueError):
         elif template:
             message = (
                 f"{subject} is sealed -- traversal is explicitly blocked. "
-                f"Remove the cga:SealedPortal type to enable traversal."
+                f"Remove the type that makes it a cga:SealedPortal to enable traversal."
             )
         else:
             message = (

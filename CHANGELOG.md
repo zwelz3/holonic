@@ -179,6 +179,12 @@ All notable changes to this project will be documented in this file.
   types `cga:PortalTemplate`; it appended a second `cga:constructQuery` and
   `cga:sourceLayer`, and which query ran depended on store order. To change a
   template, remove it with `remove_portal_template` and declare it again.
+  `add_portal_template` also raises `ValueError` and writes nothing for an IRI
+  that any graph states with `cga:sourceHolon` and `cga:targetHolon`, and
+  `add_portal` does the same for an IRI that any graph types
+  `cga:PortalTemplate`; either declaration made the other resource a
+  template, which removed a working portal from `find_path` and the portal
+  count.
   `traverse_template` raises `SealedPortalError` for a template that any graph
   types `cga:SealedPortal` or marks `cga:isTraversable false`, as
   `traverse_portal` does for a portal, and raises `ValueError` for a template
@@ -196,13 +202,14 @@ All notable changes to this project will be documented in this file.
   `<holon_iri> cga:offersTemplate <template>` to the registry, and
   `cga:OffersTemplateShape` reports a value that is not an IRI typed
   `cga:PortalTemplate` as a Violation. `remove_holon` removes the templates
-  the removed holon offers from every graph that holds them, as it already
+  the registry records the removed holon as offering from every graph that
+  holds them, as it already
   removed a template whose source is the removed holon; removing the offering
   holon left the template discoverable and traversable. `remove_portal_template`
   and `remove_holon` delete the `cga:offersTemplate` triples naming a removed
   template. For a sealed template the
   `SealedPortalError` message names a portal template and says to remove the
-  `cga:SealedPortal` type; the new keyword `template` of `SealedPortalError`
+  type that makes it a `cga:SealedPortal`; the new keyword `template` of `SealedPortalError`
   selects that text (D-0.9.0-8).
 - **Portal declarations are honored by `find_path` and `traverse`**
   ([#58](https://github.com/zwelz3/holonic/issues/58), R4.5, R9.24).

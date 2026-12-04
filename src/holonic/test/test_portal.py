@@ -578,6 +578,11 @@ def graph_triples(ds, graph_iri):
     return set(ds.backend.get_graph(graph_iri))
 
 
+def all_quads(ds):
+    rows = ds.backend.query("SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } }")
+    return {tuple(str(r[k]) for k in ("g", "s", "p", "o")) for r in rows}
+
+
 def activity_into(ds, target_iri):
     rows = ds.backend.query(f"""
         PREFIX prov: <{PROV}>
@@ -784,6 +789,26 @@ class TestPortalTemplates:
             ASK {{ GRAPH ?g {{ <{TEMPLATE}> <urn:holonic:ontology:sourceLayer> ?l }} }}
         """)
 
+    def test_declaring_a_portal_as_a_template_raises(self, ds_with_holons):
+        portal = "urn:portal:src-to-tgt"
+        before = all_quads(ds_with_holons)
+        with pytest.raises(ValueError, match=f"{portal} is already declared as a portal;"):
+            ds_with_holons.add_portal_template(
+                portal, "urn:holon:target", "urn:holon:source", TEMPLATE_QUERY
+            )
+        assert all_quads(ds_with_holons) == before
+        assert ds_with_holons.holarchy_summary().portal_count == 1
+        assert ds_with_holons.find_path("urn:holon:source", "urn:holon:target") is not None
+
+    def test_declaring_a_template_as_a_portal_raises(self, templated):
+        before = all_quads(templated)
+        with pytest.raises(
+            ValueError, match=f"{TEMPLATE} is already declared as a portal template"
+        ):
+            templated.add_portal(TEMPLATE, "urn:holon:records", "urn:holon:run-1", TEMPLATE_QUERY)
+        assert all_quads(templated) == before
+        assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE]
+
     @pytest.mark.parametrize(
         "declaration,error,declared_not_traversable",
         [
@@ -805,7 +830,7 @@ class TestPortalTemplates:
             ds.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
         if declared_not_traversable is None:
             assert not isinstance(raised.value, SealedPortalError)
-            assert "cga:IconPortal" in str(raised.value)
+            assert f"{TEMPLATE} is a cga:IconPortal;" in str(raised.value)
         else:
             assert raised.value.declared_not_traversable is declared_not_traversable
         assert graph_triples(ds, "urn:holon:run-1/interior") == set()
@@ -895,10 +920,47 @@ class TestPortalTemplates:
         assert remaining > 0
         assert templated.get_graph_metadata(catalog).triple_count == remaining
 
+    def test_remove_holon_refreshes_a_graph_that_held_a_template_it_offers(self, templated):
+        catalog = "urn:graph:catalog"
+        templated.add_boundary(
+            "urn:holon:run-1",
+            "<urn:shape:Input> a sh:NodeShape ; sh:targetClass <urn:ex:Input> .",
+            graph_iri=catalog,
+        )
+        templated.add_portal_template(
+            "urn:template:catalogued",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            graph_iri=catalog,
+        )
+
+        assert templated.remove_holon("urn:holon:review")
+
+        assert not templated.backend.ask("ASK { GRAPH ?g { <urn:template:catalogued> ?p ?o } }")
+        remaining = len(templated.backend.get_graph(catalog))
+        assert remaining > 0
+        assert templated.get_graph_metadata(catalog).triple_count == remaining
+
+    def test_remove_holon_ignores_an_offering_link_outside_the_registry(self, templated):
+        templated.add_holon("urn:holon:a", "A")
+        templated.add_holon("urn:holon:c", "C")
+        templated.add_interior("urn:holon:c", f"<urn:holon:a> <{OFFERS}> <{TEMPLATE}> .")
+
+        assert templated.remove_holon("urn:holon:a")
+
+        assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE]
+        assert graph_triples(templated, "urn:holon:review/boundary") != set()
+        assert templated.backend.ask(f"""
+            ASK {{
+                GRAPH <{templated.registry_iri}> {{ <urn:holon:review> <{OFFERS}> <{TEMPLATE}> }}
+            }}
+        """)
+
     @pytest.mark.parametrize(
         "declaration,advice",
         [
-            ("a cga:SealedPortal", "Remove the cga:SealedPortal type"),
+            ("a cga:SealedPortal", "Remove the type that makes it a cga:SealedPortal"),
             ("cga:isTraversable false", "Set cga:isTraversable true"),
         ],
     )

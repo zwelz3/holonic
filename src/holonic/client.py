@@ -947,9 +947,9 @@ class HolonicDataset:
           NOT themselves deleted)
         - Any portals where this holon is the source or target
           (delegated to :meth:`remove_portal`)
-        - Any portal templates whose source is this holon, and any it
-          offers (``cga:offersTemplate``), from every graph that holds
-          their triples
+        - Any portal templates whose source is this holon, and any the
+          registry records it as offering (``cga:offersTemplate``), from
+          every graph that holds their triples
 
         What is preserved:
 
@@ -1032,7 +1032,13 @@ class HolonicDataset:
             """
             )
         )
-        template_rows = list(self.backend.query(Q.TEMPLATES_OFFERED_BY, holon=_bind_iri(iri)))
+        template_rows = list(
+            self.backend.query(
+                Q.TEMPLATES_OFFERED_BY,
+                registry=_bind_iri(self.registry_iri, "registry_iri"),
+                holon=_bind_iri(iri),
+            )
+        )
         portal_iris = list(
             dict.fromkeys(
                 [str(r["portal"]) for r in portal_rows]
@@ -1482,6 +1488,12 @@ class HolonicDataset:
         str
             The portal's IRI (same as the input, returned for chaining).
 
+        Raises:
+        ------
+        ValueError
+            If an IRI is unsafe, or any graph types ``portal_iri``
+            ``cga:PortalTemplate``. Nothing is written.
+
         Examples:
         --------
         Minimal TransformPortal with CONSTRUCT (the 0.3.x/0.4.0 form,
@@ -1640,8 +1652,10 @@ class HolonicDataset:
         ------
         ValueError
             If an IRI is unsafe, ``source_layer`` is neither a prefixed
-            name nor a safe IRI, or any graph already types
-            ``template_iri`` ``cga:PortalTemplate``. Nothing is written.
+            name nor a safe IRI, any graph already types
+            ``template_iri`` ``cga:PortalTemplate``, or any graph states
+            ``template_iri`` with ``cga:sourceHolon`` and
+            ``cga:targetHolon``, as for a portal. Nothing is written.
 
         .. versionadded:: 0.9.0
         """

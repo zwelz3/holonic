@@ -133,6 +133,12 @@ class PortalRegistry:
         str
             The portal's IRI (same as the input, returned for chaining).
 
+        Raises:
+        ------
+        ValueError
+            If an IRI is unsafe, or any graph types ``portal_iri``
+            ``cga:PortalTemplate``. Nothing is written.
+
         Examples:
         --------
         Minimal TransformPortal with CONSTRUCT (the 0.3.x/0.4.0 form,
@@ -168,13 +174,18 @@ class PortalRegistry:
                 ''',
             )
         """
-        from holonic.client import _escape_ttl, _type_term, _validate_iri
+        from holonic.client import _bind_iri, _escape_ttl, _type_term, _validate_iri
 
         _validate_iri(portal_iri, "portal_iri")
         _validate_iri(source_iri, "source_iri")
         _validate_iri(target_iri, "target_iri")
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
+        if self._ds.backend.ask(Q.IS_PORTAL_TEMPLATE, template=_bind_iri(portal_iri, "portal_iri")):
+            raise ValueError(
+                f"{portal_iri} is already declared as a portal template; a portal "
+                "cannot reuse a portal template's IRI"
+            )
         graph_iri = graph_iri or f"{source_iri}/boundary"
         # TODO to_pithy_id
         lbl = label or f"{source_iri} -> {target_iri}"
@@ -238,6 +249,11 @@ class PortalRegistry:
             raise ValueError(
                 f"Portal template {template_iri} is already declared; remove it with "
                 "remove_portal_template before declaring it again"
+            )
+        if self._ds.backend.ask(Q.IS_PORTAL, portal=_bind_iri(template_iri, "template_iri")):
+            raise ValueError(
+                f"{template_iri} is already declared as a portal; a portal template "
+                "cannot reuse a portal's IRI"
             )
         graph_iri = graph_iri or f"{holon_iri}/boundary"
         lbl = label or f"{source_iri} -> ?"

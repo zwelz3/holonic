@@ -224,10 +224,12 @@ behind. `find_portal_templates(capability=)` and
 `find_path()` and the `find_portals_*()` methods never return them,
 `traverse_portal()` raises `ValueError` for one, and `remove_portal()`
 returns `False` for one. `add_portal_template()` raises `ValueError` for
-an IRI already declared as a template, and records
+an IRI already declared as a template or a portal, `add_portal()` raises
+`ValueError` for an IRI already declared as a template, and
+`add_portal_template()` records
 `<holon_iri> cga:offersTemplate <template>` in the registry.
 `remove_holon()` removes a template whose source is the removed holon and
-every template the removed holon offers. `traverse_template()` raises
+every template the registry records the removed holon as offering. `traverse_template()` raises
 `SealedPortalError` for a template typed `cga:SealedPortal` or marked
 `cga:isTraversable false`, and `ValueError` for one typed
 `cga:IconPortal`.
