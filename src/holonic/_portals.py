@@ -620,7 +620,7 @@ class PortalRegistry:
                 label=r.get("label"),
                 construct_query=r.get("query"),
                 portal_type=r.get("portalType"),
-                is_traversable=r["portal"] in traversable,
+                is_traversable=_names_an_iri(r) and r["portal"] in traversable,
             )
 
     def find_portals_from(
@@ -679,7 +679,7 @@ class PortalRegistry:
                 label=r.get("label"),
                 construct_query=r.get("query"),
                 portal_type=r.get("portalType"),
-                is_traversable=r["portal"] in traversable,
+                is_traversable=_names_an_iri(r) and r["portal"] in traversable,
             )
 
     def find_portals_to(
@@ -811,11 +811,9 @@ class PortalRegistry:
             rows = [r for r in rows if str(r["portal"]) in serving]
         if not include_blocked:
             traversable = self._traversable(rows)
-            rows = [r for r in rows if str(r["portal"]) in traversable]
-        row_of: dict[str, dict] = {}
-        adj: dict[str, list[PortalInfo]] = {}
+            rows = [r for r in rows if _names_an_iri(r) and str(r["portal"]) in traversable]
+        adj: dict[str, list[tuple[PortalInfo, dict]]] = {}
         for r in rows:
-            row_of.setdefault(str(r["portal"]), r)
             p = PortalInfo(
                 iri=r["portal"],
                 source_iri=r["source"],
@@ -823,20 +821,23 @@ class PortalRegistry:
                 label=r.get("label"),
                 portal_type=r.get("portalType"),
             )
-            adj.setdefault(p.source_iri, []).append(p)
+            adj.setdefault(p.source_iri, []).append((p, r))
 
         # BFS
-        queue: deque[tuple[str, list[PortalInfo]]] = deque([(source_iri, [])])
+        queue: deque[tuple[str, list[tuple[PortalInfo, dict]]]] = deque([(source_iri, [])])
         visited = {source_iri}
         while queue:
             current, path = queue.popleft()
-            for portal in adj.get(current, []):
-                new_path = path + [portal]
+            for portal, row in adj.get(current, []):
+                new_path = path + [(portal, row)]
                 if portal.target_iri == target_iri:
-                    if include_blocked:
-                        traversable = self._traversable(row_of[str(p.iri)] for p in new_path)
-                        return [replace(p, is_traversable=p.iri in traversable) for p in new_path]
-                    return new_path
+                    if not include_blocked:
+                        return [p for p, _ in new_path]
+                    traversable = self._traversable(r for _, r in new_path)
+                    return [
+                        replace(p, is_traversable=_names_an_iri(r) and r["portal"] in traversable)
+                        for p, r in new_path
+                    ]
                 if portal.target_iri not in visited:
                     visited.add(portal.target_iri)
                     queue.append((portal.target_iri, new_path))

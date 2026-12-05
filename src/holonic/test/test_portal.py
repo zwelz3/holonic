@@ -639,10 +639,8 @@ class TestTraversabilityQueryCount:
         assert counts == {"query": 2, "ask": 0}
 
     def test_a_call_lists_at_most_ten_portals(self, mixed, n, monkeypatch):
-        from holonic._portals import _MAX_LISTED_PORTALS
-
         def read(portals):
-            return "listed" if portals <= _MAX_LISTED_PORTALS else "every"
+            return "listed" if portals <= 10 else "every"
 
         reads = traversability_reads(mixed, monkeypatch)
         mixed.find_portals_from("urn:holon:hub")
@@ -650,8 +648,26 @@ class TestTraversabilityQueryCount:
         list(mixed.iter_portals_from("urn:holon:hub", limit=2))
         mixed.find_path("urn:holon:leaf-0", f"urn:holon:leaf-{n}", include_blocked=True)
         mixed.find_path("urn:holon:hub", "urn:holon:leaf-0")
-        assert _MAX_LISTED_PORTALS == 10
         assert reads == [read(n), read(n - 1), "listed", read(n), read(3 * n)]
+
+
+@pytest.mark.parametrize(("nameable", "read"), [(10, "listed"), (11, "every")])
+def test_a_call_lists_ten_nameable_portals_and_no_more(ds, nameable, read, monkeypatch):
+    """A blank-node portal among the call's portals does not count toward the ten (holonic#70)."""
+    ds.add_holon("urn:holon:hub", "hub")
+    for i in range(nameable):
+        ds.add_holon(f"urn:holon:leaf-{i}", f"leaf-{i}")
+        add_mixed_portal(ds, f"urn:portal:out-{i}", "urn:holon:hub", f"urn:holon:leaf-{i}", i)
+    ds.backend.parse_into(
+        ds.registry_iri,
+        "[] a <urn:holonic:ontology:Portal> ;\n"
+        "    <urn:holonic:ontology:sourceHolon> <urn:holon:hub> ;\n"
+        "    <urn:holonic:ontology:targetHolon> <urn:holon:leaf-0> .\n",
+    )
+    reads = traversability_reads(ds, monkeypatch)
+    found = ds.find_portals_from("urn:holon:hub")
+    assert len(found) == nameable + 1
+    assert reads == [read]
 
 
 EXT_ONTOLOGY = "urn:ext:ontology"
@@ -1619,6 +1635,24 @@ class TestTraversabilityOfAPage:
         assert reads == ["listed"]
         assert unbound == []
 
+    def test_the_store_wide_read_looks_up_portals_by_each_sealed_type(self, blocked, monkeypatch):
+        from rdflib import RDF
+
+        from holonic import sparql as Q
+
+        store = blocked.backend.dataset.store
+        original_triples = store.triples
+        untyped: list[tuple] = []
+
+        def triples(pattern, *args, **kwargs):
+            if pattern[1] == RDF.type and pattern[2] is None:
+                untyped.append(pattern)
+            return original_triples(pattern, *args, **kwargs)
+
+        monkeypatch.setattr(store, "triples", triples)
+        blocked.backend.query(Q.BLOCKED_PORTALS)
+        assert untyped == []
+
     def test_find_path_including_blocked_portals_reads_no_other_portal(self, blocked, monkeypatch):
         reads = traversability_reads(blocked, monkeypatch)
         unbound = self.portal_lookups(blocked, monkeypatch)
@@ -2063,3 +2097,61 @@ class TestBlankNodePortal:
         monkeypatch.setattr(stored.backend, "query", ordered)
         stored.traverse("urn:holon:s", "urn:holon:t", validate=False)
         assert delivered_to_t(stored) == {("urn:y", "urn:via", "urn:portal:open")}
+
+
+def add_open_iri_and_sealed_blank_node_spelled_alike(ds, blank_source, blank_target):
+    """An open portal named by the relative IRI ``x1`` from ``a`` to ``b``, and a
+    sealed blank-node portal with the identifier ``x1`` between the holons
+    ``blank_source`` and ``blank_target`` of ``a``, ``b``, and ``c``.
+
+    Another writer stored both.
+    """
+    from rdflib import RDF, BNode, URIRef
+
+    cga = "urn:holonic:ontology:"
+    for name in ("a", "b", "c"):
+        ds.add_holon(f"urn:holon:{name}", name)
+    registry = ds.backend.dataset.graph(URIRef(ds.registry_iri))
+    for portal, source, target in (
+        (URIRef("x1"), "a", "b"),
+        (BNode("x1"), blank_source, blank_target),
+    ):
+        registry.add((portal, RDF.type, URIRef(cga + "Portal")))
+        registry.add((portal, URIRef(cga + "sourceHolon"), URIRef(f"urn:holon:{source}")))
+        registry.add((portal, URIRef(cga + "targetHolon"), URIRef(f"urn:holon:{target}")))
+    registry.add((BNode("x1"), RDF.type, URIRef(cga + "SealedPortal")))
+
+
+@pytest.mark.usefixtures("either_read")
+class TestIriSpelledAsABlankNode:
+    """A blank-node portal and an IRI portal with the same string are told apart (holonic#70)."""
+
+    def test_find_portals_from(self, ds):
+        add_open_iri_and_sealed_blank_node_spelled_alike(ds, "a", "c")
+        found = ds.find_portals_from("urn:holon:a")
+        assert sorted((str(p.target_iri), p.is_traversable) for p in found) == [
+            ("urn:holon:b", True),
+            ("urn:holon:c", False),
+        ]
+
+    def test_find_portals_to(self, ds):
+        add_open_iri_and_sealed_blank_node_spelled_alike(ds, "c", "b")
+        found = ds.find_portals_to("urn:holon:b")
+        assert sorted((str(p.source_iri), p.is_traversable) for p in found) == [
+            ("urn:holon:a", True),
+            ("urn:holon:c", False),
+        ]
+
+    def test_find_path_crosses_the_iri_portal_only(self, ds):
+        add_open_iri_and_sealed_blank_node_spelled_alike(ds, "a", "c")
+        assert ds.find_path("urn:holon:a", "urn:holon:c") is None
+        path = ds.find_path("urn:holon:a", "urn:holon:b")
+        assert [(str(p.iri), p.is_traversable) for p in path] == [("x1", True)]
+
+    def test_find_path_including_blocked_portals_marks_each_hop(self, ds):
+        add_open_iri_and_sealed_blank_node_spelled_alike(ds, "b", "c")
+        path = ds.find_path("urn:holon:a", "urn:holon:c", include_blocked=True)
+        assert [(str(p.target_iri), p.is_traversable) for p in path] == [
+            ("urn:holon:b", True),
+            ("urn:holon:c", False),
+        ]

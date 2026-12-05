@@ -324,6 +324,7 @@ WHERE {
     {
         GRAPH ?closedIn { ?portal cga:isTraversable ?open . FILTER(?open = false) }
     }
+    FILTER(isIRI(?portal))
 }
 """
 
