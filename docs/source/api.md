@@ -26,14 +26,20 @@ graph-typing triples, metadata records, per-holon rollup, and every
 portal where the holon is source or target. Child holons that
 reference the removed holon via `cga:memberOf` are orphaned but
 preserved. Provenance activities in other holons' graphs are
-preserved because provenance is immutable history. The activities in
-the removed holon's own context graph are deleted with that graph, and
-a context graph another holon shares loses the triples whose subject
-is the removed holon; D-0.4.2-2 records both as exceptions. The
-activity's own triples stay in the shared graph, but
-`collect_audit_trail` no longer reports the traversal, because it
-reports one only where the activity's graph states
-`<target> prov:wasDerivedFrom <source>`. A layer
+preserved because provenance is immutable history. A traversal into
+a holon records an activity and the triple
+`<target> prov:wasDerivedFrom <source>` in the graph
+`<target>/context` unless the caller names another graph, and
+`add_context` gives a holon's context graph that IRI by default. A
+context graph of the removed holon that no other holon registers is
+deleted with the activities recorded in it. A context graph another
+holon shares is kept and loses the triples whose subject is the
+removed holon. A traversal into the removed holon recorded there
+therefore keeps its activity's triples and loses its
+`prov:wasDerivedFrom` triple, and `collect_audit_trail` no longer
+reports it, because it reports a traversal only where the activity's
+graph states that triple. D-0.4.2-2 records both deletions as
+exceptions. A layer
 graph that another holon also registers keeps its contents; the
 removed holon's binding to it is deleted, with each `cga:graphRole`
 value no remaining holon's binding backs. A binding stated in a layer
