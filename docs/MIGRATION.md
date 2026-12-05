@@ -101,11 +101,11 @@ the mirror's kind. A template's mirror, which the registry types
 `cga:PortalTemplate`, is kept by the type `cga:PortalTemplate` with its
 `cga:sourceHolon`. A portal's mirror is kept by its `cga:sourceHolon` with its
 `cga:targetHolon`, while no remaining graph types it `cga:PortalTemplate`. A
-portal between two other holons written with `graph_iri` into the
-removed holon's boundary was found by `find_portals_from()` and `find_path()`
-after the boundary was deleted, through the mirror `add_portal()` writes into
-the registry; it is no longer found. To keep such a portal, declare it in a
-graph that stays, for example the boundary of its source holon. A portal also
+portal between two other holons written with `graph_iri` into the removed
+holon's boundary was found by `find_portals_from()` and `find_path()` after the
+boundary was deleted, through the mirror `add_portal()` writes into the
+registry; it is no longer found. To keep such a portal, declare it in a graph
+that stays, for example the boundary of its source holon. A portal also
 declared in another graph keeps its declarations there and its mirror, and
 triples about a portal in any other graph are not deleted.
 
