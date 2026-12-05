@@ -39,17 +39,19 @@ the holon's `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`,
 the graph when no other registered holon binds it, by the rule
 `remove_holon()` applies, and returns `True`. A portal or portal
 template declared in a deleted graph keeps its triples in every other
-graph. It loses its registry mirror, and a template loses the
-registry's `cga:offersTemplate` triples naming it, unless one graph
-other than the registry states its `cga:sourceHolon` with its
-`cga:targetHolon` (a portal) or with the type `cga:PortalTemplate` (a
-template), the statements `find_portals_from()` and
-`find_portal_templates()` read. A graph another holon binds is kept,
-with its portals, without the triples about the unbinding holon, and
-the method returns `False`. Those triples include the holon's bindings
-stated in the graph, so `get_holon()` can lose a layer other than the
-one unbound. It raises `ValueError` when the holon does not bind the
-graph, and records no provenance.
+graph. It loses its registry mirror, and a template loses the registry's
+`cga:offersTemplate` triples naming it, unless one graph other than the
+registry states what discovery reads for the mirror's kind. A template's
+mirror, which the registry types `cga:PortalTemplate`, is kept by the
+type `cga:PortalTemplate` with its `cga:sourceHolon`, as
+`find_portal_templates()` reads it. A portal's mirror is kept by its
+`cga:sourceHolon` with its `cga:targetHolon`, as `find_portals_from()`
+reads it, while no remaining graph types it `cga:PortalTemplate`. A
+graph another holon binds is kept, with its portals, without the triples
+about the unbinding holon, and the method returns `False`. Those triples
+include the holon's bindings stated in the graph, so `get_holon()` can
+lose a layer other than the one unbound. It raises `ValueError` when the
+holon does not bind the graph, and records no provenance.
 
 **Portal lifecycle.** `HolonicDataset.add_portal(iri, source_iri,
 target_iri, construct_query=None, *, portal_type="cga:TransformPortal",

@@ -1230,5 +1230,52 @@ class TestRegistryMirrorRule:
         ds.remove_layer("urn:holon:H1", "urn:graph:D")
 
         assert [t.iri for t in ds.find_portal_templates()] == ["urn:tmpl:T2"]
+        assert (f"{CGA}offersTemplate", "urn:tmpl:T2") in registry_triples_about(ds, "urn:holon:O")
         ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
         assert len(ds.backend.get_graph("urn:holon:run/interior")) == 1
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    def test_an_untyped_source_and_target_statement_does_not_keep_a_template(self, ds, removal):
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:tmpl:T2> <{CGA}sourceHolon> <urn:holon:S> ; "
+            f"<{CGA}targetHolon> <urn:holon:run> .",
+        )
+
+        self.REMOVALS[removal](ds)
+
+        assert ds.find_portal_templates() == []
+        assert not registry_triples_about(ds, "urn:tmpl:T2")
+        assert (f"{CGA}offersTemplate", "urn:tmpl:T2") not in registry_triples_about(
+            ds, "urn:holon:O"
+        )
+        with pytest.raises(ValueError, match="not found"):
+            ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    @pytest.mark.parametrize(
+        "target", ["", f" ; <{CGA}targetHolon> <urn:holon:run>"], ids=["source", "with-target"]
+    )
+    def test_a_template_typed_statement_does_not_keep_a_portal(self, ds, removal, target):
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:portal:P> a <{CGA}PortalTemplate> ; <{CGA}sourceHolon> <urn:holon:S>{target} .",
+        )
+
+        self.REMOVALS[removal](ds)
+
+        assert not registry_triples_about(ds, "urn:portal:P")
+        assert ds.find_portals_from("urn:holon:S") == []
+
+    def test_a_template_type_stated_in_the_deleted_graph_does_not_remove_a_portal(self, ds):
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:portal:P> <{CGA}sourceHolon> <urn:holon:S> ; "
+            f"<{CGA}targetHolon> <urn:holon:run> .",
+        )
+        ds.backend.parse_into("urn:graph:D", f"<urn:portal:P> a <{CGA}PortalTemplate> .", "turtle")
+
+        ds.remove_layer("urn:holon:H1", "urn:graph:D")
+
+        assert (f"{CGA}targetHolon", "urn:holon:run") in registry_triples_about(ds, "urn:portal:P")
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}

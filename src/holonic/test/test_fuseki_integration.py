@@ -615,3 +615,18 @@ class TestFusekiRemoveLayer:
         assert ds.find_portal_templates() == []
         with pytest.raises(ValueError, match="not found"):
             ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
+
+    def test_an_untyped_source_and_target_statement_keeps_no_template_mirror(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import CGA, add_lone_source_statements_fixture
+
+        ds = HolonicDataset(backend)
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:tmpl:T2> <{CGA}sourceHolon> <urn:holon:S> ; "
+            f"<{CGA}targetHolon> <urn:holon:run> .",
+        )
+
+        assert ds.remove_layer("urn:holon:H1", "urn:graph:D") is True
+        assert ds.find_portal_templates() == []
+        assert not ds.backend.ask(f"ASK {{ GRAPH <{ds.registry_iri}> {{ <urn:tmpl:T2> ?p ?o }} }}")

@@ -95,19 +95,22 @@ All notable changes to this project will be documented in this file.
   registered holon binds it, by the rule `remove_holon` applies, and returns
   `True`. The registry mirror of a portal or portal template declared in the
   deleted graph, and the registry's `cga:offersTemplate` triples naming such a
-  template, are removed unless one graph other than the registry states its
-  `cga:sourceHolon` with its `cga:targetHolon` (a portal) or with the type
-  `cga:PortalTemplate` (a template), so `find_portals_from`, `find_path`, and
-  `find_portal_templates` no longer return a portal or template whose only
-  declaring graph was deleted. A lone `cga:sourceHolon` triple in another graph
-  does not keep the mirror. The portal's triples in other graphs stay. A graph
-  that another registered holon binds keeps its contents except the triples
-  whose subject is the holon, and loses each `cga:graphRole` value that no
-  remaining binding backs. Those triples include the holon's bindings stated in
-  the graph, so the holon can lose a layer other than the one unbound. The
-  method then returns `False`. It raises `ValueError` when the registry holds
-  no layer binding from the holon to the graph, and records nothing in
-  provenance (D-0.9.0-11).
+  template, are removed unless one graph other than the registry states what
+  discovery reads for the mirror's kind, so `find_portals_from`, `find_path`,
+  and `find_portal_templates` no longer return a portal or template whose only
+  declaring graph was deleted. A template's mirror, which the registry types
+  `cga:PortalTemplate`, is kept by the type `cga:PortalTemplate` with its
+  `cga:sourceHolon`. A portal's mirror is kept by its `cga:sourceHolon` with its
+  `cga:targetHolon`, while no remaining graph types it `cga:PortalTemplate`. A
+  statement of the other kind, or a lone `cga:sourceHolon` triple, in another
+  graph does not keep the mirror. The portal's triples in other graphs stay. A
+  graph that another registered holon binds keeps its contents except the
+  triples whose subject is the holon, and loses each `cga:graphRole` value that
+  no remaining binding backs. Those triples include the holon's bindings stated
+  in the graph, so the holon can lose a layer other than the one unbound. The
+  method then returns `False`. It raises `ValueError` when the registry holds no
+  layer binding from the holon to the graph, and records nothing in provenance
+  (D-0.9.0-11).
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
   property has domain `cga:Portal` and range `cga:Capability`; a portal may
@@ -223,16 +226,19 @@ All notable changes to this project will be documented in this file.
   holon to a template it offers. `add_portal_template` writes `<holon_iri>
   cga:offersTemplate <template>` to the registry, and `cga:OffersTemplateShape`
   reports a value that is not an IRI typed `cga:PortalTemplate` as a Violation.
-  `remove_holon` removes the templates the registry records the removed holon
-  as offering from every graph that holds them, as it already removed a
-  template whose source is the removed holon; removing the offering holon left
-  the template discoverable and traversable. `remove_portal_template` and
+  `remove_holon` removes the templates the registry records the removed holon as
+  offering from every graph that holds them, as it already removed a template
+  whose source is the removed holon; removing the offering holon left the
+  template discoverable and traversable. `remove_portal_template` and
   `remove_holon` delete the `cga:offersTemplate` triples naming a removed
   template, and `remove_holon` and `remove_layer` delete them with the registry
-  mirror of a template whose only declaring graph they delete (D-0.9.0-11). For
-  a sealed template the `SealedPortalError` message names a portal template and
-  says to remove the type that makes it a `cga:SealedPortal`; the new keyword
-  `template` of `SealedPortalError` selects that text (D-0.9.0-8).
+  mirror of a template unless one graph other than the registry and the deleted
+  graph types it `cga:PortalTemplate` and states its `cga:sourceHolon`; an
+  untyped `cga:sourceHolon` with a `cga:targetHolon` in another graph keeps
+  neither (D-0.9.0-11). For a sealed template the `SealedPortalError` message
+  names a portal template and says to remove the type that makes it a
+  `cga:SealedPortal`; the new keyword `template` of `SealedPortalError` selects
+  that text (D-0.9.0-8).
 - **Portal declarations are honored by `find_path` and `traverse`**
   ([#58](https://github.com/zwelz3/holonic/issues/58), R4.5, R9.24).
   `find_path` returned routes through a `cga:SealedPortal` and through a portal
@@ -294,7 +300,7 @@ All notable changes to this project will be documented in this file.
   release a layer graph through one helper, which deletes them. The helper
   also removes the registry mirror of a portal or portal template declared
   in a deleted graph unless another graph declares it as discovery reads
-  it, so a portal between two other holons written only into the removed
+  its kind, so a portal between two other holons written only into the removed
   holon's boundary no longer stays in the registry.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
