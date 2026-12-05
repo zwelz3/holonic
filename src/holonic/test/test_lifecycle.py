@@ -4,9 +4,15 @@ Covers:
 
 - ``HolonicDataset.remove_holon(iri)``
 - ``HolonicDataset.remove_portal(portal_iri)``
+- ``HolonicDataset.remove_layer(holon_iri, graph_iri)``
 - Extended ``add_portal()`` signature (optional ``construct_query``,
   ``portal_type``, ``extra_ttl``)
 """
+
+import itertools
+
+import pytest
+from rdflib import BNode, URIRef
 
 from holonic import HolonicDataset, RdflibBackend
 
@@ -220,6 +226,16 @@ class TestRemovePortal:
 # ══════════════════════════════════════════════════════════════
 
 
+def add_portals_copied_by_a_traversal_fixture(ds):
+    """Copy the portals ``a -> b`` and ``c -> d`` into ``b``'s interior by traversing ``a -> b``."""
+    for name in ("a", "b", "c", "d"):
+        ds.add_holon(f"urn:holon:{name}", name)
+    copy_everything = "CONSTRUCT { ?s ?p ?o } WHERE { GRAPH ?g { ?s ?p ?o } }"
+    ds.add_portal("urn:portal:a-to-b", "urn:holon:a", "urn:holon:b", copy_everything)
+    ds.add_portal("urn:portal:c-to-d", "urn:holon:c", "urn:holon:d", copy_everything)
+    ds.traverse("urn:holon:a", "urn:holon:b", unscoped_portals_allowed=True)
+
+
 class TestRemoveHolon:
     """Holon lifecycle: cascading cleanup of layers, portals, metadata."""
 
@@ -390,6 +406,32 @@ class TestRemoveHolon:
         subjects = {str(r["s"]) for r in rows}
         assert subjects == {"urn:new"}
 
+    def test_a_portal_between_other_holons_declared_in_its_boundary_is_removed(self, ds):
+        for name in ("a", "b", "c"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_boundary("urn:holon:a", "")
+        ds.add_portal(
+            "urn:portal:b-c",
+            "urn:holon:b",
+            "urn:holon:c",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+            graph_iri="urn:holon:a/boundary",
+        )
+
+        ds.remove_holon("urn:holon:a")
+
+        assert ds.find_portals_from("urn:holon:b") == []
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:b-c> ?p ?o } }")
+
+    def test_a_copied_declaration_in_a_deleted_graph_leaves_the_portal_it_copies(self, ds):
+        add_portals_copied_by_a_traversal_fixture(ds)
+        boundary_before = len(ds.backend.get_graph("urn:holon:c/boundary"))
+
+        ds.remove_holon("urn:holon:b")
+
+        assert [p.iri for p in ds.find_portals_from("urn:holon:c")] == ["urn:portal:c-to-d"]
+        assert len(ds.backend.get_graph("urn:holon:c/boundary")) == boundary_before
+
 
 # ══════════════════════════════════════════════════════════════
 # Eager metadata refresh behavior during cascade
@@ -421,6 +463,17 @@ class TestRemoveHolonWithEagerMetadata:
             )
         )
         assert rows == []
+
+    def test_class_inventory_of_a_deleted_graph_is_removed(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .")
+        ds.remove_holon("urn:holon:a")
+        assert not ds.backend.ask("""
+            ASK { GRAPH <urn:holarchy:registry> {
+                ?record <urn:holonic:ontology:inGraph> <urn:holon:a/interior>
+            } }
+        """)
 
 
 class TestRemoveHolonSharedLayer:
@@ -763,3 +816,691 @@ class TestRemoveHolonProvenance:
         self._traverse_source_to_target(ds)
         ds.remove_holon("urn:holon:src")
         assert self._activity_graphs(ds) == ["urn:holon:dst/context"]
+
+
+SHARED_BOUNDARY = "urn:graph:shared-boundary"
+
+
+def add_shared_boundary_fixture(ds):
+    """Register one boundary graph on two holons, each with its own interior.
+
+    The boundary declares ``cga:permitsType`` for ``urn:holon:v1`` and holds
+    one shape that ``urn:holon:v2``'s interior violates.
+    """
+    shapes = f"""
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        <urn:shapes:FlowShape> a sh:NodeShape ;
+            sh:targetSubjectsOf <urn:flow> ;
+            sh:property [ sh:path <urn:flow> ; sh:maxCount 1 ] .
+        <urn:holon:v1> <{CGA}permitsType> <urn:Pump> .
+    """
+    for name, flows in (("v1", "10"), ("v2", "20, 30")):
+        holon = ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior(holon, f"<urn:pump> <urn:flow> {flows} .")
+        ds.add_boundary(holon, shapes, graph_iri=SHARED_BOUNDARY)
+
+
+def registry_triples_about(ds, subject):
+    """Return the registry's ``(predicate, object)`` pairs for ``subject``."""
+    rows = ds.query(f"""
+        SELECT ?p ?o WHERE {{ GRAPH <{ds.registry_iri}> {{ <{subject}> ?p ?o }} }}
+    """)
+    return {(str(r["p"]), str(r["o"])) for r in rows}
+
+
+def binds(ds, holon_iri, graph_iri):
+    """Return True when any graph states a triple from ``holon_iri`` to ``graph_iri``."""
+    return ds.backend.ask(f"ASK {{ GRAPH ?g {{ <{holon_iri}> ?p <{graph_iri}> }} }}")
+
+
+class TestRemoveLayer:
+    """Unbinding one layer graph from a holon that stays (#74)."""
+
+    def test_an_unshared_layer_is_deleted(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        kept = ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .")
+        dropped = ds.add_interior(
+            "urn:holon:a", "<urn:y> a <urn:T> .", graph_iri="urn:holon:a/interior/ontology"
+        )
+
+        assert ds.remove_layer("urn:holon:a", dropped) is True
+
+        assert not ds.backend.graph_exists(dropped)
+        assert not registry_triples_about(ds, dropped)
+        assert ds.get_holon("urn:holon:a").interior_graphs == [kept]
+        assert len(ds.backend.get_graph(kept)) == 1
+
+    def test_a_shared_layer_is_kept_and_unbound(self, ds):
+        add_shared_boundary_fixture(ds)
+        before = len(ds.backend.get_graph(SHARED_BOUNDARY))
+        assert not ds.validate_membrane("urn:holon:v2").conforms
+
+        assert ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY) is False
+
+        assert not binds(ds, "urn:holon:v1", SHARED_BOUNDARY)
+        assert binds(ds, "urn:holon:v2", SHARED_BOUNDARY)
+        assert len(ds.backend.get_graph(SHARED_BOUNDARY)) == before - 1
+        assert not ds.validate_membrane("urn:holon:v2").conforms
+        assert ds.get_holon("urn:holon:v1").boundary_graphs == []
+        assert ds.get_holon("urn:holon:v1").interior_graphs == ["urn:holon:v1/interior"]
+
+    def test_the_holons_own_triples_leave_a_kept_graph(self, ds):
+        add_shared_boundary_fixture(ds)
+        ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY)
+        assert not ds.backend.ask(f"""
+            ASK {{ GRAPH <{SHARED_BOUNDARY}> {{ <urn:holon:v1> ?p ?o }} }}
+        """)
+        assert ds.backend.ask(f"""
+            ASK {{ GRAPH <{SHARED_BOUNDARY}> {{ <urn:shapes:FlowShape> ?p ?o }} }}
+        """)
+
+    def test_removing_the_last_binding_deletes_the_shared_graph(self, ds):
+        add_shared_boundary_fixture(ds)
+        ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY)
+        assert ds.remove_layer("urn:holon:v2", SHARED_BOUNDARY) is True
+        assert not ds.backend.graph_exists(SHARED_BOUNDARY)
+        assert not registry_triples_about(ds, SHARED_BOUNDARY)
+
+    @pytest.mark.parametrize(
+        "method", ["add_interior", "add_boundary", "add_projection", "add_context"]
+    )
+    def test_each_registration_method_is_undone(self, ds, method):
+        ds.add_holon("urn:holon:a", "A")
+        graph_iri = getattr(ds, method)(
+            "urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:g"
+        )
+
+        ds.remove_layer("urn:holon:a", graph_iri)
+
+        assert not binds(ds, "urn:holon:a", graph_iri)
+        assert not ds.backend.graph_exists(graph_iri)
+        assert ("http://www.w3.org/2000/01/rdf-schema#label", "A") in registry_triples_about(
+            ds, "urn:holon:a"
+        )
+
+    def test_a_has_layer_binding_is_removed(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.backend.parse_into("urn:graph:g", "<urn:x> a <urn:T> .", "turtle")
+        ds.backend.update(f"""
+            INSERT DATA {{ GRAPH <{ds.registry_iri}> {{
+                <urn:holon:a> <{CGA}hasLayer> <urn:graph:g>
+            }} }}
+        """)
+
+        assert ds.remove_layer("urn:holon:a", "urn:graph:g") is True
+
+        assert not binds(ds, "urn:holon:a", "urn:graph:g")
+        assert not ds.backend.graph_exists("urn:graph:g")
+
+    def test_a_graph_bound_in_two_roles_loses_both_bindings(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:g")
+        ds.add_boundary("urn:holon:a", "", graph_iri="urn:graph:g")
+
+        assert ds.remove_layer("urn:holon:a", "urn:graph:g") is True
+
+        assert not binds(ds, "urn:holon:a", "urn:graph:g")
+        assert not ds.backend.graph_exists("urn:graph:g")
+
+    def _graph_roles(self, ds, graph_iri):
+        return {
+            o.removeprefix(CGA)
+            for p, o in registry_triples_about(ds, graph_iri)
+            if p == f"{CGA}graphRole"
+        }
+
+    def test_a_role_no_remaining_holon_binds_is_dropped(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:x")
+        ds.add_boundary("urn:holon:b", "", graph_iri="urn:graph:x")
+
+        ds.remove_layer("urn:holon:a", "urn:graph:x")
+
+        assert self._graph_roles(ds, "urn:graph:x") == {"BoundaryRole"}
+        assert (
+            "http://www.w3.org/1999/02/22-rdf-syntax-ns#type",
+            f"{CGA}HolonicGraph",
+        ) in registry_triples_about(ds, "urn:graph:x")
+
+    def test_a_binding_from_an_unregistered_subject_does_not_keep_the_graph(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_boundary("urn:holon:a", "", graph_iri="urn:graph:x")
+        ds.add_interior("urn:holon:b", f"<urn:holon:gone> <{CGA}hasBoundary> <urn:graph:x> .")
+
+        assert ds.remove_layer("urn:holon:a", "urn:graph:x") is True
+
+        assert not ds.backend.graph_exists("urn:graph:x")
+
+    def test_a_graph_the_holon_does_not_bind_raises(self, ds):
+        add_shared_boundary_fixture(ds)
+        ds.add_holon("urn:holon:other", "Other")
+        before = len(ds.backend.get_graph(SHARED_BOUNDARY))
+
+        with pytest.raises(ValueError, match="does not bind"):
+            ds.remove_layer("urn:holon:other", SHARED_BOUNDARY)
+        with pytest.raises(ValueError, match="does not bind"):
+            ds.remove_layer("urn:holon:unregistered", SHARED_BOUNDARY)
+
+        assert len(ds.backend.get_graph(SHARED_BOUNDARY)) == before
+        assert binds(ds, "urn:holon:v1", SHARED_BOUNDARY)
+
+    def test_nothing_is_recorded_in_provenance(self, ds):
+        add_shared_boundary_fixture(ds)
+        graphs_before = set(ds.backend.list_named_graphs())
+
+        ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY)
+        ds.remove_layer("urn:holon:v1", "urn:holon:v1/interior")
+
+        assert set(ds.backend.list_named_graphs()) == graphs_before - {"urn:holon:v1/interior"}
+        assert not ds.backend.ask("""
+            PREFIX prov: <http://www.w3.org/ns/prov#>
+            ASK { GRAPH ?g { ?activity a prov:Activity } }
+        """)
+
+    def test_eager_metadata_of_a_deleted_graph_is_removed(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        ds.add_holon("urn:holon:a", "A")
+        graph_iri = ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .")
+        assert ds.get_graph_metadata(graph_iri).triple_count == 1
+
+        ds.remove_layer("urn:holon:a", graph_iri)
+
+        assert ds.get_graph_metadata(graph_iri) is None
+        assert not ds.backend.ask(f"""
+            ASK {{ GRAPH <{ds.registry_iri}> {{ ?record <{CGA}inGraph> <{graph_iri}> }} }}
+        """)
+
+    def test_eager_metadata_of_a_kept_graph_is_refreshed(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        add_shared_boundary_fixture(ds)
+
+        ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY)
+
+        actual = len(ds.backend.get_graph(SHARED_BOUNDARY))
+        assert ds.get_graph_metadata(SHARED_BOUNDARY).triple_count == actual
+
+    def _holons_with_a_portal(self, ds, graph_iri=None):
+        for name in ("a", "b"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_boundary("urn:holon:a", "", graph_iri=graph_iri)
+        ds.add_portal(
+            "urn:portal:a-b",
+            "urn:holon:a",
+            "urn:holon:b",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+            graph_iri=graph_iri,
+        )
+
+    def test_a_portal_declared_in_a_deleted_graph_is_removed(self, ds):
+        self._holons_with_a_portal(ds)
+
+        ds.remove_layer("urn:holon:a", "urn:holon:a/boundary")
+
+        assert ds.find_portals_from("urn:holon:a") == []
+        assert ds.find_path("urn:holon:a", "urn:holon:b") is None
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:a-b> ?p ?o } }")
+
+    def test_a_portal_template_declared_in_a_deleted_graph_is_removed(self, ds):
+        ds.add_holon("urn:holon:a", "a")
+        ds.add_boundary("urn:holon:a", "")
+        ds.add_portal_template(
+            "urn:template:a",
+            "urn:holon:a",
+            "urn:holon:a",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+
+        ds.remove_layer("urn:holon:a", "urn:holon:a/boundary")
+
+        assert ds.find_portal_templates() == []
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:template:a> ?p ?o } }")
+
+    def test_a_portal_declared_in_a_kept_graph_is_kept(self, ds):
+        self._holons_with_a_portal(ds, graph_iri=SHARED_BOUNDARY)
+        ds.add_boundary("urn:holon:b", "", graph_iri=SHARED_BOUNDARY)
+
+        ds.remove_layer("urn:holon:a", SHARED_BOUNDARY)
+
+        assert [p.iri for p in ds.find_portals_from("urn:holon:a")] == ["urn:portal:a-b"]
+        assert ds.backend.ask(f"ASK {{ GRAPH <{SHARED_BOUNDARY}> {{ <urn:portal:a-b> ?p ?o }} }}")
+
+    def test_the_registry_mirror_of_a_portal_declared_only_in_a_deleted_graph_is_removed(self, ds):
+        self._holons_with_a_portal(ds)
+        assert ds.backend.ask(f"ASK {{ GRAPH <{REGISTRY}> {{ <urn:portal:a-b> ?p ?o }} }}")
+
+        ds.remove_layer("urn:holon:a", "urn:holon:a/boundary")
+
+        assert not ds.backend.ask(f"ASK {{ GRAPH <{REGISTRY}> {{ <urn:portal:a-b> ?p ?o }} }}")
+        assert ds.find_portals_from("urn:holon:a") == []
+
+    def test_a_portal_also_declared_in_a_kept_graph_is_kept(self, ds):
+        self._holons_with_a_portal(ds)
+        ds.add_boundary("urn:holon:a", "", graph_iri="urn:graph:a-extra")
+        ds.add_portal(
+            "urn:portal:a-b",
+            "urn:holon:a",
+            "urn:holon:b",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+            graph_iri="urn:graph:a-extra",
+        )
+
+        ds.remove_layer("urn:holon:a", "urn:graph:a-extra")
+
+        assert [p.iri for p in ds.find_portals_from("urn:holon:a")] == ["urn:portal:a-b"]
+        assert ds.backend.ask("ASK { GRAPH <urn:holon:a/boundary> { <urn:portal:a-b> ?p ?o } }")
+        assert ds.backend.ask(f"ASK {{ GRAPH <{REGISTRY}> {{ <urn:portal:a-b> ?p ?o }} }}")
+
+    def test_a_portal_template_also_declared_in_a_kept_graph_is_kept(self, ds):
+        ds.add_holon("urn:holon:a", "a")
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        for graph_iri in ("urn:holon:a/boundary", "urn:graph:a-extra"):
+            ds.add_boundary("urn:holon:a", "", graph_iri=graph_iri)
+            ds.add_portal_template(
+                "urn:template:a", "urn:holon:a", "urn:holon:a", query, graph_iri=graph_iri
+            )
+
+        ds.remove_layer("urn:holon:a", "urn:graph:a-extra")
+
+        assert [t.iri for t in ds.find_portal_templates()] == ["urn:template:a"]
+        assert ds.backend.ask("ASK { GRAPH <urn:holon:a/boundary> { <urn:template:a> ?p ?o } }")
+
+    def test_a_copied_declaration_in_a_deleted_graph_leaves_the_portals_it_copies(self, ds):
+        add_portals_copied_by_a_traversal_fixture(ds)
+        boundary_before = len(ds.backend.get_graph("urn:holon:c/boundary"))
+
+        ds.remove_layer("urn:holon:b", "urn:holon:b/interior")
+
+        assert [p.iri for p in ds.find_portals_from("urn:holon:a")] == ["urn:portal:a-to-b"]
+        assert [p.iri for p in ds.find_portals_from("urn:holon:c")] == ["urn:portal:c-to-d"]
+        assert len(ds.backend.get_graph("urn:holon:c/boundary")) == boundary_before
+
+    def test_a_graph_holding_other_triples_about_a_removed_portal_keeps_them(self, ds):
+        self._holons_with_a_portal(ds)
+        ds.backend.parse_into("urn:graph:copy", "<urn:portal:a-b> <urn:p> <urn:o> .")
+
+        ds.remove_layer("urn:holon:a", "urn:holon:a/boundary")
+
+        assert len(ds.backend.get_graph("urn:graph:copy")) == 1
+        assert not ds.backend.ask(f"ASK {{ GRAPH <{REGISTRY}> {{ <urn:portal:a-b> ?p ?o }} }}")
+
+    def test_a_kept_graph_loses_the_holons_binding_to_another_layer_stated_there(self, ds):
+        ds.add_holon("urn:holon:h", "H")
+        ds.add_holon("urn:holon:h2", "H2")
+        ds.backend.parse_into("urn:graph:g3", "<urn:x> a <urn:T> .", "turtle")
+        ds.add_context(
+            "urn:holon:h",
+            f"<urn:holon:h> <{CGA}hasInterior> <urn:graph:g3> .",
+            graph_iri="urn:graph:k",
+        )
+        ds.add_context("urn:holon:h2", "", graph_iri="urn:graph:k")
+        assert ds.get_holon("urn:holon:h").interior_graphs == ["urn:graph:g3"]
+
+        assert ds.remove_layer("urn:holon:h", "urn:graph:k") is False
+
+        assert ds.get_holon("urn:holon:h").interior_graphs == []
+        assert ds.backend.graph_exists("urn:graph:g3")
+
+
+LONE_SOURCE_QUERY = "CONSTRUCT { ?r a <urn:Rec> } WHERE { ?r a <urn:Rec> }"
+
+
+def add_lone_source_statements_fixture(ds, other_graph_ttl=None):
+    """Declare ``urn:portal:P`` (S to run) and ``urn:tmpl:T2`` (from S) in H1's ``urn:graph:D``.
+
+    T's interior ``urn:graph:notes`` holds ``other_graph_ttl``, by
+    default only the ``cga:sourceHolon`` of each.
+    """
+    for name in ("H1", "S", "O", "T", "run"):
+        ds.add_holon(f"urn:holon:{name}", name)
+    ds.add_interior("urn:holon:S", "<urn:r> a <urn:Rec> .")
+    ds.add_interior("urn:holon:H1", "<urn:z> a <urn:Z> .", graph_iri="urn:graph:D")
+    if other_graph_ttl is None:
+        other_graph_ttl = (
+            f"<urn:portal:P> <{CGA}sourceHolon> <urn:holon:S> .\n"
+            f"<urn:tmpl:T2> <{CGA}sourceHolon> <urn:holon:S> ."
+        )
+    ds.add_interior("urn:holon:T", other_graph_ttl, graph_iri="urn:graph:notes")
+    ds.add_portal(
+        "urn:portal:P", "urn:holon:S", "urn:holon:run", LONE_SOURCE_QUERY, graph_iri="urn:graph:D"
+    )
+    ds.add_portal_template(
+        "urn:tmpl:T2",
+        "urn:holon:O",
+        "urn:holon:S",
+        LONE_SOURCE_QUERY,
+        source_layer="cga:InteriorRole",
+        graph_iri="urn:graph:D",
+    )
+
+
+DELETED_GRAPHS = ["urn:graph:D1", "urn:graph:D2"]
+THREE_DELETED_GRAPHS = [*DELETED_GRAPHS, "urn:graph:D3"]
+SOURCE_AND_TARGET = (
+    f"<urn:portal:P> <{CGA}sourceHolon> <urn:holon:S> ; <{CGA}targetHolon> <urn:holon:run> ."
+)
+TEMPLATE_TYPE_AND_SOURCE = (
+    f"<urn:tmpl:T2> a <{CGA}PortalTemplate> ; <{CGA}sourceHolon> <urn:holon:S> ."
+)
+
+
+def add_two_deleted_graphs_fixture(ds, first, second_graph_ttl, other_graph_ttl=None):
+    """Declare ``urn:portal:P`` (S to run) and ``urn:tmpl:T2`` (from S) in H1's ``urn:graph:D1``.
+
+    H1 binds ``first`` of ``urn:graph:D1`` and ``urn:graph:D2`` before
+    the other. ``urn:graph:D2`` holds ``second_graph_ttl``, and T's
+    interior ``urn:graph:notes`` holds ``other_graph_ttl`` when given.
+    """
+    for name in ("H1", "S", "O", "T", "run"):
+        ds.add_holon(f"urn:holon:{name}", name)
+    ds.add_interior("urn:holon:S", "<urn:r> a <urn:Rec> .")
+    for graph_iri in sorted(DELETED_GRAPHS, key=lambda g: g != first):
+        ds.add_interior("urn:holon:H1", "<urn:z> a <urn:Z> .", graph_iri=graph_iri)
+    if other_graph_ttl is not None:
+        ds.add_interior("urn:holon:T", other_graph_ttl, graph_iri="urn:graph:notes")
+    ds.add_portal(
+        "urn:portal:P", "urn:holon:S", "urn:holon:run", LONE_SOURCE_QUERY, graph_iri="urn:graph:D1"
+    )
+    ds.add_portal_template(
+        "urn:tmpl:T2",
+        "urn:holon:O",
+        "urn:holon:S",
+        LONE_SOURCE_QUERY,
+        source_layer="cga:InteriorRole",
+        graph_iri="urn:graph:D1",
+    )
+    ds.backend.parse_into("urn:graph:D2", second_graph_ttl, "turtle")
+
+
+class TestRegistryMirrorRule:
+    """A registry mirror outlives its deleted graph only for a discoverable declaration (#74)."""
+
+    REMOVALS = {
+        "remove_holon": lambda ds: ds.remove_holon("urn:holon:H1"),
+        "remove_layer": lambda ds: ds.remove_layer("urn:holon:H1", "urn:graph:D"),
+    }
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    def test_a_lone_source_statement_does_not_keep_a_portal(self, ds, removal):
+        add_lone_source_statements_fixture(ds)
+
+        self.REMOVALS[removal](ds)
+
+        assert ds.find_portals_from("urn:holon:S") == []
+        assert ds.find_path("urn:holon:S", "urn:holon:run") is None
+        assert not registry_triples_about(ds, "urn:portal:P")
+        assert len(ds.backend.get_graph("urn:graph:notes")) == 2
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    def test_a_lone_source_statement_does_not_keep_a_template(self, ds, removal):
+        add_lone_source_statements_fixture(ds)
+
+        self.REMOVALS[removal](ds)
+
+        assert ds.find_portal_templates() == []
+        assert not registry_triples_about(ds, "urn:tmpl:T2")
+        with pytest.raises(ValueError, match="not found"):
+            ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
+        assert not ds.backend.graph_exists("urn:holon:run/interior")
+
+    def test_a_source_and_target_statement_keeps_a_portal(self, ds):
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:portal:P> <{CGA}sourceHolon> <urn:holon:S> ; "
+            f"<{CGA}targetHolon> <urn:holon:run> .",
+        )
+
+        ds.remove_layer("urn:holon:H1", "urn:graph:D")
+
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}
+        assert registry_triples_about(ds, "urn:portal:P")
+
+    def test_a_typed_source_statement_keeps_a_template(self, ds):
+        add_lone_source_statements_fixture(
+            ds, f"<urn:tmpl:T2> a <{CGA}PortalTemplate> ; <{CGA}sourceHolon> <urn:holon:S> ."
+        )
+
+        ds.remove_layer("urn:holon:H1", "urn:graph:D")
+
+        assert [t.iri for t in ds.find_portal_templates()] == ["urn:tmpl:T2"]
+        ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
+        assert len(ds.backend.get_graph("urn:holon:run/interior")) == 1
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    def test_an_untyped_source_and_target_statement_does_not_keep_a_template(self, ds, removal):
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:tmpl:T2> <{CGA}sourceHolon> <urn:holon:S> ; "
+            f"<{CGA}targetHolon> <urn:holon:run> .",
+        )
+
+        self.REMOVALS[removal](ds)
+
+        assert ds.find_portal_templates() == []
+        assert not registry_triples_about(ds, "urn:tmpl:T2")
+        with pytest.raises(ValueError, match="not found"):
+            ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:tmpl:T2"}
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    @pytest.mark.parametrize(
+        "target", ["", f" ; <{CGA}targetHolon> <urn:holon:run>"], ids=["source", "with-target"]
+    )
+    def test_a_template_typed_statement_does_not_keep_a_portal(self, ds, removal, target):
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:portal:P> a <{CGA}PortalTemplate> ; <{CGA}sourceHolon> <urn:holon:S>{target} .",
+        )
+
+        self.REMOVALS[removal](ds)
+
+        assert not registry_triples_about(ds, "urn:portal:P")
+        assert ds.find_portals_from("urn:holon:S") == []
+
+    def test_a_template_type_stated_in_the_deleted_graph_does_not_remove_a_portal(self, ds):
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:portal:P> <{CGA}sourceHolon> <urn:holon:S> ; "
+            f"<{CGA}targetHolon> <urn:holon:run> .",
+        )
+        ds.backend.parse_into("urn:graph:D", f"<urn:portal:P> a <{CGA}PortalTemplate> .", "turtle")
+
+        ds.remove_layer("urn:holon:H1", "urn:graph:D")
+
+        assert (f"{CGA}targetHolon", "urn:holon:run") in registry_triples_about(ds, "urn:portal:P")
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}
+
+    @pytest.mark.parametrize("first", DELETED_GRAPHS)
+    @pytest.mark.parametrize(
+        "source", [f" ; <{CGA}sourceHolon> <urn:holon:S>", ""], ids=["typed-source", "type"]
+    )
+    def test_a_template_type_in_another_deleted_graph_does_not_remove_a_portal(
+        self, ds, first, source
+    ):
+        add_two_deleted_graphs_fixture(
+            ds,
+            first,
+            f"<urn:portal:P> a <{CGA}PortalTemplate>{source} .",
+            SOURCE_AND_TARGET,
+        )
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert (f"{CGA}targetHolon", "urn:holon:run") in registry_triples_about(ds, "urn:portal:P")
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}
+
+    @pytest.mark.parametrize("first", DELETED_GRAPHS)
+    def test_a_declaration_in_another_deleted_graph_does_not_keep_a_portal(self, ds, first):
+        add_two_deleted_graphs_fixture(ds, first, SOURCE_AND_TARGET)
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert not registry_triples_about(ds, "urn:portal:P")
+        assert ds.find_portals_from("urn:holon:S") == []
+
+    @pytest.mark.parametrize("first", DELETED_GRAPHS)
+    def test_a_declaration_in_another_deleted_graph_does_not_keep_a_template(self, ds, first):
+        add_two_deleted_graphs_fixture(ds, first, TEMPLATE_TYPE_AND_SOURCE)
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert not registry_triples_about(ds, "urn:tmpl:T2")
+        assert ds.find_portal_templates() == []
+
+    @pytest.mark.parametrize("first", DELETED_GRAPHS)
+    def test_a_typed_source_statement_in_a_remaining_graph_keeps_a_template(self, ds, first):
+        add_two_deleted_graphs_fixture(
+            ds, first, TEMPLATE_TYPE_AND_SOURCE, TEMPLATE_TYPE_AND_SOURCE
+        )
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert registry_triples_about(ds, "urn:tmpl:T2")
+        assert [t.iri for t in ds.find_portal_templates()] == ["urn:tmpl:T2"]
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    def test_a_template_typed_in_a_remaining_graph_is_no_portal_without_its_mirror(
+        self, ds, removal
+    ):
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:tmpl:T2> <{CGA}sourceHolon> <urn:holon:S> ; "
+            f"<{CGA}targetHolon> <urn:holon:run> .",
+        )
+        ds.add_context("urn:holon:T", f"<urn:tmpl:T2> a <{CGA}PortalTemplate> .")
+
+        self.REMOVALS[removal](ds)
+
+        assert not registry_triples_about(ds, "urn:tmpl:T2")
+        assert ds.find_portal_templates() == []
+        assert ds.find_portals_from("urn:holon:S") == []
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    @pytest.mark.parametrize(
+        "character", [" ", "}", "|", "^"], ids=["space", "brace", "bar", "caret"]
+    )
+    def test_a_portal_iri_outside_sparql_iriref_is_removed_with_its_graph(
+        self, ds, removal, character
+    ):
+        portal = URIRef(f"urn:portal:a{character}b")
+        declaration = (
+            f"<{portal}> <{CGA}sourceHolon> <urn:holon:S> ; <{CGA}targetHolon> <urn:holon:run> ."
+        )
+        for name in ("H1", "S", "run"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior("urn:holon:H1", declaration, graph_iri="urn:graph:D")
+        ds.backend.parse_into(ds.registry_iri, declaration, "turtle")
+
+        assert self.REMOVALS[removal](ds) is True
+
+        assert not ds.backend.graph_exists("urn:graph:D")
+        assert (portal, None, None) not in ds.backend.get_graph(ds.registry_iri)
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    def test_a_blank_node_keeps_its_registry_triples(self, ds, removal):
+        for name in ("H1", "S", "run"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior("urn:holon:H1", "<urn:z> a <urn:Z> .", graph_iri="urn:graph:D")
+        node = BNode()
+        for graph_iri in ("urn:graph:D", ds.registry_iri):
+            graph = ds.backend.dataset.graph(URIRef(graph_iri))
+            graph.add((node, URIRef(f"{CGA}sourceHolon"), URIRef("urn:holon:S")))
+            graph.add((node, URIRef(f"{CGA}targetHolon"), URIRef("urn:holon:run")))
+
+        self.REMOVALS[removal](ds)
+
+        assert (
+            len(list(ds.backend.dataset.graph(URIRef(ds.registry_iri)).triples((node, None, None))))
+            == 2
+        )
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    def test_a_portal_declared_only_in_the_registry_is_kept(self, ds, removal):
+        for name in ("H1", "S", "run"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior("urn:holon:H1", "<urn:z> a <urn:Z> .", graph_iri="urn:graph:D")
+        ds.add_portal(
+            "urn:portal:P",
+            "urn:holon:S",
+            "urn:holon:run",
+            LONE_SOURCE_QUERY,
+            graph_iri=ds.registry_iri,
+        )
+
+        self.REMOVALS[removal](ds)
+
+        assert (f"{CGA}targetHolon", "urn:holon:run") in registry_triples_about(ds, "urn:portal:P")
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}
+
+    @pytest.mark.parametrize(
+        "removal",
+        [
+            lambda ds: ds.remove_holon("urn:holon:H1"),
+            lambda ds: ds.remove_layer("urn:holon:H1", "urn:graph:K"),
+        ],
+        ids=["remove_holon", "remove_layer"],
+    )
+    def test_a_declaration_in_a_kept_graph_keeps_its_mirror(self, ds, removal):
+        for name in ("H1", "H2", "S", "O", "run"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior("urn:holon:S", "<urn:r> a <urn:Rec> .")
+        for holon in ("urn:holon:H1", "urn:holon:H2"):
+            ds.add_boundary(holon, "<urn:z> a <urn:Z> .", graph_iri="urn:graph:K")
+        ds.add_portal(
+            "urn:portal:P",
+            "urn:holon:S",
+            "urn:holon:run",
+            LONE_SOURCE_QUERY,
+            graph_iri="urn:graph:K",
+        )
+        ds.add_portal_template(
+            "urn:tmpl:T2",
+            "urn:holon:O",
+            "urn:holon:S",
+            LONE_SOURCE_QUERY,
+            source_layer="cga:InteriorRole",
+            graph_iri="urn:graph:K",
+        )
+
+        removal(ds)
+
+        assert ds.backend.graph_exists("urn:graph:K")
+        assert (f"{CGA}targetHolon", "urn:holon:run") in registry_triples_about(ds, "urn:portal:P")
+        assert (f"{CGA}sourceHolon", "urn:holon:S") in registry_triples_about(ds, "urn:tmpl:T2")
+        assert [t.iri for t in ds.find_portal_templates()] == ["urn:tmpl:T2"]
+
+    @pytest.mark.parametrize("order", list(itertools.permutations(THREE_DELETED_GRAPHS)))
+    def test_the_rule_reads_three_deleted_graphs_as_absent(self, ds, order):
+        for name in ("H1", "S", "O", "T", "run"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior("urn:holon:S", "<urn:r> a <urn:Rec> .")
+        for graph_iri in order:
+            ds.add_interior("urn:holon:H1", "<urn:z> a <urn:Z> .", graph_iri=graph_iri)
+        ds.add_portal(
+            "urn:portal:P",
+            "urn:holon:S",
+            "urn:holon:run",
+            LONE_SOURCE_QUERY,
+            graph_iri="urn:graph:D1",
+        )
+        ds.add_portal_template(
+            "urn:tmpl:T2",
+            "urn:holon:O",
+            "urn:holon:S",
+            LONE_SOURCE_QUERY,
+            source_layer="cga:InteriorRole",
+            graph_iri="urn:graph:D1",
+        )
+        ds.backend.parse_into(
+            "urn:graph:D2", f"{SOURCE_AND_TARGET}\n{TEMPLATE_TYPE_AND_SOURCE}", "turtle"
+        )
+        ds.backend.parse_into("urn:graph:D3", f"<urn:portal:P> a <{CGA}PortalTemplate> .", "turtle")
+        ds.add_interior("urn:holon:T", SOURCE_AND_TARGET, graph_iri="urn:graph:notes")
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert (f"{CGA}targetHolon", "urn:holon:run") in registry_triples_about(ds, "urn:portal:P")
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}
+        assert not registry_triples_about(ds, "urn:tmpl:T2")
+        assert ds.find_portal_templates() == []

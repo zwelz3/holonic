@@ -96,6 +96,60 @@ ASK {
 }
 """
 
+HOLON_BINDS_LAYER_GRAPH = """
+PREFIX cga: <urn:holonic:ontology:>
+
+ASK {
+    graph ?registry {
+        ?holon ?pred ?graph .
+        FILTER(?pred IN (cga:hasInterior, cga:hasBoundary,
+                          cga:hasProjection, cga:hasContext,
+                          cga:hasLayer))
+    }
+}
+"""
+
+# ``{graphs}`` is the comma-separated list of the graphs a removal deletes.
+REMOVE_REGISTRY_MIRRORS_DECLARED_ONLY_IN_GRAPHS_TEMPLATE = """
+PREFIX cga: <urn:holonic:ontology:>
+
+DELETE {{
+    GRAPH <{registry_iri}> {{ ?specification ?p ?o . }}
+}}
+WHERE {{
+    {{
+        SELECT DISTINCT ?specification
+        WHERE {{
+            graph ?graph {{
+                ?specification cga:sourceHolon ?source .
+            }}
+            FILTER(?graph IN ({graphs}))
+            FILTER(isIRI(?specification))
+            FILTER NOT EXISTS {{
+                graph <{registry_iri}> {{ ?specification a cga:PortalTemplate }}
+                graph ?other {{
+                    ?specification a cga:PortalTemplate ;
+                        cga:sourceHolon ?otherSource .
+                }}
+                FILTER(?other NOT IN ({graphs}, <{registry_iri}>))
+            }}
+            FILTER NOT EXISTS {{
+                graph ?other {{
+                    ?specification cga:sourceHolon ?otherSource ;
+                        cga:targetHolon ?otherTarget .
+                }}
+                FILTER(?other NOT IN ({graphs}, <{registry_iri}>))
+                FILTER NOT EXISTS {{
+                    graph ?typedIn {{ ?specification a cga:PortalTemplate }}
+                    FILTER(?typedIn NOT IN ({graphs}))
+                }}
+            }}
+        }}
+    }}
+    GRAPH <{registry_iri}> {{ ?specification ?p ?o . }}
+}}
+"""
+
 HOLON_STATED_IN_GRAPH = """
 ASK {
     graph ?graph {

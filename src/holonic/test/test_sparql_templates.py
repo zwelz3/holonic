@@ -24,8 +24,8 @@ import holonic.sparql as Q
 
 # Context-appropriate fills. Every IRI placeholder appears wrapped in <...>
 # in the templates, so a bare IRI string is correct; role is a bare local
-# name (used as cga:{role}); graph_values is a triple-pattern body; label and
-# timestamp sit inside quotes.
+# name (used as cga:{role}); graph_values is a triple-pattern body; graphs is an
+# expression list; label and timestamp sit inside quotes.
 _FILLS = {
     "activity_iri": "urn:x:1",
     "agent_iri": "urn:x:1",
@@ -43,6 +43,7 @@ _FILLS = {
     "target_iri": "urn:x:1",
     "role": "InteriorRole",
     "graph_values": "<urn:g:1>",
+    "graphs": "<urn:g:1>, <urn:g:2>",
     "portal_values": "<urn:p:1> <urn:p:2>",
     "label": "safe-label",
     "timestamp": "2020-01-01T00:00:00",

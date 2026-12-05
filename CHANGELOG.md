@@ -86,6 +86,36 @@ All notable changes to this project will be documented in this file.
   `False` for a portal. `find_portal_templates(capability=...)` reads
   `cga:servesCapability` only from a graph that also types the template
   `cga:PortalTemplate` and states its `cga:sourceHolon`.
+- **`remove_layer` unbinds one layer graph from a holon that stays**
+  ([#74](https://github.com/zwelz3/holonic/issues/74), R9.45).
+  `HolonicDataset.remove_layer(holon_iri, graph_iri)` removes each
+  `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`,
+  and `cga:hasLayer` binding from the holon to the graph. It deletes the graph,
+  with its typing, metadata, and class inventory records, when no other
+  registered holon binds it, by the rule `remove_holon` applies, and returns
+  `True`. The registry mirror of a portal or portal template declared in the
+  deleted graph is removed unless one remaining graph other than the registry
+  states what discovery reads for the mirror's kind, so `find_portals_from`,
+  `find_path`, and `find_portal_templates` no longer return a portal or template
+  whose only declaring graph was deleted. A template's mirror, which the
+  registry types `cga:PortalTemplate`, is kept by the type `cga:PortalTemplate`
+  with its `cga:sourceHolon`. A portal's mirror is kept by its `cga:sourceHolon`
+  with its `cga:targetHolon`, while no remaining graph types it
+  `cga:PortalTemplate`. A remaining graph is one the call does not delete.
+  `remove_holon` applies the rule once to all the layer graphs it deletes, so
+  the order in which the holon bound them does not change which mirrors stay. A
+  statement of the other kind, or a lone `cga:sourceHolon` triple, in another
+  graph does not keep the mirror. After a template's mirror is removed,
+  `find_portals_from` returns the template's IRI as a portal through a graph
+  that states its `cga:sourceHolon` with a `cga:targetHolon`, when no remaining
+  graph types the IRI `cga:PortalTemplate`. The portal's triples in other graphs
+  stay. A graph that another registered holon binds keeps its contents except
+  the triples whose subject is the holon, and loses each `cga:graphRole` value
+  that no remaining binding backs. Those triples include the holon's bindings
+  stated in the graph, so the holon can lose a layer other than the one unbound.
+  The method then returns `False`. It raises `ValueError` when the registry
+  holds no layer binding from the holon to the graph, and records nothing in
+  provenance (D-0.9.0-11).
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
   property has domain `cga:Portal` and range `cga:Capability`; a portal may
@@ -311,6 +341,15 @@ All notable changes to this project will be documented in this file.
   keep-or-delete decision is made for every layer graph before any is
   deleted, so it no longer depends on the order the holon registered its
   layers (D-0.9.0-6).
+- **`remove_holon` deletes the class inventory records of a deleted layer
+  graph** ([#74](https://github.com/zwelz3/holonic/issues/74), R9.20). The
+  `cga:ClassInstanceCount` records of a deleted graph stayed in the registry
+  after its other metadata was deleted. `remove_holon` and `remove_layer` now
+  release a layer graph through one helper, which deletes them. Both methods
+  also remove the registry mirror of a portal or portal template declared in a
+  deleted graph unless a graph the call does not delete declares it as
+  discovery reads its kind, so a portal between two other holons written only
+  into the removed holon's boundary no longer stays in the registry.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
   matched severities by suffix and dropped any result it could not classify,
@@ -347,9 +386,6 @@ All notable changes to this project will be documented in this file.
   entrypoint. The image's entrypoint installs a `shiro.ini` that requires
   admin credentials for the `/data` and `/update` endpoints. Fuseki's default
   `shiro.ini` leaves dataset endpoints anonymous.
-
-### Fixed
-
 - **`docs/SPEC.md` reports zero SHACL warnings** (was 11), maturity 99%,
   Requirement subscore 85/85. Open issues gained accountability metadata: OQ6
   a recommendation and owner (and lost a duplicated `status:` line), OQ10 and

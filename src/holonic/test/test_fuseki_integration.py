@@ -596,3 +596,111 @@ class TestFusekiRemoveHolonSharingScope:
         ds.remove_holon("urn:holon:v2")
         assert not ds.backend.graph_exists(policy)
         assert not statements_about(ds, policy, REGISTRY)
+
+
+class TestFusekiRemoveLayer:
+    """Layer removal keeps a shared graph and deletes an unshared one on Fuseki (holonic#74)."""
+
+    def test_remove_layer_keeps_a_shared_graph_and_deletes_an_unshared_one(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import SHARED_BOUNDARY, add_shared_boundary_fixture, binds
+
+        ds = HolonicDataset(backend)
+        add_shared_boundary_fixture(ds)
+        ds.add_holon("urn:holon:ghost-holder", "Holder")
+        ds.add_interior(
+            "urn:holon:ghost-holder",
+            "<urn:holon:gone> <urn:holonic:ontology:hasBoundary> <urn:graph:x> .",
+        )
+        ds.add_boundary("urn:holon:v2", "", graph_iri="urn:graph:x")
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        ds.add_portal(
+            "urn:portal:kept", "urn:holon:v1", "urn:holon:v2", query, graph_iri=SHARED_BOUNDARY
+        )
+        ds.add_portal(
+            "urn:portal:gone", "urn:holon:v2", "urn:holon:v1", query, graph_iri="urn:graph:x"
+        )
+
+        assert ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY) is False
+        assert [p.iri for p in ds.find_portals_from("urn:holon:v1")] == ["urn:portal:kept"]
+        assert not binds(ds, "urn:holon:v1", SHARED_BOUNDARY)
+        assert not ds.backend.ask(f"ASK {{ GRAPH <{SHARED_BOUNDARY}> {{ <urn:holon:v1> ?p ?o }} }}")
+        assert not ds.validate_membrane("urn:holon:v2").conforms
+
+        assert ds.remove_layer("urn:holon:v2", SHARED_BOUNDARY) is True
+        assert not ds.backend.graph_exists(SHARED_BOUNDARY)
+        assert ds.remove_layer("urn:holon:v2", "urn:graph:x") is True
+        assert not ds.backend.graph_exists("urn:graph:x")
+        assert ds.find_portals_from("urn:holon:v2") == []
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:gone> ?p ?o } }")
+        with pytest.raises(ValueError, match="does not bind"):
+            ds.remove_layer("urn:holon:v2", "urn:graph:x")
+
+    def test_remove_layer_keeps_a_portal_another_graph_declares(self, backend):
+        from holonic import HolonicDataset
+
+        ds = HolonicDataset(backend)
+        for name in ("a", "b"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        for graph_iri in ("urn:holon:a/boundary", "urn:graph:a-extra"):
+            ds.add_boundary("urn:holon:a", "", graph_iri=graph_iri)
+            ds.add_portal(
+                "urn:portal:twice", "urn:holon:a", "urn:holon:b", query, graph_iri=graph_iri
+            )
+        ds.add_portal(
+            "urn:portal:once", "urn:holon:a", "urn:holon:b", query, graph_iri="urn:graph:a-extra"
+        )
+
+        assert ds.remove_layer("urn:holon:a", "urn:graph:a-extra") is True
+        assert [p.iri for p in ds.find_portals_from("urn:holon:a")] == ["urn:portal:twice"]
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:once> ?p ?o } }")
+
+    def test_a_lone_source_statement_keeps_no_registry_mirror(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import add_lone_source_statements_fixture
+
+        ds = HolonicDataset(backend)
+        add_lone_source_statements_fixture(ds)
+
+        assert ds.remove_layer("urn:holon:H1", "urn:graph:D") is True
+        assert ds.find_portals_from("urn:holon:S") == []
+        assert ds.find_portal_templates() == []
+        with pytest.raises(ValueError, match="not found"):
+            ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
+
+    def test_an_untyped_source_and_target_statement_keeps_no_template_mirror(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import CGA, add_lone_source_statements_fixture
+
+        ds = HolonicDataset(backend)
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:tmpl:T2> <{CGA}sourceHolon> <urn:holon:S> ; "
+            f"<{CGA}targetHolon> <urn:holon:run> .",
+        )
+
+        assert ds.remove_layer("urn:holon:H1", "urn:graph:D") is True
+        assert ds.find_portal_templates() == []
+        assert not ds.backend.ask(f"ASK {{ GRAPH <{ds.registry_iri}> {{ <urn:tmpl:T2> ?p ?o }} }}")
+
+    def test_a_template_type_in_another_deleted_graph_keeps_a_portal_mirror(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import (
+            CGA,
+            SOURCE_AND_TARGET,
+            add_two_deleted_graphs_fixture,
+        )
+
+        ds = HolonicDataset(backend)
+        add_two_deleted_graphs_fixture(
+            ds,
+            "urn:graph:D1",
+            f"<urn:portal:P> a <{CGA}PortalTemplate> ; <{CGA}sourceHolon> <urn:holon:S> .",
+            SOURCE_AND_TARGET,
+        )
+
+        assert ds.remove_holon("urn:holon:H1") is True
+        assert not ds.backend.graph_exists("urn:graph:D2")
+        assert ds.backend.ask(f"ASK {{ GRAPH <{ds.registry_iri}> {{ <urn:portal:P> ?p ?o }} }}")
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}
