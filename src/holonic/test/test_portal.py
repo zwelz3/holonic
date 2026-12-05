@@ -1473,6 +1473,32 @@ class TestPortalTemplates:
         assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE]
         assert graph_triples(templated, "urn:holon:review/boundary") != set()
 
+    def test_remove_holon_keeps_an_iri_template_spelled_like_a_blank_node_it_offers(
+        self, templated
+    ):
+        cga = "urn:holonic:ontology:"
+        holon = URIRef("urn:holon:c")
+        registry = templated.backend.dataset.graph(URIRef(templated.registry_iri))
+        offered = BNode(TEMPLATE)
+        templated.add_holon(str(holon), "C")
+        registry.add((holon, URIRef(OFFERS), offered))
+        registry.add((offered, RDF.type, URIRef(cga + "PortalTemplate")))
+        registry.add((offered, URIRef(cga + "sourceHolon"), holon))
+        assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE, TEMPLATE]
+
+        assert templated.remove_holon(str(holon))
+
+        kept = [
+            (t.iri, str(t.source_iri), t.construct_query)
+            for t in templated.find_portal_templates()
+            if str(t.source_iri) == "urn:holon:records"
+        ]
+        assert kept == [(TEMPLATE, "urn:holon:records", TEMPLATE_QUERY)]
+        assert templated.backend.ask(
+            f"ASK {{ GRAPH <{templated.registry_iri}> "
+            f"{{ <urn:holon:review> <{OFFERS}> <{TEMPLATE}> }} }}"
+        )
+
     @pytest.mark.parametrize(
         "declaration,advice",
         [

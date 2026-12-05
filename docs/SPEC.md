@@ -571,6 +571,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_portal.py::TestPortalTemplates::test_remove_holon_refreshes_a_graph_that_held_a_template_it_offers
   - verifiedBy: src/holonic/test/test_portal.py::TestPortalTemplates::test_remove_holon_ignores_an_offering_link_outside_the_registry
   - verifiedBy: src/holonic/test/test_portal.py::TestPortalTemplates::test_remove_holon_ignores_a_blank_node_it_offers
+  - verifiedBy: src/holonic/test/test_portal.py::TestPortalTemplates::test_remove_holon_keeps_an_iri_template_spelled_like_a_blank_node_it_offers
   - verifiedBy: src/holonic/test/test_lifecycle.py::TestRemoveHolon::test_a_copied_declaration_in_a_deleted_graph_leaves_the_portal_it_copies
   - verifiedBy: src/holonic/test/test_lifecycle.py::TestRegistryMirrorRule
   - verifiedBy: src/holonic/test/test_portal.py::TestIriSpelledAsABlankNode::test_remove_holon_keeps_the_iri_portal
