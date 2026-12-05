@@ -25,11 +25,29 @@ cascading cleanup of the registry entry, all four layer graphs,
 graph-typing triples, metadata records, per-holon rollup, and every
 portal where the holon is source or target. Child holons that
 reference the removed holon via `cga:memberOf` are orphaned but
-preserved. Provenance activities are preserved because provenance
-is immutable history. A layer graph that another holon also
-registers keeps its contents; the removed holon's binding to it is
-deleted, with each `cga:graphRole` value no remaining holon's binding
-backs. Idempotent — returns `False` for a
+preserved. Provenance activities in other holons' graphs are
+preserved because provenance is immutable history. A traversal
+that carries data and is run with an `agent_iri` records an activity
+and the triple `<target> prov:wasDerivedFrom <source>` in the graph
+`<target>/context`, and `record_traversal` writes the same triples
+there unless the caller names another graph. A traversal run without
+an `agent_iri`, the default of `traverse` and `traverse_template`,
+records no activity, and `collect_audit_trail` does not report it.
+`add_context` gives a holon's context graph the IRI
+`<holon>/context` by default. A
+context graph of the removed holon that no other holon registers is
+deleted with the activities recorded in it. A context graph another
+holon shares is kept and loses the triples whose subject is the
+removed holon. A traversal into the removed holon recorded there
+therefore keeps its activity's triples and loses its
+`prov:wasDerivedFrom` triple, and `collect_audit_trail` no longer
+reports it, because it reports a traversal only where the activity's
+graph states that triple. D-0.4.2-2 records both deletions as
+exceptions. A layer
+graph that another holon also registers keeps its contents; the
+removed holon's binding to it is deleted, with each `cga:graphRole`
+value no remaining holon's binding backs. A binding stated in a layer
+graph the same call deletes keeps no graph. Idempotent — returns `False` for a
 non-existent IRI.
 
 **Layer removal (0.9.0).** `HolonicDataset.remove_layer(holon_iri,

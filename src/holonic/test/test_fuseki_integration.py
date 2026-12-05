@@ -37,6 +37,7 @@ pytest.importorskip("aiohttp")
 
 from holonic.backends import HolonicStore  # noqa: E402
 from holonic.backends.fuseki_backend import FusekiBackend  # noqa: E402
+from holonic.test.test_lifecycle import QUERY_STRING_GRAPH_IRIS  # noqa: E402
 
 FUSEKI_URL = os.environ.get("HOLONIC_FUSEKI_URL", "http://localhost:3030")
 # The docker-compose harness pre-creates this in-memory dataset via the
@@ -646,6 +647,53 @@ class TestFusekiRemoveHolonSharingScope:
         ds.remove_holon("urn:holon:v2")
         assert not ds.backend.graph_exists(policy)
         assert not statements_about(ds, policy, REGISTRY)
+
+
+class TestFusekiRemoveHolonBindingsInDeletedLayers:
+    """A binding stated in a layer graph the call deletes keeps no graph on Fuseki (holonic#84)."""
+
+    def test_a_chain_through_deleted_layers_keeps_no_graph(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import (
+            REGISTRY,
+            add_chained_layer_bindings_fixture,
+            statements_about,
+        )
+
+        ds = HolonicDataset(backend)
+        add_chained_layer_bindings_fixture(ds)
+
+        ds.remove_holon("urn:holon:H1")
+
+        for graph_iri in ("urn:graph:D", "urn:graph:K", "urn:graph:J"):
+            assert not ds.backend.graph_exists(graph_iri)
+            assert not statements_about(ds, graph_iri, REGISTRY)
+
+    def test_graphs_that_bind_each_other_are_kept(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import add_mutual_layer_bindings_fixture
+
+        ds = HolonicDataset(backend)
+        add_mutual_layer_bindings_fixture(ds)
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert ds.get_holon("urn:holon:H2").projection_graphs == ["urn:graph:J"]
+        assert ds.get_holon("urn:holon:H3").context_graphs == ["urn:graph:K"]
+
+    @pytest.mark.parametrize("interior_iri", QUERY_STRING_GRAPH_IRIS)
+    def test_a_variable_name_in_a_layer_graph_iri(self, backend, interior_iri):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import add_layer_graph_iri_with_a_query_string_fixture
+
+        ds = HolonicDataset(backend)
+        add_layer_graph_iri_with_a_query_string_fixture(ds, interior_iri)
+
+        assert ds.remove_holon("urn:h:A") is True
+
+        assert ds.get_holon("urn:h:A") is None
+        assert not ds.backend.graph_exists(interior_iri)
+        assert ds.get_holon("urn:h:H2").boundary_graphs == ["urn:g:shared"]
 
 
 class TestFusekiRemoveLayer:

@@ -6,6 +6,16 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **`remove_holon`'s deletion of provenance is recorded as an exception**
+  (D-0.4.2-2, D-0.9.0-6). D-0.4.2-2 states that provenance is immutable
+  history, while `remove_holon` deletes the activities in the removed holon's
+  own context graph and the triples whose subject is the removed holon in a
+  context graph another holon shares. In the shared graph the activity's own
+  triples stay, but `collect_audit_trail` no longer reports the traversal,
+  because it requires the deleted `<target> prov:wasDerivedFrom <source>`
+  triple. D-0.4.2-2 gains an amendment note that states both deletions as
+  exceptions, and the `remove_holon` docstring names the second. The behavior
+  is unchanged.
 - **A traversal activity names the portal or template it followed**
   ([#60](https://github.com/zwelz3/holonic/issues/60), R5.5). The activity
   `traverse`, `traverse_template`, and `record_traversal` write gains
@@ -420,6 +430,17 @@ All notable changes to this project will be documented in this file.
   deleted graph unless a graph the call does not delete declares it as
   discovery reads its kind, so a portal between two other holons written only
   into the removed holon's boundary no longer stays in the registry.
+- **`remove_holon` ignores a binding stated in a layer graph it deletes**
+  ([#84](https://github.com/zwelz3/holonic/issues/84), R9.20). The sharing
+  check counted a binding triple stated in one of the removed holon's own
+  layer graphs, which the same call deletes. A graph that another holon bound
+  only through such a triple was kept, left bound by nothing, and no later
+  `remove_layer` or `remove_holon` call removed it. `remove_holon` now keeps a
+  layer graph only when another registered holon's binding to it is stated
+  in a graph the call keeps, and deletes the others with their typing and
+  metadata. Layer graphs whose bindings register one another are kept. The
+  `cga:graphRole` check on a kept graph no longer counts a binding stated in
+  a deleted graph (D-0.9.0-6).
 - **Capabilities are checked on write and matched per portal declaration**
   ([#72](https://github.com/zwelz3/holonic/issues/72), R4.2, R4.6).
   `add_portal` takes `capabilities`, an iterable of IRIs written as

@@ -225,7 +225,11 @@ its metadata records stay in the registry.
 Another holon registers a graph when a binding triple with that holon as
 subject is stated in any named graph and the registry types that subject
 `cga:Holon`. A binding triple whose subject is not a registered holon, for
-example in an export graph, keeps no graph (#68). From a graph that is kept,
+example in an export graph, keeps no graph (#68). Nor does a binding triple
+stated in a layer graph that the same `remove_holon()` call deletes (#84): a
+graph that another holon binds only through such a triple is deleted with its
+typing and metadata, where it was kept and left bound by nothing. Layer graphs
+whose bindings keep one another are kept. From a graph that is kept,
 `remove_holon()` deletes every triple whose subject is the removed holon, so a
 holon recreated under the same IRI does not inherit a `cga:permitsType` or
 `cga:untargetedTypeSeverity` policy from a shared boundary. A graph the holon
