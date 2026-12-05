@@ -475,6 +475,45 @@ class TestRemoveHolonWithEagerMetadata:
             } }
         """)
 
+    @pytest.mark.parametrize("emptied", ["portal_in_shared", "permits_type", "portal_in_other"])
+    def test_an_emptied_graph_another_holon_binds_keeps_its_metadata(self, emptied):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        if emptied == "portal_in_shared":
+            graph, removed, role = "urn:g:shared", "urn:h:A", "BoundaryRole"
+            for name in ("A", "B", "T"):
+                ds.add_holon(f"urn:h:{name}", name)
+            ds.add_boundary("urn:h:A", "", graph_iri=graph)
+            ds.add_boundary("urn:h:B", "", graph_iri=graph)
+            ds.add_portal("urn:p:at", "urn:h:A", "urn:h:T", query, graph_iri=graph)
+        elif emptied == "permits_type":
+            graph, removed, role = "urn:g:K", "urn:h:H", "BoundaryRole"
+            for name in ("H", "Z"):
+                ds.add_holon(f"urn:h:{name}", name)
+            ds.add_boundary(
+                "urn:h:H",
+                "<urn:h:H> <urn:holonic:ontology:permitsType> <urn:ex:T> .",
+                graph_iri=graph,
+            )
+            ds.add_boundary("urn:h:Z", "", graph_iri=graph)
+        else:
+            graph, removed, role = "urn:g:zi", "urn:h:H", "InteriorRole"
+            for name in ("H", "Z"):
+                ds.add_holon(f"urn:h:{name}", name)
+            ds.add_interior("urn:h:Z", "", graph_iri=graph)
+            ds.add_portal("urn:p:hz", "urn:h:H", "urn:h:Z", query, graph_iri=graph)
+
+        assert ds.remove_holon(removed)
+
+        assert not ds.backend.graph_exists(graph)
+        assert ds.get_graph_metadata(graph).triple_count == 0
+        assert ds.backend.ask(f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            ASK {{ GRAPH <{ds.registry_iri}> {{
+                <{graph}> a cga:HolonicGraph ; cga:graphRole cga:{role} .
+            }} }}
+        """)
+
 
 class TestRemoveHolonSharedLayer:
     """A layer graph registered on several holons outlives one of them (#59)."""

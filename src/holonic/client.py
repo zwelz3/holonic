@@ -1023,8 +1023,9 @@ class HolonicDataset:
         after the full removal: for the registry, for each graph that
         held a removed portal and still exists, and for each kept layer
         graph that held statements about this holon. The metadata of a
-        graph that held a removed portal or template and no longer exists
-        is deleted instead.
+        graph that held a removed portal or template is deleted instead
+        when the removal leaves the graph with no triples and no
+        registered holon binds it as a layer.
         """
         # Existence check. SELECT COUNT and backend.ask() give the same
         # answer on every backend (D-0.9.0-6).
@@ -1156,7 +1157,9 @@ class HolonicDataset:
         # 8. One consolidated metadata refresh after the cascade
         if self._metadata_updates == "eager":
             for graph_iri in sorted(stale_graphs):
-                if self.backend.graph_exists(graph_iri):
+                if self.backend.graph_exists(graph_iri) or self._layer_graph_registered_elsewhere(
+                    iri, graph_iri
+                ):
                     self._metadata.refresh_graph(graph_iri)
                 else:
                     self._metadata.forget_graph(graph_iri)

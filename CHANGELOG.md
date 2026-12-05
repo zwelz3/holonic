@@ -269,11 +269,12 @@ All notable changes to this project will be documented in this file.
   `cga:PortalTemplate` and states its `cga:sourceHolon`; an untyped
   `cga:sourceHolon` with a `cga:targetHolon` in another graph keeps neither
   (D-0.9.0-11). With `metadata_updates="eager"`, `remove_holon` deletes the
-  metadata of a graph that held a removed portal or template and holds no triple
-  afterwards, where it recorded a triple count of 0. For a sealed template the
-  `SealedPortalError` message names a portal template and says to remove the
-  type that makes it a `cga:SealedPortal`; the new keyword `template` of
-  `SealedPortalError` selects that text (D-0.9.0-8).
+  metadata of a graph that held a removed portal or template, holds no triple
+  afterwards, and is bound as a layer by no registered holon, where it recorded
+  a triple count of 0. For a sealed template the `SealedPortalError` message
+  names a portal template and says to remove the type that makes it a
+  `cga:SealedPortal`; the new keyword `template` of `SealedPortalError` selects
+  that text (D-0.9.0-8).
 - **Portal declarations are honored by `find_path` and `traverse`**
   ([#58](https://github.com/zwelz3/holonic/issues/58), R4.5, R9.24).
   `find_path` returned routes through a `cga:SealedPortal` and through a portal
