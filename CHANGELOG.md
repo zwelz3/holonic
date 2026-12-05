@@ -427,7 +427,10 @@ All notable changes to this project will be documented in this file.
   states for another subject a second `cga:sourceHolon` or
   `cga:targetHolon`, one that is not an IRI, or one other than a graph
   already declares for it, so one portal IRI names one source and target.
-  `add_portal` issues an ASK query for each endpoint it writes.
+  `add_portal` issues three ASK queries where it issued one, and five when
+  `extra_ttl` states a pair for another portal; `add_portal_template`
+  issues one more for each endpoint its `extra_ttl` states for another
+  subject.
   `sparql.PORTAL_CAPABILITIES` replaces `sparql.PORTALS_SERVING_CAPABILITY`
   (D-0.9.0-10), and `find_path` reads it on every call. A discovery method,
   `find_path`, `traverse`, or `dry_run` issues one more SELECT,

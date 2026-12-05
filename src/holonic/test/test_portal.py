@@ -1423,6 +1423,42 @@ class TestOnePortalIriOnePair:
             holons.add_portal("urn:portal:p", self.SRC, "urn:holon:b", COPY_ALL)
         assert not self.mentions(holons, "<urn:holon:b>")
 
+    def test_a_stored_literal_endpoint_is_another_endpoint(self, holons):
+        holons.backend.parse_into(
+            "urn:graph:elsewhere",
+            '<urn:portal:p> <urn:holonic:ontology:targetHolon> "urn:holon:a" .',
+            "turtle",
+        )
+        with pytest.raises(ValueError, match="already declared"):
+            holons.add_portal("urn:portal:p", self.SRC, "urn:holon:a", COPY_ALL)
+        assert not self.mentions(holons, "<urn:holon:a>")
+
+    @pytest.mark.parametrize(
+        ("extra_ttl", "declared"),
+        [
+            (None, 2),
+            (
+                "<urn:portal:q> cga:sourceHolon <urn:holon:src> ; cga:targetHolon <urn:holon:b> .",
+                4,
+            ),
+        ],
+    )
+    def test_add_portal_asks_once_for_templates_and_once_per_endpoint(
+        self, holons, monkeypatch, extra_ttl, declared
+    ):
+        from holonic import sparql as Q
+
+        asked = []
+        original = holons.backend.ask
+
+        def ask(sparql, **bindings):
+            asked.append(sparql)
+            return original(sparql, **bindings)
+
+        monkeypatch.setattr(holons.backend, "ask", ask)
+        holons.add_portal("urn:portal:p", self.SRC, "urn:holon:a", COPY_ALL, extra_ttl=extra_ttl)
+        assert asked == [Q.IS_PORTAL_TEMPLATE] + [Q.DECLARED_WITH_ANOTHER_ENDPOINT] * declared
+
     @pytest.mark.parametrize(
         "extra_ttl",
         [
@@ -1910,14 +1946,38 @@ def test_pages_follow_the_order_of_one_portals_targets(ds):
         "urn:graph:elsewhere",
         "".join(
             f"<urn:portal:p> <urn:holonic:ontology:sourceHolon> <urn:holon:s> ;"
-            f" <urn:holonic:ontology:targetHolon> <{target}> .\n"
+            f" <urn:holonic:ontology:targetHolon> <{target}> ;"
+            f" <urn:holonic:ontology:servesCapability> <urn:cap:c> .\n"
             for target in reversed(targets)
         ),
         "turtle",
     )
-    assert [p.target_iri for p in ds.find_portals_from("urn:holon:s")] == targets
-    pages = [ds.find_portals_from("urn:holon:s", limit=1, offset=n) for n in range(5)]
-    assert [p.target_iri for page in pages for p in page] == targets
+    for capability in (None, "urn:cap:c"):
+        listed = ds.find_portals_from("urn:holon:s", capability=capability)
+        pages = [
+            ds.find_portals_from("urn:holon:s", capability=capability, limit=1, offset=n)
+            for n in range(5)
+        ]
+        assert [p.target_iri for p in listed] == targets
+        assert [p.target_iri for page in pages for p in page] == targets
+
+
+def test_pages_follow_the_order_of_one_portals_sources(ds):
+    """A portal another writer declared from several sources pages by source (holonic#72)."""
+    sources = [f"urn:holon:s{i}" for i in range(5)]
+    ds.add_holon("urn:holon:t", "t")
+    ds.backend.parse_into(
+        "urn:graph:elsewhere",
+        "".join(
+            f"<urn:portal:p> <urn:holonic:ontology:sourceHolon> <{source}> ;"
+            f" <urn:holonic:ontology:targetHolon> <urn:holon:t> .\n"
+            for source in reversed(sources)
+        ),
+        "turtle",
+    )
+    assert [p.source_iri for p in ds.find_portals_to("urn:holon:t")] == sources
+    pages = [ds.find_portals_to("urn:holon:t", limit=1, offset=n) for n in range(5)]
+    assert [p.source_iri for page in pages for p in page] == sources
 
 
 def test_a_blank_node_type_is_not_reported(ds):
@@ -1930,12 +1990,16 @@ def test_a_blank_node_type_is_not_reported(ds):
         "urn:holon:a",
         COPY_ALL,
         portal_type="urn:ext:Mine",
+        capabilities=["urn:cap:c"],
         extra_ttl=(
             "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
             "<urn:portal:p> a [ a owl:Restriction ] ."
         ),
     )
     found = discovered(ds, "urn:holon:src", "urn:holon:a")
+    found["find_portals_from serving"] = ds.find_portals_from(
+        "urn:holon:src", capability="urn:cap:c"
+    )
     assert {method: [p.portal_type for p in portals] for method, portals in found.items()} == {
         method: ["urn:ext:Mine"] for method in found
     }
