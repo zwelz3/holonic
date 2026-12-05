@@ -245,3 +245,19 @@ def test_newest_changelog_section_names_removed_sparql_queries_only_as_replaced(
         if name in stale:
             stale.remove(name)
     assert stale == []
+
+
+_TRAVERSAL_PROVENANCE_QUERY = re.compile(
+    r"This query applies both rules \(holonic#75\):\n\n```sparql\n(.*?)```", re.DOTALL
+)
+
+
+@needs_checkout
+def test_the_tested_traversal_provenance_query_is_the_one_api_md_documents() -> None:
+    """``TestTraversalSpecificationProvenance`` runs the query ``api.md`` documents."""
+    from holonic.test.test_portal import SOURCE_AND_PLAN_OF_EACH_TRAVERSAL
+
+    assert ROOT is not None
+    api = (ROOT / "docs" / "source" / "api.md").read_text(encoding="utf-8")
+    documented = _TRAVERSAL_PROVENANCE_QUERY.findall(api)
+    assert documented == [SOURCE_AND_PLAN_OF_EACH_TRAVERSAL.lstrip("\n")]

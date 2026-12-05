@@ -17,6 +17,10 @@ All notable changes to this project will be documented in this file.
   an activity recorded before this change falls back to the direct portal
   lookup. An activity that names a portal or template since removed raises
   `ValueError` and removes nothing. `get_activity` and `last_traversal` still report the source holon.
+  Of the two `prov:used` values, the portal or template is the one the
+  association names with `prov:hadPlan`, and the source holon is the one the
+  target `prov:wasDerivedFrom`; `docs/source/api.md` gives a query that reads
+  both ([#75](https://github.com/zwelz3/holonic/issues/75), D-0.9.0-12).
   `cga:constructQuery` declares the union of `cga:TraversalSpecification` and
   `cga:ProjectionPipelineStep` as its domain (was `cga:TransformPortal`).
 - **Adopted specl 1.0 from PyPI** (`pixi.toml`), replacing a git pin that
@@ -231,6 +235,24 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **`add_portal` refuses the registry as `graph_iri`** (R4.1, D-0.9.0-12).
+  A portal declared in the registry could not be told apart from a registry
+  mirror, so removing a layer graph that held a copy of its declaration
+  deleted its only declaration. `add_portal` now raises `ValueError` and
+  writes nothing when `graph_iri`, or `<source_iri>/boundary` when
+  `graph_iri` is omitted, is the registry graph's IRI, whether either IRI
+  is given as a `str`, a `URIRef`, or a `Literal`.
+- **`cga:PortalTemplateShape` reports a template typed with a subclass of
+  `cga:SealedPortal`** (R4.7, D-0.9.0-12). `traverse_template` refused such
+  a template while the shape, which matches the four portal classes by IRI,
+  reported nothing. The shape now follows the `rdfs:subClassOf` chain that the
+  validated graph states. A template marked `cga:isTraversable "false"`, a
+  plain literal, is still traversed, as a portal is, and
+  `cga:IsTraversableShape` reports it as a Violation.
+- **`pytest -n` collects the suite.** A parametrized test in
+  `test_portal.py` took its id from a `BNode()` value, which differs between
+  pytest-xdist workers, so collection failed. The parameters now have fixed
+  ids.
 - **A portal template holds one query, honors blocking declarations, and is
   removed with the holon that offers it**
   ([#69](https://github.com/zwelz3/holonic/issues/69), R4.7, R9.20).

@@ -95,7 +95,10 @@ class ProvenanceLog:
         ``prov:startedAtTime``; a ``prov:Association`` linked by
         ``prov:qualifiedAssociation`` with ``prov:agent`` and
         ``prov:hadPlan`` the specification; and ``<target>
-        prov:wasDerivedFrom <source>``. Returns the activity IRI and raises
+        prov:wasDerivedFrom <source>``. Of the two ``prov:used`` values,
+        the specification is the one the association names with
+        ``prov:hadPlan``, and the source is the one the target
+        ``prov:wasDerivedFrom``. Returns the activity IRI and raises
         :class:`ValueError` for an unsafe IRI.
 
         .. versionadded:: 0.9.0
