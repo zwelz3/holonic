@@ -278,7 +278,28 @@ apply `limit` and `offset` to portals rather than to query rows.
 **Traversal provenance (0.9.0).** A traversal activity, by portal or
 template, records `prov:used` both the source holon and the
 specification, and a `prov:qualifiedAssociation` whose `prov:agent` is
-the agent and whose `prov:hadPlan` is the specification.
+the agent and whose `prov:hadPlan` is the specification. Of the two
+`prov:used` values, the specification is the one the association names
+with `prov:hadPlan`, and the source holon is the one the activity's
+`prov:generated` target `prov:wasDerivedFrom` in the same graph. An
+activity recorded before 0.9.0 has one `prov:used` value, the source,
+and no association. This query applies both rules (holonic#75):
+
+```sparql
+PREFIX prov: <http://www.w3.org/ns/prov#>
+SELECT ?activity ?source ?plan WHERE {
+    GRAPH ?g {
+        ?activity prov:used ?source ;
+            prov:generated ?target .
+        ?target prov:wasDerivedFrom ?source .
+        OPTIONAL {
+            ?activity prov:used ?plan ;
+                prov:qualifiedAssociation/prov:hadPlan ?plan .
+        }
+    }
+}
+```
+
 `collect_audit_trail()`, `get_activity()`, and `last_traversal()` report
 the source holon as the source. `rollback_traversal()` re-runs the
 specification the activity names. It raises `ValueError` and removes

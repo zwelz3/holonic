@@ -383,8 +383,8 @@ class PortalRegistry:
         label :
             Human-readable label. Defaults to "<source> -> <target>".
         graph_iri :
-            Explicit boundary graph IRI. Defaults to
-            ``"<source_iri>/boundary"``.
+            Explicit boundary graph IRI, other than the registry
+            graph's. Defaults to ``"<source_iri>/boundary"``.
 
         Returns:
         -------
@@ -396,7 +396,8 @@ class PortalRegistry:
         TypeError
             If ``capabilities`` is a single string.
         ValueError
-            If an IRI is unsafe, any graph types ``portal_iri``
+            If an IRI is unsafe, ``graph_iri`` or its default is the
+            registry graph's IRI, any graph types ``portal_iri``
             ``cga:PortalTemplate``, a capability is an rdflib ``Literal``
             or ``BNode``, ``extra_ttl`` states ``cga:servesCapability``
             with a literal or blank node, ``extra_ttl`` or a graph
@@ -416,7 +417,8 @@ class PortalRegistry:
            Added ``capabilities``. Refuses a ``cga:servesCapability``
            value that is not an IRI, a portal IRI already declared
            between other holons, a second pair that ``extra_ttl`` states
-           for any subject, and an IRI declared as a portal template.
+           for any subject, an IRI declared as a portal template, and
+           the registry graph as ``graph_iri``.
 
         Examples:
         --------
@@ -461,12 +463,18 @@ class PortalRegistry:
         capability_iris = _capability_iris(capabilities)
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
+        graph_iri = graph_iri or f"{source_iri}/boundary"
+        # Either IRI may be an rdflib URIRef or Literal, which never equals a str.
+        if str(graph_iri) == str(self._ds.registry_iri):
+            raise ValueError(
+                f"{graph_iri} is the registry graph, which holds each portal's mirror; "
+                "declare the portal in another graph"
+            )
         if self._ds.backend.ask(Q.IS_PORTAL_TEMPLATE, template=_bind_iri(portal_iri, "portal_iri")):
             raise ValueError(
                 f"{portal_iri} is already declared as a portal template; a portal "
                 "cannot reuse a portal template's IRI"
             )
-        graph_iri = graph_iri or f"{source_iri}/boundary"
         # TODO to_pithy_id
         lbl = label or f"{source_iri} -> {target_iri}"
 

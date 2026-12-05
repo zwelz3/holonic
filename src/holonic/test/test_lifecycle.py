@@ -12,7 +12,7 @@ Covers:
 import itertools
 
 import pytest
-from rdflib import BNode, URIRef
+from rdflib import BNode, Graph, URIRef
 
 from holonic import HolonicDataset, RdflibBackend
 from holonic import sparql as Q
@@ -1760,21 +1760,30 @@ class TestRegistryMirrorRule:
         )
 
     @pytest.mark.parametrize("removal", sorted(REMOVALS))
-    def test_a_portal_declared_only_in_the_registry_is_kept(self, ds, removal):
+    @pytest.mark.parametrize(
+        "declaration",
+        [
+            SOURCE_AND_TARGET,
+            f"""<urn:portal:P> a <{CGA}Portal> ;
+                <{CGA}sourceHolon> <urn:holon:S> ;
+                <{CGA}targetHolon> <urn:holon:run> ;
+                <http://www.w3.org/2000/01/rdf-schema#label> "P" ;
+                <{CGA}constructQuery> "{LONE_SOURCE_QUERY}" .""",
+        ],
+        ids=["untyped", "typed"],
+    )
+    def test_a_portal_declared_only_in_the_registry_is_kept(self, ds, removal, declaration):
         for name in ("H1", "S", "run"):
             ds.add_holon(f"urn:holon:{name}", name)
         ds.add_interior("urn:holon:H1", "<urn:z> a <urn:Z> .", graph_iri="urn:graph:D")
-        ds.add_portal(
-            "urn:portal:P",
-            "urn:holon:S",
-            "urn:holon:run",
-            LONE_SOURCE_QUERY,
-            graph_iri=ds.registry_iri,
-        )
+        ds.backend.parse_into(ds.registry_iri, declaration, "turtle")
 
         self.REMOVALS[removal](ds)
 
-        assert (f"{CGA}targetHolon", "urn:holon:run") in registry_triples_about(ds, "urn:portal:P")
+        declared = Graph().parse(data=declaration, format="turtle")
+        assert registry_triples_about(ds, "urn:portal:P") == {
+            (str(p), str(o)) for _, p, o in declared
+        }
         assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}
 
     @pytest.mark.parametrize(
