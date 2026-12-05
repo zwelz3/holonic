@@ -92,7 +92,7 @@ carrying it no longer implies `cga:Portal` either.
 
 `add_portal_template()` records `<holon> cga:offersTemplate <template>` in the
 registry, a triple no earlier release emitted, and `remove_holon()` removes
-the templates the removed holon offers. A registry validated against
+each template IRI the registry records the removed holon as offering. A registry validated against
 `cga-shapes.ttl` reports a `cga:offersTemplate` value that is not an IRI typed
 `cga:PortalTemplate` as a Violation.
 

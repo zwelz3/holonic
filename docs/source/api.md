@@ -248,9 +248,9 @@ an IRI already declared as a template or a portal, `add_portal()` raises
 `ValueError` for an IRI already declared as a template, and
 `add_portal_template()` records
 `<holon_iri> cga:offersTemplate <template>` in the registry.
-`remove_holon()` removes a template whose source is the removed holon
-and every template the registry records the removed holon as offering,
-from every graph. A template declared in a layer graph `remove_holon()`
+`remove_holon()` removes a template named by an IRI whose source is
+the removed holon and every template IRI the registry records the
+removed holon as offering, from every graph. A template declared in a layer graph `remove_holon()`
 deletes is treated as `remove_layer()` treats it. `traverse_template()`
 raises `SealedPortalError` for a template typed `cga:SealedPortal` or a
 subclass of it, or marked `cga:isTraversable false`, and `ValueError`

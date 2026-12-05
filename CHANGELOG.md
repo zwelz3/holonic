@@ -258,10 +258,10 @@ All notable changes to this project will be documented in this file.
   holon to a template it offers. `add_portal_template` writes `<holon_iri>
   cga:offersTemplate <template>` to the registry, and `cga:OffersTemplateShape`
   reports a value that is not an IRI typed `cga:PortalTemplate` as a Violation.
-  `remove_holon` removes the templates the registry records the removed holon as
-  offering from every graph that holds them, as it already removed a template
-  whose source is the removed holon; removing the offering holon left the
-  template discoverable and traversable. `remove_portal_template` and
+  `remove_holon` removes each template IRI the registry records the removed
+  holon as offering from every graph that holds it, as it already removed a
+  template named by an IRI whose source is the removed holon; removing the
+  offering holon left the template discoverable and traversable. `remove_portal_template` and
   `remove_holon` delete the `cga:offersTemplate` triples naming a removed
   template, and `remove_holon` and `remove_layer` delete them with the registry
   mirror of a template unless one graph other than the registry and the layer

@@ -397,7 +397,7 @@ cga:bindsTo      a owl:ObjectProperty ; rdfs:domain cga:Holon ;
 cga:exposesPortal a owl:ObjectProperty ; rdfs:domain cga:Holon ; rdfs:range cga:Portal ;
     skos:definition "Declares that a holon offers this portal as part of its public interface. Note: portal discovery via find_portals_from/to already discovers portals through cga:sourceHolon/targetHolon; this property is an explicit declaration of intent that may not cover all discoverable portals." .
 cga:offersTemplate a owl:ObjectProperty ; rdfs:domain cga:Holon ; rdfs:range cga:PortalTemplate ;
-    skos:definition "Declares that a holon offers this portal template as part of its public interface. Written to the registry by add_portal_template for the holon whose boundary graph holds the template; remove_holon removes the templates the removed holon offers. The offering holon need not be the template's cga:sourceHolon." .
+    skos:definition "Declares that a holon offers this portal template as part of its public interface. Written to the registry by add_portal_template for the holon whose boundary graph holds the template; remove_holon removes each template IRI the registry records the removed holon as offering. The offering holon need not be the template's cga:sourceHolon." .
 
 # ── Authority ──
 cga:sourceOfTruthFor     a owl:ObjectProperty ; rdfs:domain cga:Holon ; rdfs:range cga:DataDomain ;
