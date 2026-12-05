@@ -1431,15 +1431,20 @@ Specified in R4.2 and R4.6.
 - A subclass chain split across graphs is not followed. An axiom `ext:P rdfs:subClassOf cga:TransformPortal` stated alone in a downstream graph does not make `ext:P` a portal class, because `cga.ttl` states the rest of the chain in the ontology graph, and `portal_type` then falls back to the smallest type. `TestPortalTypeOfDiscoveredPortals::test_a_chain_split_across_graphs_is_not_followed` pins this. A store opened with `load_ontology=False` recognizes no `cga:` class.
 - `add_portal` raises `ValueError` where it wrote a second pair for one portal IRI, whether the arguments or `extra_ttl` stated it. A caller removes the portal first or mints another IRI.
 - `PortalTemplateInfo.construct_query` and `get_portal` still report the first value the store returns.
-- A page costs more than at the head of #70. With 600 portals from one holon, each to its own holon, `find_portals_from(limit=10, offset=50)` and `find_portals_from` without a page took the following median times on rdflib, on one machine:
+- A page costs more than at the head of #70. With 600 portals from one holon, each to its own holon, `find_portals_from(limit=10, offset=50)` and `find_portals_from` without a page took the following median times of five calls on rdflib. The first table was recorded with this decision, and the second was measured in one later session. Both ran on shared machines with other work running, so a row compares with the rows of its own table and not with the other table's.
 
 | Head | Page of 10 | Every portal |
 | --- | --- | --- |
 | `1df9649`, #70 before `Q.TRAVERSABLE_AMONG_TEMPLATE` | 0.49 s | 2.02 s |
 | `274309f`, #70 | 0.03 s | 0.73 s |
-| This decision | 0.73 s | 2.03 s |
+| `b4b22fa`, #72 before the merge of `main` | 0.73 s | 2.03 s |
 
-- On rdflib, two parts of `Q.FIND_PORTALS_FROM` account for the difference. `ORDER BY` makes the store evaluate the subquery, with its `cga:PortalTemplate` check, for every portal of the holon before `LIMIT` applies: the subquery alone took 0.37 s ordered and 0.01 s without `ORDER BY`. The store also evaluates the outer pattern for every portal of the holon before it joins the page, so the whole query took 0.59 s without `ORDER BY` and 0.72 s with it. Jena's cost was not measured.
+| Head | Page of 10 | Every portal |
+| --- | --- | --- |
+| `e2ca387`, `main` | 0.04 s | 0.61 s |
+| `e8ba237`, #72 with blank-node portals ordered last | 0.64 s | 1.78 s |
+
+- On rdflib at `b4b22fa`, two parts of `Q.FIND_PORTALS_FROM` account for the difference. `ORDER BY` makes the store evaluate the subquery, with its `cga:PortalTemplate` check, for every portal of the holon before `LIMIT` applies: the subquery alone took 0.37 s ordered and 0.01 s without `ORDER BY`. The store also evaluates the outer pattern for every portal of the holon before it joins the page, so the whole query took 0.59 s without `ORDER BY` and 0.72 s with it. Jena's cost was not measured.
 - The maintainer accepted this cost for now, and holonic#89 tracks the research into a page that does not read every portal of the holon.
 
 ### D-0.9.0-11 -- `remove_layer` unbinds one layer graph from a holon that stays
