@@ -1577,10 +1577,15 @@ class HolonicDataset:
             If an IRI is unsafe, any graph types ``portal_iri``
             ``cga:PortalTemplate``, a capability is an rdflib ``Literal``
             or ``BNode``, ``extra_ttl`` states ``cga:servesCapability``
-            with a literal or blank node, or a graph already declares
-            ``portal_iri`` with a ``cga:sourceHolon`` other than
-            ``source_iri`` or a ``cga:targetHolon`` other than
-            ``target_iri``. Nothing is written.
+            with a literal or blank node, ``extra_ttl`` or a graph
+            already declares ``portal_iri`` with a ``cga:sourceHolon``
+            other than ``source_iri`` or a ``cga:targetHolon`` other than
+            ``target_iri``, ``extra_ttl`` states for another subject more
+            than one ``cga:sourceHolon`` or ``cga:targetHolon`` or one
+            that is not an IRI, or a graph already declares a subject IRI
+            of ``extra_ttl`` with a ``cga:sourceHolon`` or
+            ``cga:targetHolon`` other than ``extra_ttl`` states. Nothing is
+            written.
 
         A portal already declared between the same two holons gains the
         triples of the new declaration beside its existing ones.
@@ -1588,8 +1593,8 @@ class HolonicDataset:
         .. versionchanged:: 0.9.0
            Added ``capabilities``. Refuses a ``cga:servesCapability``
            value that is not an IRI, a portal IRI already declared
-           between other holons, and an IRI declared as a portal
-           template.
+           between other holons, a second pair that ``extra_ttl`` states
+           for any subject, and an IRI declared as a portal template.
 
         Examples:
         --------
@@ -1734,9 +1739,9 @@ class HolonicDataset:
             ``cga:servesCapability``.
         extra_ttl :
             Additional Turtle appended to the template block, as for
-            :meth:`add_portal`. It is not checked, so a second
-            ``cga:constructQuery`` stated in it is written with the
-            template.
+            :meth:`add_portal`. What it states about the template is not
+            checked, so a second ``cga:constructQuery`` stated in it is
+            written with the template.
         label :
             Human-readable label. Defaults to ``"<source> -> ?"``.
         graph_iri :
@@ -1758,9 +1763,10 @@ class HolonicDataset:
             ``template_iri`` ``cga:PortalTemplate``, any graph states
             ``template_iri`` with ``cga:sourceHolon`` and
             ``cga:targetHolon``, as for a portal, a capability is an
-            rdflib ``Literal`` or ``BNode``, or ``extra_ttl`` states
-            ``cga:servesCapability`` with a literal or blank node.
-            Nothing is written.
+            rdflib ``Literal`` or ``BNode``, ``extra_ttl`` states
+            ``cga:servesCapability`` with a literal or blank node, or
+            ``extra_ttl`` states a second pair for another subject, as
+            :meth:`add_portal` refuses. Nothing is written.
 
         .. versionadded:: 0.9.0
         """
@@ -1831,7 +1837,9 @@ class HolonicDataset:
         Portals are yielded once per portal and target, ordered by portal
         IRI and then target IRI, with every blank-node portal after every
         IRI portal. ``limit`` and ``offset`` count those portals, not
-        query rows.
+        query rows. A target that is not an IRI, which only another writer
+        can store, has no specified place among a portal's targets, so a
+        page can place it differently from the unpaged listing.
         ``portal_type``, ``label``, and ``construct_query`` are chosen as
         :class:`~holonic.model.PortalInfo` states.
 
@@ -1894,7 +1902,9 @@ class HolonicDataset:
         Portals are yielded once per portal and source, ordered by portal
         IRI and then source IRI, with every blank-node portal after every
         IRI portal. ``limit`` and ``offset`` count those portals, not
-        query rows.
+        query rows. A source that is not an IRI, which only another writer
+        can store, has no specified place among a portal's sources, so a
+        page can place it differently from the unpaged listing.
         ``portal_type``, ``label``, and ``construct_query`` are chosen as
         :class:`~holonic.model.PortalInfo` states.
 

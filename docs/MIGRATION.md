@@ -29,7 +29,9 @@ methods run the smallest CONSTRUCT query a portal or template states.
 
 `add_portal()` raises `ValueError` and writes nothing when a graph already
 declares the portal IRI, or the call's `extra_ttl` states it, with another
-`cga:sourceHolon` or `cga:targetHolon`.
+`cga:sourceHolon` or `cga:targetHolon`. `add_portal()` and
+`add_portal_template()` also refuse `extra_ttl` that states a second pair,
+or an endpoint that is not an IRI, for another portal IRI.
 Calling it again with the same source and target still adds the new
 declaration's triples to the existing ones. To move a portal, call
 `remove_portal()` first, or mint a new IRI for the second pair:

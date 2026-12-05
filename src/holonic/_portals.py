@@ -98,17 +98,49 @@ def _refuse_non_iri_capabilities(written: Graph) -> None:
             )
 
 
-def _refuse_another_pair(written: Graph, portal_iri: str, source_iri: str, target_iri: str) -> None:
-    """Raise ``ValueError`` if ``written`` states another source or target of ``portal_iri``."""
+def _stated_endpoints(
+    written: Graph, own_iri: str, own_endpoints: dict[URIRef, URIRef] | None
+) -> list[tuple[URIRef, URIRef, URIRef]]:
+    """Return each endpoint that ``written`` states for a subject IRI other than ``own_iri``.
+
+    An endpoint is a ``cga:sourceHolon`` or ``cga:targetHolon`` value,
+    returned with its subject and predicate. ``own_endpoints`` maps each
+    endpoint predicate to the one value ``written`` may state for
+    ``own_iri``, or is None to leave ``own_iri`` unchecked.
+
+    Raises:
+        ValueError: If ``written`` states for ``own_iri`` a value other
+            than ``own_endpoints`` gives, or for another subject more
+            than one value of an endpoint predicate or a value that is
+            not an IRI.
+    """
     from holonic.client import CGA
 
-    for predicate, endpoint in ((CGA.sourceHolon, source_iri), (CGA.targetHolon, target_iri)):
-        for value in written.objects(URIRef(portal_iri), predicate):
-            if value != URIRef(endpoint):
+    own = URIRef(own_iri)
+    stated = []
+    for predicate in (CGA.sourceHolon, CGA.targetHolon):
+        for subject in set(written.subjects(predicate)):
+            values = set(written.objects(subject, predicate))
+            if subject == own:
+                others = set() if own_endpoints is None else values - {own_endpoints[predicate]}
+                if others:
+                    raise ValueError(
+                        f"extra_ttl states {predicate.n3()} {min(others, key=str).n3()} for "
+                        f"{own_iri}, which add_portal declares between the holons passed"
+                    )
+                continue
+            if len(values) > 1:
                 raise ValueError(
-                    f"extra_ttl states {predicate.n3()} {value.n3()} for {portal_iri}, "
-                    "which add_portal declares between the holons passed"
+                    f"extra_ttl states more than one {predicate.n3()} of {subject.n3()}"
                 )
+            (value,) = values
+            if not isinstance(value, URIRef):
+                raise ValueError(
+                    f"{predicate.n3()} of {subject.n3()} must be an IRI, not {value.n3()}"
+                )
+            if isinstance(subject, URIRef):
+                stated.append((subject, predicate, value))
+    return stated
 
 
 def _paged(query: str, limit: int | None, offset: int | None) -> str:
@@ -280,6 +312,26 @@ class PortalRegistry:
     def __init__(self, ds: HolonicDataset):
         self._ds = ds
 
+    def _refuse_another_pair(self, endpoints: Iterable[tuple[URIRef, URIRef, URIRef]]) -> None:
+        """Raise ``ValueError`` if a graph declares a subject with another endpoint than given.
+
+        Each item is a subject, ``cga:sourceHolon`` or ``cga:targetHolon``,
+        and the endpoint about to be written for it.
+        """
+        from holonic.client import _bind_iri
+
+        for subject, predicate, value in endpoints:
+            if self._ds.backend.ask(
+                Q.DECLARED_WITH_ANOTHER_ENDPOINT,
+                portal=_bind_iri(str(subject), "extra_ttl"),
+                endpoint=predicate,
+                value=_bind_iri(str(value), "extra_ttl"),
+            ):
+                raise ValueError(
+                    f"Portal {subject} is already declared with another source or target; "
+                    "remove it before declaring it between other holons"
+                )
+
     def add_portal(
         self,
         portal_iri: str,
@@ -347,10 +399,15 @@ class PortalRegistry:
             If an IRI is unsafe, any graph types ``portal_iri``
             ``cga:PortalTemplate``, a capability is an rdflib ``Literal``
             or ``BNode``, ``extra_ttl`` states ``cga:servesCapability``
-            with a literal or blank node, or ``extra_ttl`` or a graph
+            with a literal or blank node, ``extra_ttl`` or a graph
             already declares ``portal_iri`` with a ``cga:sourceHolon``
             other than ``source_iri`` or a ``cga:targetHolon`` other than
-            ``target_iri``. Nothing is written.
+            ``target_iri``, ``extra_ttl`` states for another subject more
+            than one ``cga:sourceHolon`` or ``cga:targetHolon`` or one
+            that is not an IRI, or a graph already declares a subject IRI
+            of ``extra_ttl`` with a ``cga:sourceHolon`` or
+            ``cga:targetHolon`` other than ``extra_ttl`` states. Nothing is
+            written.
 
         A portal already declared between the same two holons gains the
         triples of the new declaration beside its existing ones.
@@ -358,8 +415,8 @@ class PortalRegistry:
         .. versionchanged:: 0.9.0
            Added ``capabilities``. Refuses a ``cga:servesCapability``
            value that is not an IRI, a portal IRI already declared
-           between other holons, and an IRI declared as a portal
-           template.
+           between other holons, a second pair that ``extra_ttl`` states
+           for any subject, and an IRI declared as a portal template.
 
         Examples:
         --------
@@ -396,7 +453,7 @@ class PortalRegistry:
                 ''',
             )
         """
-        from holonic.client import _bind_iri, _escape_ttl, _type_term, _validate_iri
+        from holonic.client import CGA, _bind_iri, _escape_ttl, _type_term, _validate_iri
 
         _validate_iri(portal_iri, "portal_iri")
         _validate_iri(source_iri, "source_iri")
@@ -434,17 +491,11 @@ class PortalRegistry:
             ttl += extra_body + "\n"
         written = Graph().parse(data=ttl, format="turtle")
         _refuse_non_iri_capabilities(written)
-        _refuse_another_pair(written, portal_iri, source_iri, target_iri)
-        if self._ds.backend.ask(
-            Q.DECLARED_WITH_OTHER_ENDPOINTS,
-            portal=URIRef(portal_iri),
-            source=URIRef(source_iri),
-            target=URIRef(target_iri),
-        ):
-            raise ValueError(
-                f"Portal {portal_iri} is already declared with another source or target; "
-                "remove it before declaring it between other holons"
-            )
+        endpoints = {CGA.sourceHolon: URIRef(source_iri), CGA.targetHolon: URIRef(target_iri)}
+        self._refuse_another_pair(
+            [(URIRef(portal_iri), predicate, value) for predicate, value in endpoints.items()]
+            + _stated_endpoints(written, portal_iri, endpoints)
+        )
 
         self._ds.backend.parse_into(graph_iri, ttl, "turtle")
         # Also ensure portal is visible from registry
@@ -511,7 +562,9 @@ class PortalRegistry:
         ttl += " .\n"
         if extra_body.strip():
             ttl += extra_body + "\n"
-        _refuse_non_iri_capabilities(Graph().parse(data=ttl, format="turtle"))
+        written = Graph().parse(data=ttl, format="turtle")
+        _refuse_non_iri_capabilities(written)
+        self._refuse_another_pair(_stated_endpoints(written, template_iri, None))
 
         self._ds.backend.parse_into(graph_iri, ttl, "turtle")
         self._ds.backend.parse_into(
@@ -856,24 +909,40 @@ class PortalRegistry:
         )
 
     def _with_portal_types(
-        self, path: list[PortalInfo], rows: Iterable[dict[str, Any]]
+        self,
+        portals: list[PortalInfo],
+        rows: Iterable[dict[str, Any]],
+        *,
+        source_iri: str | None = None,
+        target_iri: str | None = None,
     ) -> list[PortalInfo]:
-        """Return ``path`` with each ``portal_type`` that :meth:`_folded` gives it from ``rows``.
+        """Return ``portals`` with each ``portal_type`` that :meth:`_folded` gives it from ``rows``.
 
-        ``path`` holds portals as :func:`_portal_infos` folded them, so
-        ``is_traversable`` is False exactly for a blank node. The portal
-        classes are read only among the types of the portals on ``path``.
+        ``portals`` are some of those :func:`_portal_infos` folds ``rows``
+        into, with the same ``source_iri`` and ``target_iri``, unchanged
+        but for ``capabilities``. The portal classes are read only among
+        the types of ``portals``.
         """
-        on_path = {_edge(p) for p in path}
+        wanted = {_edge(p) for p in portals}
         typed = {
             _edge(p): p.portal_type
             for p in self._folded(
-                r
-                for r in rows
-                if (_is_blank(r), str(r["portal"]), str(r["source"]), str(r["target"])) in on_path
+                (
+                    r
+                    for r in rows
+                    if (
+                        _is_blank(r),
+                        str(r["portal"]),
+                        source_iri or str(r["source"]),
+                        target_iri or str(r["target"]),
+                    )
+                    in wanted
+                ),
+                source_iri=source_iri,
+                target_iri=target_iri,
             )
         }
-        return [replace(p, portal_type=typed[_edge(p)]) for p in path]
+        return [replace(p, portal_type=typed[_edge(p)]) for p in portals]
 
     def _with_traversability(self, portals: list[PortalInfo]) -> list[PortalInfo]:
         """Return the folded ``portals`` with ``is_traversable`` set, in at most one query."""
@@ -893,7 +962,9 @@ class PortalRegistry:
         Portals are yielded once per portal and target, ordered by portal
         IRI and then target IRI, with every blank-node portal after every
         IRI portal. ``limit`` and ``offset`` count those portals, not
-        query rows.
+        query rows. A target that is not an IRI, which only another writer
+        can store, has no specified place among a portal's targets, so a
+        page can place it differently from the unpaged listing.
         ``portal_type``, ``label``, and ``construct_query`` are chosen as
         :class:`~holonic.model.PortalInfo` states.
 
@@ -956,7 +1027,9 @@ class PortalRegistry:
         Portals are yielded once per portal and source, ordered by portal
         IRI and then source IRI, with every blank-node portal after every
         IRI portal. ``limit`` and ``offset`` count those portals, not
-        query rows.
+        query rows. A source that is not an IRI, which only another writer
+        can store, has no specified place among a portal's sources, so a
+        page can place it differently from the unpaged listing.
         ``portal_type``, ``label``, and ``construct_query`` are chosen as
         :class:`~holonic.model.PortalInfo` states.
 
@@ -1075,9 +1148,11 @@ class PortalRegistry:
             source=_bind_iri(source_iri, "source_iri"),
             target=_bind_iri(target_iri, "target_iri"),
         )
-        for portal in self._folded(rows, source_iri=source_iri, target_iri=target_iri):
+        for portal in _portal_infos(rows, source_iri=source_iri, target_iri=target_iri):
             if _nameable(portal) and self.is_traversable(portal.iri):
-                return portal
+                return self._with_portal_types(
+                    [portal], rows, source_iri=source_iri, target_iri=target_iri
+                )[0]
         return None
 
     def find_path(

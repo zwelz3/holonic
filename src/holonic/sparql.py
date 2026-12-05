@@ -297,7 +297,7 @@ WHERE {
             cga:targetHolon ?target .
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal cga:constructQuery ?query }
-        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+        OPTIONAL { ?portal a ?portalType . FILTER(isIRI(?portalType) && ?portalType != cga:Portal) }
         OPTIONAL { ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }
     }
     BIND(isBlank(?portal) AS ?portalIsBlank)
@@ -328,22 +328,17 @@ WHERE {
             cga:targetHolon ?target .
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal cga:constructQuery ?query }
-        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+        OPTIONAL { ?portal a ?portalType . FILTER(isIRI(?portalType) && ?portalType != cga:Portal) }
         OPTIONAL { ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }
     }
     BIND(isBlank(?portal) AS ?portalIsBlank)
 }
 """
 
-DECLARED_WITH_OTHER_ENDPOINTS = """
-PREFIX cga: <urn:holonic:ontology:>
-
+# ?endpoint is cga:sourceHolon or cga:targetHolon.
+DECLARED_WITH_ANOTHER_ENDPOINT = """
 ASK {
-    GRAPH ?g {
-        { ?portal cga:sourceHolon ?declared . FILTER(?declared != ?source) }
-        UNION
-        { ?portal cga:targetHolon ?declared . FILTER(?declared != ?target) }
-    }
+    GRAPH ?g { ?portal ?endpoint ?declared . FILTER(!sameTerm(?declared, ?value)) }
 }
 """
 
@@ -387,7 +382,7 @@ WHERE {
             cga:targetHolon ?target .
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal cga:constructQuery ?query }
-        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+        OPTIONAL { ?portal a ?portalType . FILTER(isIRI(?portalType) && ?portalType != cga:Portal) }
         OPTIONAL { ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }
     }
     BIND(isBlank(?portal) AS ?portalIsBlank)
@@ -417,7 +412,7 @@ WHERE {
             cga:targetHolon ?target .
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal cga:constructQuery ?query }
-        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+        OPTIONAL { ?portal a ?portalType . FILTER(isIRI(?portalType) && ?portalType != cga:Portal) }
         OPTIONAL { ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }
     }
     BIND(isBlank(?portal) AS ?portalIsBlank)
@@ -436,7 +431,7 @@ WHERE {
         ?portal cga:sourceHolon ?source ;
             cga:targetHolon ?target .
         OPTIONAL { ?portal rdfs:label ?label }
-        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+        OPTIONAL { ?portal a ?portalType . FILTER(isIRI(?portalType) && ?portalType != cga:Portal) }
     }
     BIND(isBlank(?portal) AS ?portalIsBlank)
     MINUS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }

@@ -1474,6 +1474,101 @@ class TestOnePortalIriOnePair:
         )
         assert [p.target_iri for p in holons.find_portals_from(self.SRC)] == ["urn:holon:a"]
 
+    def test_extra_ttl_declaring_another_portal_between_other_holons_is_refused(self, holons):
+        holons.add_portal(
+            "urn:portal:p2", self.SRC, "urn:holon:a", COPY_ALL, capabilities=["urn:cap:c"]
+        )
+        with pytest.raises(ValueError, match="urn:portal:p2 is already declared"):
+            holons.add_portal(
+                "urn:portal:p1",
+                self.SRC,
+                "urn:holon:x",
+                COPY_ALL,
+                extra_ttl=(
+                    "<urn:portal:p2> cga:sourceHolon <urn:holon:src> ;"
+                    " cga:targetHolon <urn:holon:b> ."
+                ),
+            )
+        assert not holons.backend.ask("ASK { GRAPH ?g { <urn:portal:p1> ?p ?o } }")
+        assert not holons.backend.ask(
+            "ASK { GRAPH ?g { ?p <urn:holonic:ontology:targetHolon> <urn:holon:b> } }"
+        )
+        assert [(p.iri, p.target_iri) for p in holons.find_portals_from(self.SRC)] == [
+            ("urn:portal:p2", "urn:holon:a")
+        ]
+        assert holons.find_path(self.SRC, "urn:holon:b", capability="urn:cap:c") is None
+
+    @pytest.mark.parametrize(
+        ("extra_ttl", "refusal"),
+        [
+            ("<urn:portal:p2> cga:targetHolon <urn:holon:b> .", "already declared"),
+            ("<urn:portal:p2> cga:sourceHolon <urn:holon:b> .", "already declared"),
+            (
+                "<urn:portal:p3> cga:sourceHolon <urn:holon:src> ;"
+                " cga:targetHolon <urn:holon:a>, <urn:holon:b> .",
+                "more than one",
+            ),
+            (
+                "[] cga:sourceHolon <urn:holon:src> ;"
+                " cga:targetHolon <urn:holon:a>, <urn:holon:b> .",
+                "more than one",
+            ),
+            (
+                '<urn:portal:p3> cga:sourceHolon <urn:holon:src> ; cga:targetHolon "urn:holon:b" .',
+                "must be an IRI",
+            ),
+        ],
+    )
+    def test_extra_ttl_stating_a_second_pair_for_any_subject_is_refused(
+        self, holons, extra_ttl, refusal
+    ):
+        holons.add_portal("urn:portal:p2", self.SRC, "urn:holon:a", COPY_ALL)
+        with pytest.raises(ValueError, match=refusal):
+            holons.add_portal(
+                "urn:portal:p1", self.SRC, "urn:holon:a", COPY_ALL, extra_ttl=extra_ttl
+            )
+        assert not holons.backend.ask("ASK { GRAPH ?g { <urn:portal:p1> ?p ?o } }")
+        assert [(p.iri, p.target_iri) for p in holons.find_portals_from(self.SRC)] == [
+            ("urn:portal:p2", "urn:holon:a")
+        ]
+
+    def test_a_template_s_extra_ttl_declaring_another_pair_is_refused(self, holons):
+        holons.add_portal(
+            "urn:portal:p2", self.SRC, "urn:holon:a", COPY_ALL, capabilities=["urn:cap:c"]
+        )
+        with pytest.raises(ValueError, match="urn:portal:p2 is already declared"):
+            holons.add_portal_template(
+                "urn:template:t",
+                self.SRC,
+                self.SRC,
+                COPY_ALL,
+                extra_ttl=(
+                    "<urn:portal:p2> cga:sourceHolon <urn:holon:src> ;"
+                    " cga:targetHolon <urn:holon:b> ."
+                ),
+            )
+        assert holons.find_portal_templates() == []
+        assert holons.find_path(self.SRC, "urn:holon:b", capability="urn:cap:c") is None
+
+    def test_extra_ttl_declaring_one_pair_for_another_portal_is_accepted(self, holons):
+        holons.add_portal("urn:portal:p2", self.SRC, "urn:holon:a", COPY_ALL)
+        holons.add_portal(
+            "urn:portal:p1",
+            self.SRC,
+            "urn:holon:a",
+            COPY_ALL,
+            extra_ttl=(
+                "<urn:portal:p2> cga:targetHolon <urn:holon:a> .\n"
+                "<urn:portal:p3> cga:sourceHolon <urn:holon:src> ;"
+                " cga:targetHolon <urn:holon:b> ."
+            ),
+        )
+        assert [(p.iri, p.target_iri) for p in holons.find_portals_from(self.SRC)] == [
+            ("urn:portal:p1", "urn:holon:a"),
+            ("urn:portal:p2", "urn:holon:a"),
+            ("urn:portal:p3", "urn:holon:b"),
+        ]
+
     def test_the_same_pair_again_adds_to_the_declaration(self, holons):
         holons.add_portal(
             "urn:portal:p",
@@ -1713,6 +1808,137 @@ class TestATemplateTakesNoPlaceInAPage:
     def test_find_portal(self, stored):
         assert stored.find_portal(self.S, self.T).iri == "urn:p:1"
         assert stored._portals.find_traversable_portal(self.S, self.T).iri == "urn:p:1"
+
+
+def classification_reads(ds, monkeypatch):
+    """Record each ``Q.PORTAL_CLASSES_AMONG_TEMPLATE`` query from now on."""
+    from holonic import sparql as Q
+
+    prefix = Q.PORTAL_CLASSES_AMONG_TEMPLATE.split("{type_values}")[0].format()
+    reads: list[str] = []
+    original = ds.backend.query
+
+    def query(sparql, **bindings):
+        if sparql.startswith(prefix):
+            reads.append(sparql)
+        return original(sparql, **bindings)
+
+    monkeypatch.setattr(ds.backend, "query", query)
+    return reads
+
+
+class TestDirectTraversalClassifiesOnlyItsPortal:
+    """``traverse`` and ``dry_run`` classify only the portal they use (holonic#72)."""
+
+    @pytest.fixture
+    def beside_two_types(self, ds):
+        """An open portal from ``s`` to ``t``, and a sealed one with two types and a smaller IRI."""
+        for name in ("s", "t"):
+            ds.add_holon(f"urn:holon:{name}", name)
+            ds.add_interior(f"urn:holon:{name}", "")
+        ds.add_interior("urn:holon:s", "<urn:y> a <urn:T> .")
+        ds.add_portal("urn:portal:b-open", "urn:holon:s", "urn:holon:t", VIA_OPEN)
+        ds.add_portal(
+            "urn:portal:a-sealed",
+            "urn:holon:s",
+            "urn:holon:t",
+            portal_type="cga:SealedPortal",
+            extra_ttl="<urn:portal:a-sealed> a <http://www.w3.org/2002/07/owl#NamedIndividual> .",
+        )
+        return ds
+
+    def test_traverse(self, beside_two_types, monkeypatch):
+        reads = classification_reads(beside_two_types, monkeypatch)
+        beside_two_types.traverse("urn:holon:s", "urn:holon:t", validate=False)
+        assert delivered_to_t(beside_two_types) == {("urn:y", "urn:via", "urn:portal:open")}
+        assert reads == []
+
+    def test_dry_run(self, beside_two_types, monkeypatch):
+        reads = classification_reads(beside_two_types, monkeypatch)
+        projected, _ = beside_two_types.dry_run("urn:holon:s", "urn:holon:t")
+        assert len(projected) == 1
+        assert reads == []
+
+    def test_the_portal_used_is_classified(self, beside_two_types, monkeypatch):
+        beside_two_types.backend.parse_into(
+            "urn:holon:s/boundary",
+            "<urn:portal:b-open> a <http://www.w3.org/2002/07/owl#NamedIndividual> .",
+            "turtle",
+        )
+        reads = classification_reads(beside_two_types, monkeypatch)
+        found = beside_two_types._portals.find_traversable_portal("urn:holon:s", "urn:holon:t")
+        assert (found.iri, found.portal_type) == (
+            "urn:portal:b-open",
+            "urn:holonic:ontology:TransformPortal",
+        )
+        assert len(reads) == 1
+        assert "a-sealed" not in reads[0]
+
+
+class TestDirectTraversalTakesTheSmallestOpenIri:
+    """Of two open portals between a pair, traversal runs the smaller IRI (holonic#72)."""
+
+    @pytest.fixture
+    def two_open(self, ds):
+        for name in ("s", "t"):
+            ds.add_holon(f"urn:holon:{name}", name)
+            ds.add_interior(f"urn:holon:{name}", "")
+        ds.add_interior("urn:holon:s", "<urn:y> a <urn:T> .")
+        for portal in ("urn:portal:2", "urn:portal:1"):
+            ds.add_portal(
+                portal,
+                "urn:holon:s",
+                "urn:holon:t",
+                f"CONSTRUCT {{ ?s <urn:via> <{portal}> }} WHERE {{ ?s a <urn:T> }}",
+            )
+        return ds
+
+    def test_find_traversable_portal(self, two_open):
+        found = two_open._portals.find_traversable_portal("urn:holon:s", "urn:holon:t")
+        assert found.iri == "urn:portal:1"
+
+    def test_traverse(self, two_open):
+        two_open.traverse("urn:holon:s", "urn:holon:t", validate=False)
+        assert delivered_to_t(two_open) == {("urn:y", "urn:via", "urn:portal:1")}
+
+
+def test_pages_follow_the_order_of_one_portals_targets(ds):
+    """A portal another writer declared toward several targets pages by target (holonic#72)."""
+    targets = [f"urn:holon:t{i}" for i in range(5)]
+    ds.add_holon("urn:holon:s", "s")
+    ds.backend.parse_into(
+        "urn:graph:elsewhere",
+        "".join(
+            f"<urn:portal:p> <urn:holonic:ontology:sourceHolon> <urn:holon:s> ;"
+            f" <urn:holonic:ontology:targetHolon> <{target}> .\n"
+            for target in reversed(targets)
+        ),
+        "turtle",
+    )
+    assert [p.target_iri for p in ds.find_portals_from("urn:holon:s")] == targets
+    pages = [ds.find_portals_from("urn:holon:s", limit=1, offset=n) for n in range(5)]
+    assert [p.target_iri for page in pages for p in page] == targets
+
+
+def test_a_blank_node_type_is_not_reported(ds):
+    """``portal_type`` is a type IRI, never a blank node's identifier (holonic#72)."""
+    for name in ("src", "a"):
+        ds.add_holon(f"urn:holon:{name}", name)
+    ds.add_portal(
+        "urn:portal:p",
+        "urn:holon:src",
+        "urn:holon:a",
+        COPY_ALL,
+        portal_type="urn:ext:Mine",
+        extra_ttl=(
+            "@prefix owl: <http://www.w3.org/2002/07/owl#> .\n"
+            "<urn:portal:p> a [ a owl:Restriction ] ."
+        ),
+    )
+    found = discovered(ds, "urn:holon:src", "urn:holon:a")
+    assert {method: [p.portal_type for p in portals] for method, portals in found.items()} == {
+        method: ["urn:ext:Mine"] for method in found
+    }
 
 
 class TestCapabilitiesComeFromTheDeclaringGraph:
