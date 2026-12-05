@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
-from collections.abc import Iterable
+from collections.abc import Collection, Iterable
 from datetime import UTC, datetime, timedelta
 from functools import lru_cache
 from pathlib import Path
@@ -809,24 +809,49 @@ class HolonicDataset:
             graph=_bind_iri(graph_iri, "graph_iri"),
         )
 
+    def _remove_registry_mirrors_declared_only_in(self, graph_iris: Collection[str]) -> None:
+        """Remove the registry mirrors that only the graphs ``graph_iris`` back.
+
+        ``graph_iris`` are every graph one removal deletes, read before
+        any of them is deleted. Each portal or portal template that states
+        its ``cga:sourceHolon`` in one of them loses its registry mirror,
+        unless one graph that is neither the registry nor in
+        ``graph_iris`` states what discovery reads for the mirror's kind:
+        the type ``cga:PortalTemplate`` with the ``cga:sourceHolon`` for a
+        mirror the registry types ``cga:PortalTemplate``, and otherwise the
+        ``cga:sourceHolon`` with the ``cga:targetHolon``, provided no graph
+        outside ``graph_iris`` types the portal ``cga:PortalTemplate``.
+        No graph other than the registry changes.
+        """
+        if not graph_iris:
+            return
+        registry = self.registry_iri
+        graphs = ", ".join(_bind_iri(graph_iri, "graph_iri").n3() for graph_iri in graph_iris)
+        specification_rows = self.backend.query(
+            Q.TRAVERSAL_SPECIFICATIONS_DECLARED_ONLY_IN_GRAPHS_TEMPLATE.format(graphs=graphs),
+            registry=_bind_iri(registry, "registry_iri"),
+        )
+        for row in specification_rows:
+            self.backend.update(
+                f"""
+                DELETE WHERE {{
+                    GRAPH <{registry}> {{ <{row["specification"]}> ?p ?o . }}
+                }}
+                """
+            )
+
     def _release_layer_graph(self, holon_iri: str, graph_iri: str, *, keep: bool) -> _LayerRelease:
         """Remove the holon's layer bindings to a graph, and the graph unless ``keep``.
 
         ``keep`` is the result of :meth:`_layer_graph_registered_elsewhere`
         for the graph. A deleted graph loses its registry typing,
-        metadata, and class inventory records. Each portal or portal
-        template that states its ``cga:sourceHolon`` in the deleted graph
-        also loses its registry mirror, unless one graph other than the
-        registry and ``graph_iri`` states what discovery reads for the
-        mirror's kind: the type ``cga:PortalTemplate`` with the
-        ``cga:sourceHolon`` for a mirror the registry types
-        ``cga:PortalTemplate``, and otherwise the ``cga:sourceHolon`` with
-        the ``cga:targetHolon``, provided no graph other than ``graph_iri``
-        types the portal ``cga:PortalTemplate``. No graph other than the
-        registry and ``graph_iri`` changes. A kept graph loses the triples
-        whose subject is ``holon_iri``, which include the holon's bindings
-        stated in it, and each layer-registration ``cga:graphRole`` value
-        no other registered holon backs.
+        metadata, and class inventory records; the caller removes the
+        registry mirrors it backs first, with
+        :meth:`_remove_registry_mirrors_declared_only_in`. No graph other
+        than the registry and ``graph_iri`` changes. A kept graph loses
+        the triples whose subject is ``holon_iri``, which include the
+        holon's bindings stated in it, and each layer-registration
+        ``cga:graphRole`` value no other registered holon backs.
         """
         registry = self.registry_iri
         layer_predicates = ", ".join(
@@ -847,19 +872,6 @@ class HolonicDataset:
             """
         )
         if not keep:
-            specification_rows = self.backend.query(
-                Q.TRAVERSAL_SPECIFICATIONS_DECLARED_ONLY_IN_GRAPH,
-                registry=_bind_iri(registry, "registry_iri"),
-                graph=_bind_iri(graph_iri, "graph_iri"),
-            )
-            for row in specification_rows:
-                self.backend.update(
-                    f"""
-                    DELETE WHERE {{
-                        GRAPH <{registry}> {{ <{row["specification"]}> ?p ?o . }}
-                    }}
-                    """
-                )
             if self.backend.graph_exists(graph_iri):
                 self.backend.delete_graph(graph_iri)
             self.backend.update(
@@ -962,12 +974,14 @@ class HolonicDataset:
         - Each portal and portal template declared in a deleted layer
           graph, such as a portal between two other holons written into
           this holon's boundary: its triples go with the graph, and its
-          registry mirror goes unless one graph other than the registry
-          states what discovery reads for the mirror's kind: the type
-          ``cga:PortalTemplate`` with the ``cga:sourceHolon`` for a
+          registry mirror goes unless one remaining graph other than the
+          registry states what discovery reads for the mirror's kind: the
+          type ``cga:PortalTemplate`` with the ``cga:sourceHolon`` for a
           template's mirror, and the ``cga:sourceHolon`` with the
           ``cga:targetHolon`` for a portal's, while no remaining graph
-          types the portal ``cga:PortalTemplate``
+          types the portal ``cga:PortalTemplate``. A remaining graph is
+          one this call does not delete, so the outcome does not depend on
+          the order in which the holon bound its layer graphs
 
         What is preserved:
 
@@ -1068,6 +1082,9 @@ class HolonicDataset:
                 for graph_iri in layer_graphs
                 if self._layer_graph_registered_elsewhere(iri, graph_iri)
             }
+            self._remove_registry_mirrors_declared_only_in(
+                [graph_iri for graph_iri in layer_graphs if graph_iri not in kept_graphs]
+            )
 
             # 5. Release the kept layer graphs, then delete the others. The
             # role rule for a kept graph reads bindings that a deleted graph
@@ -1126,15 +1143,16 @@ class HolonicDataset:
         holon binds it, by the rule :meth:`remove_holon` applies to each
         layer graph. A portal or portal template that states its
         ``cga:sourceHolon`` in the deleted graph loses its triples there
-        with the graph. It loses its registry mirror unless one graph
-        other than the registry states what discovery reads for the
+        with the graph. It loses its registry mirror unless one remaining
+        graph other than the registry states what discovery reads for the
         mirror's kind: the type ``cga:PortalTemplate`` with the
         ``cga:sourceHolon`` for a template's mirror, which the registry
         types ``cga:PortalTemplate``, and the ``cga:sourceHolon`` with the
         ``cga:targetHolon`` for a portal's, while no remaining graph types
-        the portal ``cga:PortalTemplate``. Its triples in other graphs
-        stay. A graph another registered holon binds keeps its contents
-        except the triples whose subject is ``holon_iri``, and loses each
+        the portal ``cga:PortalTemplate``. A remaining graph is one other
+        than ``graph_iri``. Its triples in other graphs stay. A graph
+        another registered holon binds keeps its contents except the
+        triples whose subject is ``holon_iri``, and loses each
         ``cga:graphRole`` value that no remaining binding backs. The
         deleted triples include each binding of ``holon_iri`` stated in
         that graph, so the holon can lose a layer other than
@@ -1171,11 +1189,10 @@ class HolonicDataset:
         original_mode = self._metadata_updates
         self._metadata_updates = "off"
         try:
-            release = self._release_layer_graph(
-                holon_iri,
-                graph_iri,
-                keep=self._layer_graph_registered_elsewhere(holon_iri, graph_iri),
-            )
+            keep = self._layer_graph_registered_elsewhere(holon_iri, graph_iri)
+            if not keep:
+                self._remove_registry_mirrors_declared_only_in([graph_iri])
+            release = self._release_layer_graph(holon_iri, graph_iri, keep=keep)
         finally:
             self._metadata_updates = original_mode
         if self._metadata_updates == "eager":

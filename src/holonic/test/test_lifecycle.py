@@ -1172,6 +1172,43 @@ def add_lone_source_statements_fixture(ds, other_graph_ttl=None):
     )
 
 
+DELETED_GRAPHS = ["urn:graph:D1", "urn:graph:D2"]
+SOURCE_AND_TARGET = (
+    f"<urn:portal:P> <{CGA}sourceHolon> <urn:holon:S> ; <{CGA}targetHolon> <urn:holon:run> ."
+)
+TEMPLATE_TYPE_AND_SOURCE = (
+    f"<urn:tmpl:T2> a <{CGA}PortalTemplate> ; <{CGA}sourceHolon> <urn:holon:S> ."
+)
+
+
+def add_two_deleted_graphs_fixture(ds, first, second_graph_ttl, other_graph_ttl=None):
+    """Declare ``urn:portal:P`` (S to run) and ``urn:tmpl:T2`` (from S) in H1's ``urn:graph:D1``.
+
+    H1 binds ``first`` of ``urn:graph:D1`` and ``urn:graph:D2`` before
+    the other. ``urn:graph:D2`` holds ``second_graph_ttl``, and T's
+    interior ``urn:graph:notes`` holds ``other_graph_ttl`` when given.
+    """
+    for name in ("H1", "S", "O", "T", "run"):
+        ds.add_holon(f"urn:holon:{name}", name)
+    ds.add_interior("urn:holon:S", "<urn:r> a <urn:Rec> .")
+    for graph_iri in sorted(DELETED_GRAPHS, key=lambda g: g != first):
+        ds.add_interior("urn:holon:H1", "<urn:z> a <urn:Z> .", graph_iri=graph_iri)
+    if other_graph_ttl is not None:
+        ds.add_interior("urn:holon:T", other_graph_ttl, graph_iri="urn:graph:notes")
+    ds.add_portal(
+        "urn:portal:P", "urn:holon:S", "urn:holon:run", LONE_SOURCE_QUERY, graph_iri="urn:graph:D1"
+    )
+    ds.add_portal_template(
+        "urn:tmpl:T2",
+        "urn:holon:O",
+        "urn:holon:S",
+        LONE_SOURCE_QUERY,
+        source_layer="cga:InteriorRole",
+        graph_iri="urn:graph:D1",
+    )
+    ds.backend.parse_into("urn:graph:D2", second_graph_ttl, "turtle")
+
+
 class TestRegistryMirrorRule:
     """A registry mirror outlives its deleted graph only for a discoverable declaration (#74)."""
 
@@ -1240,6 +1277,7 @@ class TestRegistryMirrorRule:
         assert not registry_triples_about(ds, "urn:tmpl:T2")
         with pytest.raises(ValueError, match="not found"):
             ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:tmpl:T2"}
 
     @pytest.mark.parametrize("removal", sorted(REMOVALS))
     @pytest.mark.parametrize(
@@ -1268,3 +1306,51 @@ class TestRegistryMirrorRule:
 
         assert (f"{CGA}targetHolon", "urn:holon:run") in registry_triples_about(ds, "urn:portal:P")
         assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}
+
+    @pytest.mark.parametrize("first", DELETED_GRAPHS)
+    @pytest.mark.parametrize(
+        "source", [f" ; <{CGA}sourceHolon> <urn:holon:S>", ""], ids=["typed-source", "type"]
+    )
+    def test_a_template_type_in_another_deleted_graph_does_not_remove_a_portal(
+        self, ds, first, source
+    ):
+        add_two_deleted_graphs_fixture(
+            ds,
+            first,
+            f"<urn:portal:P> a <{CGA}PortalTemplate>{source} .",
+            SOURCE_AND_TARGET,
+        )
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert (f"{CGA}targetHolon", "urn:holon:run") in registry_triples_about(ds, "urn:portal:P")
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}
+
+    @pytest.mark.parametrize("first", DELETED_GRAPHS)
+    def test_a_declaration_in_another_deleted_graph_does_not_keep_a_portal(self, ds, first):
+        add_two_deleted_graphs_fixture(ds, first, SOURCE_AND_TARGET)
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert not registry_triples_about(ds, "urn:portal:P")
+        assert ds.find_portals_from("urn:holon:S") == []
+
+    @pytest.mark.parametrize("first", DELETED_GRAPHS)
+    def test_a_declaration_in_another_deleted_graph_does_not_keep_a_template(self, ds, first):
+        add_two_deleted_graphs_fixture(ds, first, TEMPLATE_TYPE_AND_SOURCE)
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert not registry_triples_about(ds, "urn:tmpl:T2")
+        assert ds.find_portal_templates() == []
+
+    @pytest.mark.parametrize("first", DELETED_GRAPHS)
+    def test_a_typed_source_statement_in_a_remaining_graph_keeps_a_template(self, ds, first):
+        add_two_deleted_graphs_fixture(
+            ds, first, TEMPLATE_TYPE_AND_SOURCE, TEMPLATE_TYPE_AND_SOURCE
+        )
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert registry_triples_about(ds, "urn:tmpl:T2")
+        assert [t.iri for t in ds.find_portal_templates()] == ["urn:tmpl:T2"]

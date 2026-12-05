@@ -630,3 +630,24 @@ class TestFusekiRemoveLayer:
         assert ds.remove_layer("urn:holon:H1", "urn:graph:D") is True
         assert ds.find_portal_templates() == []
         assert not ds.backend.ask(f"ASK {{ GRAPH <{ds.registry_iri}> {{ <urn:tmpl:T2> ?p ?o }} }}")
+
+    def test_a_template_type_in_another_deleted_graph_keeps_a_portal_mirror(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import (
+            CGA,
+            SOURCE_AND_TARGET,
+            add_two_deleted_graphs_fixture,
+        )
+
+        ds = HolonicDataset(backend)
+        add_two_deleted_graphs_fixture(
+            ds,
+            "urn:graph:D1",
+            f"<urn:portal:P> a <{CGA}PortalTemplate> ; <{CGA}sourceHolon> <urn:holon:S> .",
+            SOURCE_AND_TARGET,
+        )
+
+        assert ds.remove_holon("urn:holon:H1") is True
+        assert not ds.backend.graph_exists("urn:graph:D2")
+        assert ds.backend.ask(f"ASK {{ GRAPH <{ds.registry_iri}> {{ <urn:portal:P> ?p ?o }} }}")
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}
