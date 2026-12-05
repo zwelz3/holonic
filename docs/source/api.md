@@ -29,7 +29,11 @@ preserved. Provenance activities in other holons' graphs are
 preserved because provenance is immutable history. The activities in
 the removed holon's own context graph are deleted with that graph, and
 a context graph another holon shares loses the triples whose subject
-is the removed holon; D-0.4.2-2 records both as exceptions. A layer
+is the removed holon; D-0.4.2-2 records both as exceptions. The
+activity's own triples stay in the shared graph, but
+`collect_audit_trail` no longer reports the traversal, because it
+reports one only where the activity's graph states
+`<target> prov:wasDerivedFrom <source>`. A layer
 graph that another holon also registers keeps its contents; the
 removed holon's binding to it is deleted, with each `cga:graphRole`
 value no remaining holon's binding backs. A binding stated in a layer

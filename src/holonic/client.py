@@ -998,7 +998,8 @@ class HolonicDataset:
         - Triples whose subject is this holon in each layer graph that
           is kept, such as a ``cga:permitsType`` policy in a shared
           boundary, or the ``prov:wasDerivedFrom`` triple of a traversal
-          into this holon in a shared context graph
+          into this holon in a shared context graph, without which
+          ``collect_audit_trail`` no longer reports that traversal
         - Graph-typing triples for the deleted layer graphs
           (``cga:HolonicGraph``, ``cga:graphRole`` -- added by 0.3.4
           eager typing)

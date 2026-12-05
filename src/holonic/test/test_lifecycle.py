@@ -1131,6 +1131,17 @@ class TestRemoveHolonProvenance:
         """)
         assert not statements_about(ds, "urn:holon:dst", "urn:holon:dst/context")
 
+    def test_a_shared_context_no_longer_reports_the_traversal(self, ds):
+        self._traverse_source_to_target(ds)
+        ds.add_holon("urn:holon:peer", "peer")
+        ds.add_context("urn:holon:peer", "", graph_iri="urn:holon:dst/context")
+        assert len(ds.collect_audit_trail().traversals) == 1
+
+        ds.remove_holon("urn:holon:dst")
+
+        assert self._activity_graphs(ds) == ["urn:holon:dst/context"]
+        assert ds.collect_audit_trail().traversals == []
+
 
 SHARED_BOUNDARY = "urn:graph:shared-boundary"
 

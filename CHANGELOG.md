@@ -10,9 +10,12 @@ All notable changes to this project will be documented in this file.
   (D-0.4.2-2, D-0.9.0-6). D-0.4.2-2 states that provenance is immutable
   history, while `remove_holon` deletes the activities in the removed holon's
   own context graph and the triples whose subject is the removed holon in a
-  context graph another holon shares. D-0.4.2-2 gains an amendment note that
-  states both deletions as exceptions, and the `remove_holon` docstring names
-  the second. The behavior is unchanged.
+  context graph another holon shares. In the shared graph the activity's own
+  triples stay, but `collect_audit_trail` no longer reports the traversal,
+  because it requires the deleted `<target> prov:wasDerivedFrom <source>`
+  triple. D-0.4.2-2 gains an amendment note that states both deletions as
+  exceptions, and the `remove_holon` docstring names the second. The behavior
+  is unchanged.
 - **A traversal activity names the portal or template it followed**
   ([#60](https://github.com/zwelz3/holonic/issues/60), R5.5). The activity
   `traverse`, `traverse_template`, and `record_traversal` write gains
