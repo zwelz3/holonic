@@ -15,6 +15,7 @@ import pytest
 from rdflib import BNode, URIRef
 
 from holonic import HolonicDataset, RdflibBackend
+from holonic import sparql as Q
 from holonic.backends._bindings import substitute_bindings
 
 # ══════════════════════════════════════════════════════════════
@@ -929,6 +930,83 @@ class TestRemoveHolonIgnoresBindingsInDeletedLayers:
 
         assert ds.get_holon("urn:holon:H2").projection_graphs == ["urn:graph:J"]
         assert ds.get_holon("urn:holon:H3").context_graphs == ["urn:graph:K"]
+
+    def test_a_binding_in_a_kept_layer_keeps_the_graph_when_another_is_deleted(self, ds):
+        for name in ("H1", "H2", "H3"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_boundary(
+            "urn:holon:H1",
+            binding("urn:holon:H3", "hasProjection", "urn:graph:K"),
+            graph_iri="urn:graph:S",
+        )
+        ds.add_boundary("urn:holon:H2", "", graph_iri="urn:graph:S")
+        ds.add_projection("urn:holon:H1", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:graph:K")
+        ds.add_interior("urn:holon:H1", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:graph:D")
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert not ds.backend.graph_exists("urn:graph:D")
+        assert len(ds.backend.get_graph("urn:graph:K")) == 1
+        assert ds.get_holon("urn:holon:H3").projection_graphs == ["urn:graph:K"]
+
+    def test_an_unregistered_subject_keeps_no_graph_a_deleted_layer_bound(self, ds):
+        for name in ("H1", "H2"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior(
+            "urn:holon:H1",
+            binding("urn:holon:H2", "hasProjection", "urn:graph:K"),
+            graph_iri="urn:graph:D",
+        )
+        ds.add_projection("urn:holon:H1", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:graph:K")
+        ds.backend.parse_into(
+            "urn:graph:export", binding("urn:holon:unregistered", "hasProjection", "urn:graph:K")
+        )
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert not ds.backend.graph_exists("urn:graph:K")
+        assert not statements_about(ds, "urn:graph:K", REGISTRY)
+
+    def test_a_has_layer_binding_keeps_the_graph_when_another_is_deleted(self, ds):
+        for name in ("H1", "H2"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_projection("urn:holon:H1", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:graph:K")
+        ds.add_interior("urn:holon:H1", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:graph:D")
+        ds.backend.parse_into("urn:graph:other", binding("urn:holon:H2", "hasLayer", "urn:graph:K"))
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert not ds.backend.graph_exists("urn:graph:D")
+        assert len(ds.backend.get_graph("urn:graph:K")) == 1
+
+    @pytest.mark.parametrize("length", [1, 3, 8])
+    def test_a_binding_chain_costs_a_triangular_number_of_sharing_asks(
+        self, ds, monkeypatch, length
+    ):
+        ds.add_holon("urn:holon:H1", "H1")
+        ds.add_holon("urn:holon:H2", "H2")
+        graphs = [f"urn:graph:G{index}" for index in range(length)]
+        ds.add_interior("urn:holon:H1", "<urn:s> <urn:p> <urn:o> .", graph_iri=graphs[0])
+        for bound, binder in itertools.pairwise(graphs):
+            ds.add_interior(
+                "urn:holon:H1", binding("urn:holon:H2", "hasInterior", bound), graph_iri=binder
+            )
+        asked = []
+        original = ds.backend.ask
+
+        def ask(sparql, **bindings):
+            asked.append(sparql)
+            return original(sparql, **bindings)
+
+        monkeypatch.setattr(ds.backend, "ask", ask)
+
+        ds.remove_holon("urn:holon:H1")
+
+        first_pass = [sparql for sparql in asked if sparql == Q.LAYER_GRAPH_REGISTERED_ELSEWHERE]
+        repetitions = [sparql for sparql in asked if "FILTER(?g NOT IN (" in sparql]
+        assert len(first_pass) == length
+        assert len(first_pass) + len(repetitions) == length * (length + 1) // 2
+        assert not any(ds.backend.graph_exists(graph_iri) for graph_iri in graphs)
 
     def test_a_role_bound_only_in_a_deleted_layer_is_dropped(self, ds):
         for name in ("H1", "H2", "H3"):
