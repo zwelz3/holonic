@@ -71,6 +71,7 @@ cga:TraversalSpecification a owl:Class ;
 
 cga:Portal a owl:Class ;
     rdfs:subClassOf cga:TraversalSpecification ;
+    owl:disjointWith cga:PortalTemplate ;
     rdfs:label "Portal" ;
     skos:definition """A boundary-membrane object that governs traversal
         between holons.  First-class RDF entity with its own IRI.  The
@@ -114,13 +115,14 @@ cga:PortalTemplate a owl:Class ;
     rdfs:label "Portal Template" ;
     skos:definition """A traversal specification whose target holon is
         bound per traversal rather than at declaration.  MUST declare
-        one cga:sourceHolon and a cga:constructQuery, and MUST NOT
-        declare a cga:targetHolon (enforced by
+        one cga:sourceHolon and one cga:constructQuery, and MUST NOT
+        declare a cga:targetHolon or be typed a portal (enforced by
         cga:PortalTemplateShape).  Not a cga:Portal: path finding and
         portal discovery never return a template.  A template is
         declared once in the boundary graph of the holon that offers
         it; each traversal names a target, and nothing is written to
-        the source holon's boundary.""" .
+        the source holon's boundary.  cga:isTraversable false
+        suspends a template.""" .
 
 cga:LayerGraph a owl:Class ;
     rdfs:label "Layer Graph" ;
@@ -394,6 +396,8 @@ cga:bindsTo      a owl:ObjectProperty ; rdfs:domain cga:Holon ;
     skos:definition "Links a holon to an external concept, resource, or system that the holon represents or is bound to. Range is intentionally unspecified to accommodate diverse binding targets." .
 cga:exposesPortal a owl:ObjectProperty ; rdfs:domain cga:Holon ; rdfs:range cga:Portal ;
     skos:definition "Declares that a holon offers this portal as part of its public interface. Note: portal discovery via find_portals_from/to already discovers portals through cga:sourceHolon/targetHolon; this property is an explicit declaration of intent that may not cover all discoverable portals." .
+cga:offersTemplate a owl:ObjectProperty ; rdfs:domain cga:Holon ; rdfs:range cga:PortalTemplate ;
+    skos:definition "Declares that a holon offers this portal template as part of its public interface. Written to the registry by add_portal_template for the holon whose boundary graph holds the template; remove_holon removes each template IRI the registry records the removed holon as offering. The offering holon need not be the template's cga:sourceHolon." .
 
 # ── Authority ──
 cga:sourceOfTruthFor     a owl:ObjectProperty ; rdfs:domain cga:Holon ; rdfs:range cga:DataDomain ;
@@ -480,9 +484,9 @@ cga:holonDepth      a owl:DatatypeProperty ; rdfs:domain cga:Holon ; rdfs:range 
 cga:constructQuery  a owl:DatatypeProperty ;
     rdfs:domain [ a owl:Class ; owl:unionOf ( cga:TraversalSpecification cga:ProjectionPipelineStep ) ] ;
     rdfs:range xsd:string ;
-    skos:definition "SPARQL CONSTRUCT query that reshapes source data during traversal, or within a projection pipeline step. Required on TransformPortal and PortalTemplate; forbidden on IconPortal and SealedPortal." .
-cga:isTraversable   a owl:DatatypeProperty ; rdfs:domain cga:Portal ; rdfs:range xsd:boolean ;
-    skos:definition "Whether this portal is currently open for traversal. False on SealedPortal. Downstream consumers may set this independently of portal subtype." .
+    skos:definition "SPARQL CONSTRUCT query that reshapes source data during traversal, or within a projection pipeline step. Required once on TransformPortal and PortalTemplate; forbidden on IconPortal and SealedPortal." .
+cga:isTraversable   a owl:DatatypeProperty ; rdfs:domain cga:TraversalSpecification ; rdfs:range xsd:boolean ;
+    skos:definition "Whether this portal or portal template is currently open for traversal. False on SealedPortal. Downstream consumers may set this independently of portal subtype." .
 cga:activationEvent a owl:DatatypeProperty ; rdfs:domain cga:Portal ; rdfs:range xsd:string ;
     skos:definition "Name of the event that triggers traversal of this portal. Populated by downstream consumers implementing event-driven dispatch." .
 

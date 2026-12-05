@@ -87,6 +87,14 @@ removes nothing. Roll back before removing the portal or template.
 `cga:ProjectionPipelineStep`. Under RDFS inference a portal keeps every class
 it had, since `cga:targetHolon` still has the domain `cga:Portal`, except that
 carrying `cga:constructQuery` no longer implies `cga:TransformPortal`.
+`cga:isTraversable` now has the domain `cga:TraversalSpecification`, so
+carrying it no longer implies `cga:Portal` either.
+
+`add_portal_template()` records `<holon> cga:offersTemplate <template>` in the
+registry, a triple no earlier release emitted, and `remove_holon()` removes
+each template IRI the registry records the removed holon as offering. A registry validated against
+`cga-shapes.ttl` reports a `cga:offersTemplate` value that is not an IRI typed
+`cga:PortalTemplate` as a Violation.
 
 Per-run portals can be replaced by portal templates: declare the template once
 with `add_portal_template()` and call `traverse_template(template, target)` in

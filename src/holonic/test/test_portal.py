@@ -1,6 +1,7 @@
 """Tests for portal discovery, traversal, and path finding."""
 
 import pytest
+from rdflib import RDF, BNode, URIRef
 
 from holonic.model import SealedPortalError
 
@@ -1042,6 +1043,8 @@ class TestCapabilityPortals:
 TEMPLATE = "urn:template:records"
 TEMPLATE_QUERY = "CONSTRUCT { ?r a <urn:ex:Input> } WHERE { ?r a <urn:ex:Record> }"
 PROV = "http://www.w3.org/ns/prov#"
+SUBCLASS_OF = "<http://www.w3.org/2000/01/rdf-schema#subClassOf>"
+OFFERS = "urn:holonic:ontology:offersTemplate"
 
 
 def add_template_fixture(ds):
@@ -1071,6 +1074,11 @@ def graph_triples(ds, graph_iri):
     if not ds.backend.graph_exists(graph_iri):
         return set()
     return set(ds.backend.get_graph(graph_iri))
+
+
+def all_quads(ds):
+    rows = ds.backend.query("SELECT ?g ?s ?p ?o WHERE { GRAPH ?g { ?s ?p ?o } }")
+    return {tuple(str(r[k]) for k in ("g", "s", "p", "o")) for r in rows}
 
 
 def activity_into(ds, target_iri):
@@ -1239,6 +1247,112 @@ class TestPortalTemplates:
         with pytest.raises(ValueError, match="No direct portal"):
             templated.traverse("urn:holon:records", "urn:holon:run-1")
 
+    def test_counts_and_neighbor_walks_skip_a_template(self, templated):
+        from holonic import CustomSPARQL
+
+        templated.add_portal_template(
+            "urn:template:malformed",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            extra_ttl="<urn:template:malformed> cga:targetHolon <urn:holon:run-1> .",
+        )
+        assert templated.holarchy_summary().portal_count == 0
+        anything = CustomSPARQL("ASK { ?s ?p ?o }")
+        for start, order in (
+            ("urn:holon:records", "network"),
+            ("urn:holon:run-1", "reverse-network"),
+        ):
+            reached = {m.iri for m in templated.resolve(anything, start, order=order)}
+            assert reached <= {start}
+
+    def test_adding_a_template_twice_raises(self, templated):
+        with pytest.raises(ValueError, match="already declared"):
+            templated.add_portal_template(
+                TEMPLATE,
+                "urn:holon:review",
+                "urn:holon:records",
+                "CONSTRUCT { ?r a <urn:ex:Other> } WHERE { ?r a <urn:ex:Record> }",
+                source_layer="cga:InteriorRole",
+            )
+        rows = templated.backend.query(f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            SELECT ?g ?q WHERE {{ GRAPH ?g {{ <{TEMPLATE}> cga:constructQuery ?q }} }}
+        """)
+        assert sorted(str(r["g"]) for r in rows) == sorted(
+            [templated.registry_iri, "urn:holon:review/boundary"]
+        )
+        assert {str(r["q"]) for r in rows} == {TEMPLATE_QUERY}
+        assert not templated.backend.ask(f"""
+            ASK {{ GRAPH ?g {{ <{TEMPLATE}> <urn:holonic:ontology:sourceLayer> ?l }} }}
+        """)
+
+    def test_declaring_a_portal_as_a_template_raises(self, ds_with_holons):
+        portal = "urn:portal:src-to-tgt"
+        before = all_quads(ds_with_holons)
+        with pytest.raises(ValueError, match=f"{portal} is already declared as a portal;"):
+            ds_with_holons.add_portal_template(
+                portal, "urn:holon:target", "urn:holon:source", TEMPLATE_QUERY
+            )
+        assert all_quads(ds_with_holons) == before
+        assert ds_with_holons.holarchy_summary().portal_count == 1
+        assert ds_with_holons.find_path("urn:holon:source", "urn:holon:target") is not None
+
+    def test_a_source_statement_elsewhere_does_not_block_a_declaration(self, templated):
+        templated.add_holon("urn:holon:notes", "Notes")
+        templated.add_interior(
+            "urn:holon:notes",
+            "<urn:template:new> <urn:holonic:ontology:sourceHolon> <urn:holon:records> .",
+        )
+
+        templated.add_portal_template(
+            "urn:template:new", "urn:holon:review", "urn:holon:records", TEMPLATE_QUERY
+        )
+
+        assert "urn:template:new" in [t.iri for t in templated.find_portal_templates()]
+
+    def test_declaring_a_template_as_a_portal_raises(self, templated):
+        before = all_quads(templated)
+        with pytest.raises(
+            ValueError, match=f"{TEMPLATE} is already declared as a portal template"
+        ):
+            templated.add_portal(TEMPLATE, "urn:holon:records", "urn:holon:run-1", TEMPLATE_QUERY)
+        assert all_quads(templated) == before
+        assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE]
+
+    @pytest.mark.parametrize(
+        "declaration,error,declared_not_traversable",
+        [
+            ("a cga:SealedPortal", SealedPortalError, False),
+            (
+                f"a <urn:ext:Locked> . <urn:ext:Locked> {SUBCLASS_OF} cga:SealedPortal",
+                SealedPortalError,
+                False,
+            ),
+            ("cga:isTraversable false", SealedPortalError, True),
+            ("a cga:IconPortal", ValueError, None),
+            (f"a <urn:ext:Badge> . <urn:ext:Badge> {SUBCLASS_OF} cga:IconPortal", ValueError, None),
+        ],
+    )
+    def test_blocking_declaration_stops_traversal(
+        self, ds, declaration, error, declared_not_traversable
+    ):
+        add_template_fixture(ds)
+        ds.backend.parse_into(
+            ds.registry_iri,
+            f"@prefix cga: <urn:holonic:ontology:> .\n<{TEMPLATE}> {declaration} .\n",
+            "turtle",
+        )
+        with pytest.raises(error, match=TEMPLATE) as raised:
+            ds.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
+        if declared_not_traversable is None:
+            assert not isinstance(raised.value, SealedPortalError)
+            assert f"{TEMPLATE} is a cga:IconPortal;" in str(raised.value)
+        else:
+            assert raised.value.declared_not_traversable is declared_not_traversable
+        assert graph_triples(ds, "urn:holon:run-1/interior") == set()
+        assert graph_triples(ds, "urn:holon:run-1/context") == set()
+
     def test_traverse_template_rejects_a_portal(self, ds_with_holons):
         with pytest.raises(ValueError, match="Portal template urn:portal:src-to-tgt not found"):
             ds_with_holons.traverse_template("urn:portal:src-to-tgt", "urn:holon:target")
@@ -1247,9 +1361,220 @@ class TestPortalTemplates:
         templated.remove_holon("urn:holon:records")
         assert templated.find_portal_templates() == []
 
+    def test_declaration_leaves_the_offering_holons_layers_unchanged(self, ds):
+        add_template_fixture(ds)
+        layers = ds.get_holon("urn:holon:review")
+        ds.add_portal_template(
+            "urn:template:other", "urn:holon:review", "urn:holon:records", TEMPLATE_QUERY
+        )
+        assert ds.get_holon("urn:holon:review") == layers
+        assert not ds.backend.ask("""
+            PREFIX cga: <urn:holonic:ontology:>
+            ASK { GRAPH ?g { <urn:holon:review> cga:hasBoundary ?boundary } }
+        """)
+        result = ds.validate_membrane("urn:holon:review")
+        assert result.report_text == "No boundary shapes defined."
+
+    def test_declaration_records_the_offering_holon_in_the_registry(self, templated):
+        rows = templated.backend.query(f"""
+            SELECT ?g ?holon WHERE {{ GRAPH ?g {{ ?holon <{OFFERS}> <{TEMPLATE}> }} }}
+        """)
+        assert [(str(r["g"]), str(r["holon"])) for r in rows] == [
+            (templated.registry_iri, "urn:holon:review")
+        ]
+
+    def test_remove_holon_removes_templates_it_offers(self, templated):
+        assert templated.remove_holon("urn:holon:review")
+        assert templated.find_portal_templates() == []
+        assert not templated.backend.graph_exists("urn:holon:review/boundary")
+        assert not templated.backend.ask(f"ASK {{ GRAPH ?g {{ <{TEMPLATE}> ?p ?o }} }}")
+        assert templated.get_holon("urn:holon:records") is not None
+
+    def test_remove_holon_leaves_no_metadata_about_a_graph_it_empties(self):
+        from holonic import HolonicDataset, RdflibBackend
+
+        templated = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        add_template_fixture(templated)
+        boundary = "urn:holon:review/boundary"
+        assert templated.get_graph_metadata(boundary).triple_count > 0
+
+        assert templated.remove_holon("urn:holon:review")
+
+        assert not templated.backend.graph_exists(boundary)
+        assert not templated.backend.ask(f"""
+            ASK {{ GRAPH <{templated.registry_iri}> {{
+                {{ <{boundary}> ?p ?o }} UNION {{ ?record ?p <{boundary}> }}
+            }} }}
+        """)
+
+    def test_remove_holon_removes_templates_declared_in_its_deleted_layer_graph(self, templated):
+        boundary = "urn:holon:run-1/boundary"
+        templated.add_boundary(
+            "urn:holon:run-1",
+            "<urn:shape:Input> a sh:NodeShape ; sh:targetClass <urn:ex:Input> .",
+        )
+        templated.add_portal_template(
+            "urn:template:hosted",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            graph_iri=boundary,
+        )
+
+        assert templated.remove_holon("urn:holon:run-1")
+
+        assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE]
+        assert not templated.backend.graph_exists(boundary)
+        assert not templated.backend.ask("ASK { GRAPH ?g { <urn:template:hosted> ?p ?o } }")
+        assert not templated.backend.ask(
+            f"ASK {{ GRAPH ?g {{ ?holon <{OFFERS}> <urn:template:hosted> }} }}"
+        )
+
+    def test_remove_holon_removes_templates_reading_it_from_any_graph(self, templated):
+        catalog = "urn:graph:catalog"
+        templated.add_boundary(
+            "urn:holon:review",
+            "<urn:shape:Input> a sh:NodeShape ; sh:targetClass <urn:ex:Input> .",
+            graph_iri=catalog,
+        )
+        templated.add_portal_template(
+            "urn:template:catalogued",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            graph_iri=catalog,
+        )
+
+        assert templated.remove_holon("urn:holon:records")
+
+        assert templated.find_portal_templates() == []
+        assert not templated.backend.ask("ASK { GRAPH ?g { <urn:template:catalogued> ?p ?o } }")
+        assert not templated.backend.ask(f"ASK {{ GRAPH ?g {{ ?holon <{OFFERS}> ?t }} }}")
+        remaining = len(templated.backend.get_graph(catalog))
+        assert remaining > 0
+        assert templated.get_graph_metadata(catalog).triple_count == remaining
+
+    def test_remove_holon_refreshes_a_graph_that_held_a_template_it_offers(self, templated):
+        catalog = "urn:graph:catalog"
+        templated.add_boundary(
+            "urn:holon:run-1",
+            "<urn:shape:Input> a sh:NodeShape ; sh:targetClass <urn:ex:Input> .",
+            graph_iri=catalog,
+        )
+        templated.add_portal_template(
+            "urn:template:catalogued",
+            "urn:holon:review",
+            "urn:holon:records",
+            TEMPLATE_QUERY,
+            graph_iri=catalog,
+        )
+
+        assert templated.remove_holon("urn:holon:review")
+
+        assert not templated.backend.ask("ASK { GRAPH ?g { <urn:template:catalogued> ?p ?o } }")
+        remaining = len(templated.backend.get_graph(catalog))
+        assert remaining > 0
+        assert templated.get_graph_metadata(catalog).triple_count == remaining
+
+    def test_remove_holon_ignores_an_offering_link_outside_the_registry(self, templated):
+        templated.add_holon("urn:holon:a", "A")
+        templated.add_holon("urn:holon:c", "C")
+        templated.add_interior("urn:holon:c", f"<urn:holon:a> <{OFFERS}> <{TEMPLATE}> .")
+
+        assert templated.remove_holon("urn:holon:a")
+
+        assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE]
+        assert graph_triples(templated, "urn:holon:review/boundary") != set()
+        assert templated.backend.ask(f"""
+            ASK {{
+                GRAPH <{templated.registry_iri}> {{ <urn:holon:review> <{OFFERS}> <{TEMPLATE}> }}
+            }}
+        """)
+
+    def test_remove_holon_ignores_a_blank_node_it_offers(self, templated):
+        registry = templated.backend.dataset.graph(URIRef(templated.registry_iri))
+        offered = BNode(TEMPLATE)
+        templated.add_holon("urn:holon:c", "C")
+        registry.add((URIRef("urn:holon:c"), URIRef(OFFERS), offered))
+        registry.add((offered, RDF.type, URIRef("urn:holonic:ontology:PortalTemplate")))
+
+        assert templated.remove_holon("urn:holon:c")
+
+        assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE]
+        assert graph_triples(templated, "urn:holon:review/boundary") != set()
+
+    def test_remove_holon_keeps_an_iri_template_spelled_like_a_blank_node_it_offers(
+        self, templated
+    ):
+        cga = "urn:holonic:ontology:"
+        holon = URIRef("urn:holon:c")
+        registry = templated.backend.dataset.graph(URIRef(templated.registry_iri))
+        offered = BNode(TEMPLATE)
+        templated.add_holon(str(holon), "C")
+        registry.add((holon, URIRef(OFFERS), offered))
+        registry.add((offered, RDF.type, URIRef(cga + "PortalTemplate")))
+        registry.add((offered, URIRef(cga + "sourceHolon"), holon))
+        assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE, TEMPLATE]
+
+        assert templated.remove_holon(str(holon))
+
+        kept = [
+            (t.iri, str(t.source_iri), t.construct_query)
+            for t in templated.find_portal_templates()
+            if str(t.source_iri) == "urn:holon:records"
+        ]
+        assert kept == [(TEMPLATE, "urn:holon:records", TEMPLATE_QUERY)]
+        assert templated.backend.ask(
+            f"ASK {{ GRAPH <{templated.registry_iri}> "
+            f"{{ <urn:holon:review> <{OFFERS}> <{TEMPLATE}> }} }}"
+        )
+
+    @pytest.mark.parametrize("unnameable", ["urn:t:a|b", "urn:t:a b", "urn:t:a>b"])
+    def test_remove_holon_skips_an_offered_iri_no_query_can_name(self, ds, unnameable):
+        cga = "urn:holonic:ontology:"
+        for name in ("S", "O", "P"):
+            ds.add_holon(f"urn:h:{name}", name)
+        ds.add_portal_template("urn:t:good", "urn:h:O", "urn:h:S", TEMPLATE_QUERY)
+        ds.add_portal("urn:p:op", "urn:h:O", "urn:h:P", TEMPLATE_QUERY)
+        registry = ds.backend.dataset.graph(URIRef(ds.registry_iri))
+        offered = URIRef(unnameable)
+        registry.add((URIRef("urn:h:O"), URIRef(OFFERS), offered))
+        registry.add((offered, RDF.type, URIRef(cga + "PortalTemplate")))
+        registry.add((offered, URIRef(cga + "sourceHolon"), URIRef("urn:h:S")))
+
+        assert ds.remove_holon("urn:h:O")
+
+        assert "urn:h:O" not in {h.iri for h in ds.list_holons()}
+        assert [t.iri for t in ds.find_portal_templates()] == [unnameable]
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:t:good> ?p ?o } }")
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:p:op> ?p ?o } }")
+        assert not ds.backend.ask(f"ASK {{ GRAPH ?g {{ ?holon <{OFFERS}> ?template }} }}")
+
+    @pytest.mark.parametrize(
+        "declaration,advice",
+        [
+            ("a cga:SealedPortal", "Remove the type that makes it a cga:SealedPortal"),
+            ("cga:isTraversable false", "Set cga:isTraversable true"),
+        ],
+    )
+    def test_blocking_error_names_a_template(self, ds, declaration, advice):
+        add_template_fixture(ds)
+        ds.backend.parse_into(
+            ds.registry_iri,
+            f"@prefix cga: <urn:holonic:ontology:> .\n<{TEMPLATE}> {declaration} .\n",
+            "turtle",
+        )
+        with pytest.raises(SealedPortalError) as raised:
+            ds.traverse_template(TEMPLATE, "urn:holon:run-1")
+        message = str(raised.value)
+        assert message.startswith(f"Portal template {TEMPLATE} ")
+        assert advice in message
+        assert "TransformPortal" not in message
+
     def test_remove_portal_template(self, templated):
         assert templated.remove_portal_template(TEMPLATE)
         assert templated.find_portal_templates() == []
+        assert not templated.backend.ask(f"ASK {{ GRAPH ?g {{ ?holon <{OFFERS}> ?t }} }}")
         assert not templated.remove_portal_template(TEMPLATE)
 
     def test_capability_stated_outside_the_declaring_graph_is_ignored(self, templated):

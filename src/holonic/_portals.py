@@ -160,6 +160,12 @@ class PortalRegistry:
         str
             The portal's IRI (same as the input, returned for chaining).
 
+        Raises:
+        ------
+        ValueError
+            If an IRI is unsafe, or any graph types ``portal_iri``
+            ``cga:PortalTemplate``. Nothing is written.
+
         Examples:
         --------
         Minimal TransformPortal with CONSTRUCT (the 0.3.x/0.4.0 form,
@@ -195,13 +201,18 @@ class PortalRegistry:
                 ''',
             )
         """
-        from holonic.client import _escape_ttl, _type_term, _validate_iri
+        from holonic.client import _bind_iri, _escape_ttl, _type_term, _validate_iri
 
         _validate_iri(portal_iri, "portal_iri")
         _validate_iri(source_iri, "source_iri")
         _validate_iri(target_iri, "target_iri")
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
+        if self._ds.backend.ask(Q.IS_PORTAL_TEMPLATE, template=_bind_iri(portal_iri, "portal_iri")):
+            raise ValueError(
+                f"{portal_iri} is already declared as a portal template; a portal "
+                "cannot reuse a portal template's IRI"
+            )
         graph_iri = graph_iri or f"{source_iri}/boundary"
         # TODO to_pithy_id
         lbl = label or f"{source_iri} -> {target_iri}"
@@ -249,7 +260,7 @@ class PortalRegistry:
 
         .. versionadded:: 0.9.0
         """
-        from holonic.client import _escape_ttl, _type_term, _validate_iri
+        from holonic.client import _bind_iri, _escape_ttl, _type_term, _validate_iri
 
         _validate_iri(template_iri, "template_iri")
         _validate_iri(holon_iri, "holon_iri")
@@ -259,6 +270,18 @@ class PortalRegistry:
             _validate_iri(capability, "capabilities")
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
+        if self._ds.backend.ask(
+            Q.IS_PORTAL_TEMPLATE, template=_bind_iri(template_iri, "template_iri")
+        ):
+            raise ValueError(
+                f"Portal template {template_iri} is already declared; remove it with "
+                "remove_portal_template before declaring it again"
+            )
+        if self._ds.backend.ask(Q.IS_PORTAL, portal=_bind_iri(template_iri, "template_iri")):
+            raise ValueError(
+                f"{template_iri} is already declared as a portal; a portal template "
+                "cannot reuse a portal's IRI"
+            )
         graph_iri = graph_iri or f"{holon_iri}/boundary"
         lbl = label or f"{source_iri} -> ?"
         extra_prefixes, extra_body = _split_prefixes(extra_ttl)
@@ -281,7 +304,11 @@ class PortalRegistry:
             ttl += extra_body + "\n"
 
         self._ds.backend.parse_into(graph_iri, ttl, "turtle")
-        self._ds.backend.parse_into(self._ds.registry_iri, ttl, "turtle")
+        self._ds.backend.parse_into(
+            self._ds.registry_iri,
+            ttl + f"<{holon_iri}> cga:offersTemplate <{template_iri}> .\n",
+            "turtle",
+        )
         self._ds._maybe_refresh(graph_iri)
         return template_iri
 
@@ -379,8 +406,9 @@ class PortalRegistry:
     def remove_traversal_specification(self, specification_iri: str) -> bool:
         """Remove a portal's or template's triples, whichever the IRI names.
 
-        Returns ``True`` if any graph held triples with ``specification_iri``
-        as subject.
+        Also removes the registry's ``cga:offersTemplate`` triples naming the
+        IRI. Returns ``True`` if any graph held triples with
+        ``specification_iri`` as subject.
         """
         rows = list(
             self._ds.backend.query(
@@ -418,6 +446,17 @@ class PortalRegistry:
                 }}
                 """
             )
+
+        self._ds.backend.update(
+            f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            DELETE WHERE {{
+                GRAPH <{self._ds.registry_iri}> {{
+                    ?holon cga:offersTemplate <{specification_iri}>
+                }}
+            }}
+            """
+        )
 
         # Refresh metadata for affected graphs if eager
         for g in affected_graphs:

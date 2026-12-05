@@ -94,7 +94,8 @@ All notable changes to this project will be documented in this file.
   with its typing, metadata, and class inventory records, when no other
   registered holon binds it, by the rule `remove_holon` applies, and returns
   `True`. The registry mirror of a portal or portal template declared in the
-  deleted graph is removed unless one remaining graph other than the registry
+  deleted graph, and the registry's `cga:offersTemplate` triples naming such a
+  template, are removed unless one remaining graph other than the registry
   states what discovery reads for the mirror's kind, so `find_portals_from`,
   `find_path`, and `find_portal_templates` no longer return a portal or template
   whose only declaring graph was deleted. A template's mirror, which the
@@ -229,6 +230,51 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **A portal template holds one query, honors blocking declarations, and is
+  removed with the holon that offers it**
+  ([#69](https://github.com/zwelz3/holonic/issues/69), R4.7, R9.20).
+  `add_portal_template` raises `ValueError` for an IRI that any graph already
+  types `cga:PortalTemplate`; it appended a second `cga:constructQuery` and
+  `cga:sourceLayer`, and which query ran depended on store order. To change a
+  template, remove it with `remove_portal_template` and declare it again.
+  `add_portal_template` also raises `ValueError` and writes nothing for an IRI
+  that any graph states with `cga:sourceHolon` and `cga:targetHolon`, and
+  `add_portal` does the same for an IRI that any graph types
+  `cga:PortalTemplate`; either declaration made the other resource a template,
+  which removed a working portal from `find_path` and the portal count.
+  `traverse_template` raises `SealedPortalError` for a template that any graph
+  types `cga:SealedPortal` or marks `cga:isTraversable false`, as
+  `traverse_portal` does for a portal, and raises `ValueError` for a template
+  typed `cga:IconPortal`; it injected in each case. `cga:isTraversable` takes
+  the domain `cga:TraversalSpecification` (was `cga:Portal`), and `cga.ttl`
+  states `cga:Portal owl:disjointWith cga:PortalTemplate`.
+  `cga:PortalTemplateShape` reports a second `cga:constructQuery` and a template
+  typed `cga:Portal`, `cga:TransformPortal`, `cga:IconPortal`, or
+  `cga:SealedPortal` as Violations, and `cga:PortalSourceExistsShape` targets
+  templates, with its message now naming both. `COUNT_PORTALS`, which
+  `holarchy_summary` reads, and the portal walks `resolve` follows exclude a
+  template that carries `cga:targetHolon`. The new object property
+  `cga:offersTemplate` (domain `cga:Holon`, range `cga:PortalTemplate`) links a
+  holon to a template it offers. `add_portal_template` writes `<holon_iri>
+  cga:offersTemplate <template>` to the registry, and `cga:OffersTemplateShape`
+  reports a value that is not an IRI typed `cga:PortalTemplate` as a Violation.
+  `remove_holon` removes each template IRI the registry records the removed
+  holon as offering from every graph that holds it, as it already removed a
+  template named by an IRI whose source is the removed holon; removing the
+  offering holon left the template discoverable and traversable.
+  `remove_portal_template` and `remove_holon` delete the `cga:offersTemplate`
+  triples naming a removed template, and `remove_holon` and `remove_layer`
+  delete them with the registry mirror of a template unless one graph other than
+  the registry and the layer graphs the call deletes types it
+  `cga:PortalTemplate` and states its `cga:sourceHolon`; an untyped
+  `cga:sourceHolon` with a `cga:targetHolon` in another graph keeps neither
+  (D-0.9.0-11). With `metadata_updates="eager"`, `remove_holon` deletes the
+  metadata of a graph that held a removed portal or template, holds no triple
+  afterwards, and is bound as a layer by no registered holon, where it recorded
+  a triple count of 0. For a sealed template the `SealedPortalError` message
+  names a portal template and says to remove the type that makes it a
+  `cga:SealedPortal`; the new keyword `template` of `SealedPortalError` selects
+  that text (D-0.9.0-8).
 - **Portal declarations are honored by `find_path` and `traverse`**
   ([#58](https://github.com/zwelz3/holonic/issues/58), R4.5, R9.24).
   `find_path` returned routes through a `cga:SealedPortal` and through a portal

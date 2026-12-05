@@ -52,7 +52,7 @@ The three portal subclasses differ in whether they carry a `cga:constructQuery` 
 | `cga:IconPortal` | **forbidden** (maxCount 0) | Returns empty projection; relationship is purely referential | Warning if present |
 | `cga:SealedPortal` | **forbidden** (maxCount 0) | Traversal blocked entirely; any query would never fire | Warning if present |
 
-A `cga:PortalTemplate` must carry one `cga:sourceHolon` and a `cga:constructQuery` and must not carry a `cga:targetHolon`; `cga:PortalTemplateShape` reports each breach as a Violation. `traverse_template()` binds the target for one traversal.
+A `cga:PortalTemplate` must carry one `cga:sourceHolon` and one `cga:constructQuery`, must not carry a `cga:targetHolon`, and must not be typed one of the four portal classes; `cga:PortalTemplateShape` reports each breach as a Violation, and `cga.ttl` declares `cga:Portal owl:disjointWith cga:PortalTemplate`. `traverse_template()` binds the target for one traversal. It raises `SealedPortalError` for a template typed `cga:SealedPortal` or marked `cga:isTraversable false`, and `ValueError` for one typed `cga:IconPortal`.
 
 Downstream extensions may declare subclasses of `cga:TransformPortal` that substitute a domain-specific transformation predicate (for example, a reference to a learned function) for `cga:constructQuery`. Such subclasses override the query requirement with their own SHACL shape; the ontology does not force every portal to carry a SPARQL query.
 
@@ -78,6 +78,7 @@ A portal typed with a downstream subclass of `cga:SealedPortal` is blocked, and 
 | `cga:sourceLayer` | TraversalSpecification → layer role | Part of the source the query reads: `cga:ProjectionRole`, `cga:InteriorRole`, or `cga:DatasetRole` for the whole dataset (declared in 0.9.0) |
 | `cga:constructQuery` | TraversalSpecification or ProjectionPipelineStep → string | SPARQL CONSTRUCT query (required for TransformPortal and PortalTemplate; forbidden on IconPortal and SealedPortal by SHACL shape) |
 | `cga:memberOf` | Holon → Holon | Holarchy containment |
+| `cga:offersTemplate` | Holon → PortalTemplate | The holon offers the template; `add_portal_template` writes it to the registry, and `remove_holon` removes each template IRI the registry records the holon as offering (0.9.0). `cga:OffersTemplateShape` reports a value that is not an IRI typed `cga:PortalTemplate` as a Violation. |
 | `cga:servesCapability` | TraversalSpecification → Capability | A capability whose input the portal or template carries; `find_path`, `find_portals_from`, and `find_portal_templates` filter on it (0.9.0). The portal filters read the triple only from a graph that also states the portal's `cga:sourceHolon` and `cga:targetHolon`. `find_portal_templates` reads it only from a graph that also types the template `cga:PortalTemplate` and states its `cga:sourceHolon`. `cga:ServesCapabilityShape` checks the range only when a caller validates the registry against `cga-shapes.ttl`, so a literal value written through `add_portal(extra_ttl=...)` is not rejected at write time. |
 
 ### Derivation (distinguished in 0.3.2)

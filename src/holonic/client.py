@@ -825,13 +825,14 @@ class HolonicDataset:
         ``graph_iris`` are every graph one removal deletes, read before
         any of them is deleted. Each portal or portal template named by an
         IRI that states its ``cga:sourceHolon`` in one of them loses its
-        registry mirror, unless one graph that is neither the registry nor
-        in ``graph_iris`` states what discovery reads for the mirror's kind:
+        registry mirror and the registry's ``cga:offersTemplate`` triples
+        naming it, unless one graph that is neither the registry nor in
+        ``graph_iris`` states what discovery reads for the mirror's kind:
         the type ``cga:PortalTemplate`` with the ``cga:sourceHolon`` for a
-        mirror the registry types ``cga:PortalTemplate``, and otherwise the
-        ``cga:sourceHolon`` with the ``cga:targetHolon``, provided no graph
-        outside ``graph_iris`` types the portal ``cga:PortalTemplate``.
-        No graph other than the registry changes.
+        mirror the registry types ``cga:PortalTemplate``, and otherwise
+        the ``cga:sourceHolon`` with the ``cga:targetHolon``, provided no
+        graph outside ``graph_iris`` types the portal
+        ``cga:PortalTemplate``. No graph other than the registry changes.
         """
         if not graph_iris:
             return
@@ -972,12 +973,18 @@ class HolonicDataset:
         - ``cga:memberOf`` triples where OTHER holons reference this
           holon as parent (those children become root-level; they are
           NOT themselves deleted)
-        - Any portals where this holon is the source or target
-          (delegated to :meth:`remove_portal`)
-        - Each portal and portal template declared in a deleted layer
-          graph, such as a portal between two other holons written into
-          this holon's boundary: its triples go with the graph, and its
-          registry mirror goes unless one remaining graph other than the
+        - Any portals named by an IRI where this holon is the source or
+          target (delegated to :meth:`remove_portal`)
+        - Any portal templates named by an IRI whose source is this
+          holon, and any IRI the registry records it as offering
+          (``cga:offersTemplate``), from every graph that holds their
+          triples. An offered IRI that :func:`validate_iri` rejects is
+          skipped and its template kept.
+        - Each other portal and portal template declared in a deleted
+          layer graph, such as a portal between two other holons written
+          into this holon's boundary: its triples go with the graph, and
+          its registry mirror and the registry's ``cga:offersTemplate``
+          triples naming it go unless one remaining graph other than the
           registry states what discovery reads for the mirror's kind: the
           type ``cga:PortalTemplate`` with the ``cga:sourceHolon`` for a
           template's mirror, and the ``cga:sourceHolon`` with the
@@ -1009,12 +1016,16 @@ class HolonicDataset:
         .. versionchanged:: 0.9.0
            Keeps a layer graph that another holon also registers,
            removes this holon's statements from it, and collects
-           ``cga:hasLayer`` bindings.
+           ``cga:hasLayer`` bindings. Removes each template IRI the
+           registry records the holon as offering.
 
         When ``metadata_updates="eager"``, metadata refresh fires once
         after the full removal: for the registry, for each graph that
         held a removed portal and still exists, and for each kept layer
-        graph that held statements about this holon.
+        graph that held statements about this holon. The metadata of a
+        graph that held a removed portal or template is deleted instead
+        when the removal leaves the graph with no triples and no
+        registered holon binds it as a layer.
         """
         # Existence check. SELECT COUNT and backend.ask() give the same
         # answer on every backend (D-0.9.0-6).
@@ -1067,8 +1078,22 @@ class HolonicDataset:
             """
             )
         )
-        portal_iris = list(dict.fromkeys(str(r["portal"]) for r in portal_rows))
-        stale_graphs = {str(r["g"]) for r in portal_rows} - {self.registry_iri}
+        template_rows = [
+            row
+            for row in self.backend.query(
+                Q.TEMPLATES_OFFERED_BY,
+                registry=_bind_iri(self.registry_iri, "registry_iri"),
+                holon=_bind_iri(iri),
+            )
+            if _is_safe_iri(str(row["template"]))
+        ]
+        portal_iris = list(
+            dict.fromkeys(
+                [str(r["portal"]) for r in portal_rows]
+                + [str(r["template"]) for r in template_rows]
+            )
+        )
+        stale_graphs = {str(r["g"]) for r in portal_rows + template_rows} - {self.registry_iri}
 
         # Suppress per-step metadata refresh during cascading cleanup --
         # we'll fire one consolidated refresh at the end.
@@ -1132,7 +1157,12 @@ class HolonicDataset:
         # 8. One consolidated metadata refresh after the cascade
         if self._metadata_updates == "eager":
             for graph_iri in sorted(stale_graphs):
-                self._metadata.refresh_graph(graph_iri)
+                if self.backend.graph_exists(graph_iri) or self._layer_graph_registered_elsewhere(
+                    iri, graph_iri
+                ):
+                    self._metadata.refresh_graph(graph_iri)
+                else:
+                    self._metadata.forget_graph(graph_iri)
             self._metadata.refresh_graph(self.registry_iri)
 
         return True
@@ -1147,8 +1177,9 @@ class HolonicDataset:
         holon binds it, by the rule :meth:`remove_holon` applies to each
         layer graph. A portal or portal template that states its
         ``cga:sourceHolon`` in the deleted graph loses its triples there
-        with the graph. It loses its registry mirror unless one remaining
-        graph other than the registry states what discovery reads for the
+        with the graph. It loses its registry mirror, and the registry's
+        ``cga:offersTemplate`` triples naming it, unless one remaining graph
+        other than the registry states what discovery reads for the
         mirror's kind: the type ``cga:PortalTemplate`` with the
         ``cga:sourceHolon`` for a template's mirror, which the registry
         types ``cga:PortalTemplate``, and the ``cga:sourceHolon`` with the
@@ -1532,6 +1563,12 @@ class HolonicDataset:
         str
             The portal's IRI (same as the input, returned for chaining).
 
+        Raises:
+        ------
+        ValueError
+            If an IRI is unsafe, or any graph types ``portal_iri``
+            ``cga:PortalTemplate``. Nothing is written.
+
         Examples:
         --------
         Minimal TransformPortal with CONSTRUCT (the 0.3.x/0.4.0 form,
@@ -1644,6 +1681,13 @@ class HolonicDataset:
         not portals; :meth:`find_path` and the ``find_portals_*`` methods
         never return them.
 
+        The registry records ``<holon_iri> cga:offersTemplate <template>``.
+        The graph the template is written to is not registered as a layer
+        of ``holon_iri``, as for :meth:`add_portal`. :meth:`remove_holon`
+        removes the template with its source holon or with ``holon_iri``.
+        To change a template, remove it with :meth:`remove_portal_template`
+        and declare it again.
+
         Parameters
         ----------
         template_iri :
@@ -1667,7 +1711,9 @@ class HolonicDataset:
             ``cga:servesCapability``.
         extra_ttl :
             Additional Turtle appended to the template block, as for
-            :meth:`add_portal`.
+            :meth:`add_portal`. It is not checked, so a second
+            ``cga:constructQuery`` stated in it is written with the
+            template.
         label :
             Human-readable label. Defaults to ``"<source> -> ?"``.
         graph_iri :
@@ -1682,8 +1728,11 @@ class HolonicDataset:
         Raises:
         ------
         ValueError
-            If an IRI is unsafe or ``source_layer`` is neither a prefixed
-            name nor a safe IRI.
+            If an IRI is unsafe, ``source_layer`` is neither a prefixed
+            name nor a safe IRI, any graph already types
+            ``template_iri`` ``cga:PortalTemplate``, or any graph states
+            ``template_iri`` with ``cga:sourceHolon`` and
+            ``cga:targetHolon``, as for a portal. Nothing is written.
 
         .. versionadded:: 0.9.0
         """
@@ -1704,7 +1753,8 @@ class HolonicDataset:
 
         Returns ``True`` if the template existed. Returns ``False`` and
         removes nothing when no graph types ``template_iri``
-        ``cga:PortalTemplate``, which includes a portal's IRI.
+        ``cga:PortalTemplate``, which includes a portal's IRI. The
+        ``cga:offersTemplate`` triples naming the template are removed.
         Provenance activities that used the template are kept.
 
         .. versionadded:: 0.9.0
@@ -2074,12 +2124,13 @@ class HolonicDataset:
         declaration, so traversals of one template into different targets
         leave no state behind them but their own target's.
 
-        ``cga:isTraversable``, ``cga:SealedPortal``, and ``cga:IconPortal``
-        declared on a template are not read: the template is traversed and
-        injects. The target is not required to be a registered holon. For
-        an unregistered target IRI the projection is injected into
-        ``<target_iri>/interior`` and that graph is registered with
-        ``cga:hasInterior``.
+        A template that any graph types ``cga:SealedPortal`` or marks
+        ``cga:isTraversable false`` is not traversed, as for a portal. A
+        template typed ``cga:IconPortal`` is rejected, because a template
+        carries a CONSTRUCT query. The target is not required to be a
+        registered holon. For an unregistered target IRI the projection is
+        injected into ``<target_iri>/interior`` and that graph is
+        registered with ``cga:hasInterior``.
 
         Parameters
         ----------
@@ -2110,10 +2161,14 @@ class HolonicDataset:
 
         Raises:
         ------
+        SealedPortalError
+            If any graph types the template ``cga:SealedPortal`` or marks it
+            ``cga:isTraversable false`` (``declared_not_traversable`` is then
+            True). Nothing is injected or recorded.
         ValueError
             If ``template_iri`` is not a ``cga:PortalTemplate`` with a
-            ``cga:sourceHolon``, carries no CONSTRUCT query, or cannot be
-            scoped.
+            ``cga:sourceHolon``, is typed ``cga:IconPortal``, carries no
+            CONSTRUCT query, or cannot be scoped.
         MembraneBreachError
             If ``fail_on_breach=True`` and the target is COMPROMISED.
 

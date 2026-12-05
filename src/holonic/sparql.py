@@ -114,7 +114,10 @@ REMOVE_REGISTRY_MIRRORS_DECLARED_ONLY_IN_GRAPHS_TEMPLATE = """
 PREFIX cga: <urn:holonic:ontology:>
 
 DELETE {{
-    GRAPH <{registry_iri}> {{ ?specification ?p ?o . }}
+    GRAPH <{registry_iri}> {{
+        ?specification ?p ?o .
+        ?holon cga:offersTemplate ?specification .
+    }}
 }}
 WHERE {{
     {{
@@ -146,7 +149,13 @@ WHERE {{
             }}
         }}
     }}
-    GRAPH <{registry_iri}> {{ ?specification ?p ?o . }}
+    {{
+        GRAPH <{registry_iri}> {{ ?specification ?p ?o . }}
+    }}
+    UNION
+    {{
+        GRAPH <{registry_iri}> {{ ?holon cga:offersTemplate ?specification . }}
+    }}
 }}
 """
 
@@ -241,6 +250,7 @@ WHERE {
         ?portal cga:sourceHolon ?source ;
                 cga:targetHolon ?target .
     }
+    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
 
@@ -475,6 +485,23 @@ IS_PORTAL_TEMPLATE = """
 PREFIX cga: <urn:holonic:ontology:>
 
 ASK { GRAPH ?g { ?template a cga:PortalTemplate } }
+"""
+
+IS_PORTAL = """
+PREFIX cga: <urn:holonic:ontology:>
+
+ASK { GRAPH ?g { ?portal cga:sourceHolon ?source ; cga:targetHolon ?target } }
+"""
+
+TEMPLATES_OFFERED_BY = """
+PREFIX cga: <urn:holonic:ontology:>
+
+SELECT DISTINCT ?template ?g
+WHERE {
+    GRAPH ?registry { ?holon cga:offersTemplate ?template }
+    FILTER(isIRI(?template))
+    GRAPH ?g { ?template ?p ?o }
+}
 """
 
 # ──────────────────────────────────────────────────────────────
@@ -991,6 +1018,7 @@ WHERE {
         ?portal cga:sourceHolon ?from_holon ;
                 cga:targetHolon ?neighbor .
     }
+    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 ORDER BY ?neighbor
 """
@@ -1004,6 +1032,7 @@ WHERE {
         ?portal cga:targetHolon ?from_holon ;
                 cga:sourceHolon ?neighbor .
     }
+    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 ORDER BY ?neighbor
 """
