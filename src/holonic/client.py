@@ -806,30 +806,37 @@ class HolonicDataset:
         self._maybe_refresh(graph_iri)
         return graph_iri
 
-    def _layer_graph_registered_elsewhere(
-        self, holon_iri: str, graph_iri: str, ignoring: Collection[str] = ()
-    ) -> bool:
+    def _layer_graph_registered_elsewhere(self, holon_iri: str, graph_iri: str) -> bool:
         """Return whether a registered holon other than ``holon_iri`` binds ``graph_iri``.
 
         A binding counts only when its subject is typed ``cga:Holon`` in
-        the registry; the binding triple may be stated in any graph
-        except those in ``ignoring``.
+        the registry; the binding triple may be stated in any graph.
         """
-        registry = _bind_iri(self.registry_iri, "registry_iri")
-        holon = _bind_iri(holon_iri, "holon_iri")
-        graph = _bind_iri(graph_iri, "graph_iri")
-        if not ignoring:
-            return self.backend.ask(
-                Q.LAYER_GRAPH_REGISTERED_ELSEWHERE, registry=registry, holon=holon, graph=graph
-            )
         return self.backend.ask(
-            Q.LAYER_GRAPH_REGISTERED_OUTSIDE_GRAPHS_TEMPLATE.format(
-                registry_iri=registry,
-                holon_iri=holon,
-                graph_iri=graph,
+            Q.LAYER_GRAPH_REGISTERED_ELSEWHERE,
+            registry=_bind_iri(self.registry_iri, "registry_iri"),
+            holon=_bind_iri(holon_iri, "holon_iri"),
+            graph=_bind_iri(graph_iri, "graph_iri"),
+        )
+
+    def _layer_graphs_registered_outside(
+        self, holon_iri: str, graph_iris: Collection[str], ignoring: Collection[str]
+    ) -> set[str]:
+        """Return the graphs of ``graph_iris`` a registered holon other than ``holon_iri`` binds.
+
+        A binding counts only when its subject is typed ``cga:Holon`` in
+        the registry and the binding triple is stated in a graph outside
+        ``ignoring``.
+        """
+        rows = self.backend.query(
+            Q.LAYER_GRAPHS_REGISTERED_OUTSIDE_GRAPHS_TEMPLATE.format(
+                registry_iri=_bind_iri(self.registry_iri, "registry_iri"),
+                holon_iri=_bind_iri(holon_iri, "holon_iri"),
+                graph_values=" ".join(_bind_iri(g, "graph_iri").n3() for g in sorted(graph_iris)),
                 graphs=", ".join(_bind_iri(g, "graph_iri").n3() for g in sorted(ignoring)),
             )
         )
+        return {str(row["graph"]) for row in rows}
 
     def _layer_graphs_kept_on_removal(self, holon_iri: str, layer_graphs: list[str]) -> set[str]:
         """Return the layer graphs of ``holon_iri`` that its removal keeps.
@@ -845,11 +852,7 @@ class HolonicDataset:
             deleted = set(layer_graphs) - kept
             if not deleted or not kept:
                 return kept
-            still_kept = {
-                g
-                for g in kept
-                if self._layer_graph_registered_elsewhere(holon_iri, g, ignoring=deleted)
-            }
+            still_kept = self._layer_graphs_registered_outside(holon_iri, kept, ignoring=deleted)
             if still_kept == kept:
                 return kept
             kept = still_kept

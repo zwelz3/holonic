@@ -980,7 +980,7 @@ class TestRemoveHolonIgnoresBindingsInDeletedLayers:
         assert len(ds.backend.get_graph("urn:graph:K")) == 1
 
     @pytest.mark.parametrize("length", [1, 3, 8])
-    def test_a_binding_chain_costs_a_triangular_number_of_sharing_asks(
+    def test_a_binding_chain_costs_one_sharing_query_per_graph_and_repetition(
         self, ds, monkeypatch, length
     ):
         ds.add_holon("urn:holon:H1", "H1")
@@ -992,20 +992,21 @@ class TestRemoveHolonIgnoresBindingsInDeletedLayers:
                 "urn:holon:H1", binding("urn:holon:H2", "hasInterior", bound), graph_iri=binder
             )
         asked = []
-        original = ds.backend.ask
+        for method in ("ask", "query"):
+            original = getattr(ds.backend, method)
 
-        def ask(sparql, **bindings):
-            asked.append(sparql)
-            return original(sparql, **bindings)
+            def record(sparql, _original=original, **bindings):
+                asked.append(sparql)
+                return _original(sparql, **bindings)
 
-        monkeypatch.setattr(ds.backend, "ask", ask)
+            monkeypatch.setattr(ds.backend, method, record)
 
         ds.remove_holon("urn:holon:H1")
 
         first_pass = [sparql for sparql in asked if sparql == Q.LAYER_GRAPH_REGISTERED_ELSEWHERE]
         repetitions = [sparql for sparql in asked if "FILTER(?g NOT IN (" in sparql]
         assert len(first_pass) == length
-        assert len(first_pass) + len(repetitions) == length * (length + 1) // 2
+        assert len(repetitions) == length - 1
         assert not any(ds.backend.graph_exists(graph_iri) for graph_iri in graphs)
 
     def test_a_role_bound_only_in_a_deleted_layer_is_dropped(self, ds):
