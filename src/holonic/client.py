@@ -1895,14 +1895,15 @@ class HolonicDataset:
         Raises:
         ------
         SealedPortalError
-            If every direct portal between the two holons is blocked or
-            named by an IRI that :func:`validate_iri` rejects, and the one
-            ``find_portal`` returns is typed ``cga:SealedPortal`` or a
-            subclass of it, or declares ``cga:isTraversable false``.
+            If every direct portal between the two holons is blocked, a
+            blank node, or named by an IRI that :func:`validate_iri`
+            rejects, and the one ``find_portal`` returns is typed
+            ``cga:SealedPortal`` or a subclass of it, or declares
+            ``cga:isTraversable false``.
         ValueError
             If no direct portal exists, or if every direct portal is
-            blocked or named by such an IRI and the one ``find_portal``
-            returns is named by such an IRI.
+            blocked, a blank node, or named by such an IRI and the one
+            ``find_portal`` returns is a blank node or named by such an IRI.
         """
         return self._traversal.traverse(
             source_iri,
@@ -2100,14 +2101,15 @@ class HolonicDataset:
         Raises:
         ------
         SealedPortalError
-            If every direct portal between the two holons is blocked or
-            named by an IRI that :func:`validate_iri` rejects, and the one
-            ``find_portal`` returns is typed ``cga:SealedPortal`` or a
-            subclass of it, or declares ``cga:isTraversable false``.
+            If every direct portal between the two holons is blocked, a
+            blank node, or named by an IRI that :func:`validate_iri`
+            rejects, and the one ``find_portal`` returns is typed
+            ``cga:SealedPortal`` or a subclass of it, or declares
+            ``cga:isTraversable false``.
         ValueError
             If no direct portal exists, or if every direct portal is
-            blocked or named by such an IRI and the one ``find_portal``
-            returns is named by such an IRI.
+            blocked, a blank node, or named by such an IRI and the one
+            ``find_portal`` returns is a blank node or named by such an IRI.
 
         .. versionadded:: 0.6.0
         """

@@ -108,12 +108,15 @@ All notable changes to this project will be documented in this file.
   `cga:isTraversable false`. `find_path(include_blocked=True)`, `find_portal`,
   `find_portals_from`, and `find_portals_to` set it, so a caller sees which
   hops of a discovered route are blocked. It is also `False` for a portal
-  whose IRI `validate_iri` rejects. It defaults to `True` for a
-  `PortalInfo` built by caller code. `find_portal` costs up to two ASK
-  queries more. Each call of the other three costs one more SELECT. With a
-  `limit`, and in `find_path`, it reads the sealed and closed conditions of
-  the portals the call returns only. Without a `limit`, it reads those of
-  every portal in the store (D-0.9.0-9).
+  that is a blank node or whose IRI `validate_iri` rejects. It defaults to
+  `True` for a `PortalInfo` built by caller code. `find_portal` costs up to
+  two ASK queries more. Each call of the other three costs one more SELECT,
+  which reads the sealed and closed conditions of the portals the call
+  returns when it returns at most ten, and selects every blocked portal of
+  the store otherwise. `find_path` without `include_blocked` reads
+  `Q.ALL_PORTALS` and removes the portals `Q.BLOCKED_PORTALS` selects, two
+  queries where it read one, and takes about 200 ms where it took about
+  520 ms on a store of 400 portals out of one hub (D-0.9.0-9).
 - **Untargeted-type check in membrane validation**
   ([#50](https://github.com/zwelz3/holonic/issues/50), R3.7, resolves SPEC
   OQ11). SHACL passes a node whose type no boundary shape targets, so a portal
@@ -211,11 +214,12 @@ All notable changes to this project will be documented in this file.
   `find_path` returned a route through a portal typed with a subclass of
   `cga:SealedPortal`, and `traverse` injected through it, while the registry's
   SHACL treated the portal as sealed. A portal typed with a subclass of
-  `cga:IconPortal` raised `ValueError`. `Q.TRAVERSABLE_PORTALS`,
-  `Q.IS_SEALED_PORTAL`, and `Q.IS_ICON_PORTAL` now match the portal's types
-  through `rdfs:subClassOf*`, reading the type and the subclass chain each
-  from any named graph, and require no inference regime on the store. A
-  subclass is recognized only when one named graph states its whole chain.
+  `cga:IconPortal` raised `ValueError`. The query that selects the blocked
+  portals for `find_path` and discovery, `Q.IS_SEALED_PORTAL`, and
+  `Q.IS_ICON_PORTAL` now match the portal's types through
+  `rdfs:subClassOf*`, reading the type and the subclass chain each from any
+  named graph, and require no inference regime on the store. A subclass is
+  recognized only when one named graph states its whole chain.
   The new `cga:IsTraversableShape` in `cga-shapes.ttl` reports a
   `cga:isTraversable` value that is not an `xsd:boolean` as a Violation,
   because only the boolean `false` blocks a portal (D-0.9.0-7).
@@ -233,11 +237,12 @@ All notable changes to this project will be documented in this file.
   Both took the first portal `find_portal` returned, so with a sealed or
   `cga:isTraversable false` portal and an open portal between two holons the
   result depended on which was added first. They now traverse a portal that
-  is neither and raise `SealedPortalError` only when every direct portal is
-  blocked. `find_portal` is unchanged. Each call of `traverse` or `dry_run`
-  costs two ASK queries more where one open portal joins the pair, and before
-  that portal one more for each sealed portal and two more for each portal
-  marked `cga:isTraversable false` that the store returns (D-0.9.0-9).
+  is neither and is not a blank node, and raise `SealedPortalError` only when
+  every direct portal is blocked. `find_portal` is unchanged. Each call of
+  `traverse` or `dry_run` costs two ASK queries more where one open portal
+  joins the pair, and before that portal one more for each sealed portal and
+  two more for each portal marked `cga:isTraversable false` that the store
+  returns (D-0.9.0-9).
 - **`validate_iri` rejects every character SPARQL and Turtle exclude from an
   IRI** ([#70](https://github.com/zwelz3/holonic/issues/70), R9.41). It
   accepted `|`, `^`, the backtick, and the control characters other than NUL,
