@@ -119,7 +119,9 @@ All notable changes to this project will be documented in this file.
   `Q.ALL_PORTALS` and one such SELECT over the portals it read, restricted
   to those serving `capability` when one is given. That is two queries where
   it read one, and with a `capability` that a portal serves three, with
-  `Q.PORTALS_SERVING_CAPABILITY`, where it read two. On a store of 400
+  `Q.PORTALS_SERVING_CAPABILITY`, where it read two. It reads no
+  blocked-portal query when none of the portals it counts can be named, so
+  one or two queries. On a store of 400
   portals out of one hub, `find_path` takes about 200 ms where it took
   about 520 ms (D-0.9.0-9).
 - **Untargeted-type check in membrane validation**
@@ -248,8 +250,9 @@ All notable changes to this project will be documented in this file.
   joins the pair, and before that portal one more for each sealed portal and
   two more for each portal marked `cga:isTraversable false` that the store
   returns (D-0.9.0-9).
-- **A blank-node portal or template no longer stands in for the IRI its
-  identifier spells** ([#70](https://github.com/zwelz3/holonic/issues/70),
+- **Discovery, `find_path`, `traverse`, `dry_run`, `remove_holon`,
+  `holon_neighborhood`, and `find_portal_templates` no longer take a
+  blank-node portal or template for the IRI its identifier spells** ([#70](https://github.com/zwelz3/holonic/issues/70),
   R4.5, R5.5, R9.20, R9.24). rdflib returns a blank node as its identifier,
   which has the form of a relative IRI, and several methods compared portals
   by that string. Where no direct portal between two holons was traversable
