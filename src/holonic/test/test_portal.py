@@ -1298,6 +1298,19 @@ class TestPortalTemplates:
         assert ds_with_holons.holarchy_summary().portal_count == 1
         assert ds_with_holons.find_path("urn:holon:source", "urn:holon:target") is not None
 
+    def test_a_source_statement_elsewhere_does_not_block_a_declaration(self, templated):
+        templated.add_holon("urn:holon:notes", "Notes")
+        templated.add_interior(
+            "urn:holon:notes",
+            "<urn:template:new> <urn:holonic:ontology:sourceHolon> <urn:holon:records> .",
+        )
+
+        templated.add_portal_template(
+            "urn:template:new", "urn:holon:review", "urn:holon:records", TEMPLATE_QUERY
+        )
+
+        assert "urn:template:new" in [t.iri for t in templated.find_portal_templates()]
+
     def test_declaring_a_template_as_a_portal_raises(self, templated):
         before = all_quads(templated)
         with pytest.raises(
