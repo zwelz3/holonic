@@ -133,7 +133,17 @@ class MembraneResult(_DictMixin):
 
 @dataclass
 class PortalInfo(_DictMixin):
-    """Descriptor for a discovered portal."""
+    """Descriptor for a discovered portal.
+
+    ``is_traversable`` is False for a portal that
+    :meth:`HolonicDataset.traverse_portal` refuses: one that any graph
+    types ``cga:SealedPortal`` or a subclass of it, or marks
+    ``cga:isTraversable false``, or that is a blank node, or whose IRI
+    :func:`holonic.client.validate_iri` rejects.
+
+    .. versionchanged:: 0.9.0
+       Added ``is_traversable``.
+    """
 
     iri: str
     source_iri: str
@@ -141,6 +151,7 @@ class PortalInfo(_DictMixin):
     label: str | None = None
     construct_query: str | None = None
     portal_type: str | None = None
+    is_traversable: bool = True
 
     def __repr__(self) -> str:
         lbl = self.label or self.iri.rsplit(":", 1)[-1]

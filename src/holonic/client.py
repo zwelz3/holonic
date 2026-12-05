@@ -104,11 +104,16 @@ def classify_sparql(
     raise ValueError(f"Cannot classify SPARQL query: {query[:80]!r}")
 
 
-# Characters that are unsafe when an IRI is interpolated into a
-# Turtle ``<…>`` or SPARQL ``<…>`` context.  This is a pragmatic
-# subset of RFC 3987 § 2.2; a full IRI parser would be heavier
-# than the value it adds at this layer.
-_IRI_UNSAFE = set(' <>"{}\x00\n\r\t\\')
+# The characters a SPARQL or Turtle IRIREF excludes, and the controls
+# U+007F to U+009F.
+_IRI_UNSAFE = frozenset(
+    '<>"{}|\\^`' + "".join(map(chr, range(0x21))) + "".join(map(chr, range(0x7F, 0xA0)))
+)
+
+
+def _is_safe_iri(iri: str) -> bool:
+    """Return True if :func:`_validate_iri` accepts *iri*."""
+    return bool(iri) and not _IRI_UNSAFE.intersection(iri)
 
 
 def _validate_iri(iri: str, param_name: str = "iri") -> None:
@@ -126,16 +131,21 @@ def _validate_iri(iri: str, param_name: str = "iri") -> None:
 
 
 def validate_iri(iri: str) -> None:
-    """Validate an IRI for safe use in SPARQL/Turtle interpolation.
+    r"""Validate an IRI for safe use in SPARQL/Turtle interpolation.
 
-    Raises ``ValueError`` if the IRI is empty or contains characters
-    that are unsafe in Turtle/SPARQL contexts (angle brackets,
-    quotes, backticks, braces, whitespace except space).
+    Raises ``ValueError`` if the IRI is empty or contains a character
+    that a SPARQL or Turtle ``IRIREF`` excludes (U+0000 to U+0020, ``<``,
+    ``>``, ``"``, ``{``, ``}``, ``|``, ``\``, ``^``, and the backtick)
+    or a control character from U+007F to U+009F. It accepts every other
+    character, including some that RFC 3987 excludes from IRIs.
 
     This is the public interface to the library's IRI validation.
     All ``add_*`` methods call this internally.
 
     .. versionadded:: 0.7.0
+    .. versionchanged:: 0.9.0
+       Also rejects ``|``, ``^``, a backtick, and the control characters
+       other than NUL, tab, newline, and carriage return.
     """
     _validate_iri(iri, "iri")
 
@@ -1058,6 +1068,7 @@ class HolonicDataset:
                     ?portal ?pred <{iri}> .
                     FILTER(?pred IN (cga:sourceHolon, cga:targetHolon))
                 }}
+                FILTER(isIRI(?portal))
             }}
             """
             )
@@ -1882,8 +1893,11 @@ class HolonicDataset:
             ``cga:isTraversable false``, which :meth:`traverse` refuses. Use
             it to discover a route rather than to follow one.
         capability :
-            If given, every portal on the path declares
-            ``cga:servesCapability`` this capability IRI.
+            If given, every portal on the path is named by an IRI and
+            declares ``cga:servesCapability`` this capability IRI.
+
+        Each portal's ``is_traversable`` is False where ``include_blocked``
+        let the path cross a blocked portal.
 
         .. versionchanged:: 0.9.0
            Skips sealed and non-traversable portals by default. Added
@@ -2045,6 +2059,9 @@ class HolonicDataset:
         traversal activity is recorded.
         Validation still runs when requested.
 
+        A direct portal that is neither sealed nor marked
+        ``cga:isTraversable false`` is chosen over a blocked one.
+
         Returns:
         -------
         (projected_graph, membrane_result_or_none)
@@ -2052,8 +2069,15 @@ class HolonicDataset:
         Raises:
         ------
         SealedPortalError
-            If the portal is typed ``cga:SealedPortal`` or a subclass of it,
-            or declares ``cga:isTraversable false``.
+            If every direct portal between the two holons is blocked, a
+            blank node, or named by an IRI that :func:`validate_iri`
+            rejects, and the one ``find_portal`` returns is typed
+            ``cga:SealedPortal`` or a subclass of it, or declares
+            ``cga:isTraversable false``.
+        ValueError
+            If no direct portal exists, or if every direct portal is
+            blocked, a blank node, or named by such an IRI and the one
+            ``find_portal`` returns is a blank node or named by such an IRI.
         """
         return self._traversal.traverse(
             source_iri,
@@ -2154,6 +2178,8 @@ class HolonicDataset:
         validate: bool = True,
         fail_on_breach: bool = False,
         agent_iri: str | None = None,
+        capability: str | None = None,
+        unscoped_portals_allowed: bool = False,
     ) -> list[tuple[Graph, MembraneResult | None]]:
         """Execute a multi-hop traversal along the shortest portal path.
 
@@ -2174,6 +2200,13 @@ class HolonicDataset:
             hops are not executed).
         agent_iri :
             If provided, record PROV-O provenance per hop.
+        capability :
+            Passed to :meth:`find_path`; every portal on the path declares
+            ``cga:servesCapability`` this capability IRI.
+        unscoped_portals_allowed :
+            Passed to :meth:`traverse_portal` for each hop; opt in to
+            running each portal CONSTRUCT against the whole dataset
+            (fail-closed off by default).
 
         Returns:
         -------
@@ -2188,6 +2221,8 @@ class HolonicDataset:
             If ``fail_on_breach=True`` and a hop produces COMPROMISED.
 
         .. versionadded:: 0.6.0
+        .. versionchanged:: 0.9.0
+           Added ``capability`` and ``unscoped_portals_allowed``.
         """
         return self._traversal.traverse_path(
             source_iri,
@@ -2195,6 +2230,8 @@ class HolonicDataset:
             validate=validate,
             fail_on_breach=fail_on_breach,
             agent_iri=agent_iri,
+            capability=capability,
+            unscoped_portals_allowed=unscoped_portals_allowed,
         )
 
     # ══════════════════════════════════════════════════════════
@@ -2228,6 +2265,8 @@ class HolonicDataset:
         Useful for CI/CD validation of CONSTRUCT query changes, mapping
         updates, and interactive development.
 
+        The portal is chosen as :meth:`traverse` chooses it.
+
         Parameters
         ----------
         source_iri, target_iri :
@@ -2240,8 +2279,16 @@ class HolonicDataset:
 
         Raises:
         ------
+        SealedPortalError
+            If every direct portal between the two holons is blocked, a
+            blank node, or named by an IRI that :func:`validate_iri`
+            rejects, and the one ``find_portal`` returns is typed
+            ``cga:SealedPortal`` or a subclass of it, or declares
+            ``cga:isTraversable false``.
         ValueError
-            If no direct portal exists.
+            If no direct portal exists, or if every direct portal is
+            blocked, a blank node, or named by such an IRI and the one
+            ``find_portal`` returns is a blank node or named by such an IRI.
 
         .. versionadded:: 0.6.0
         """
@@ -3221,7 +3268,9 @@ class HolonicDataset:
         ValueError
             If the activity is not found, if the specification it names is
             no longer declared (nothing is removed), or if it names none
-            and no direct portal joins its source and target.
+            and no direct portal joins its source and target or the one
+            :meth:`find_portal` returns is a blank node (nothing is
+            removed).
 
         .. versionadded:: 0.6.0
         .. versionchanged:: 0.9.0
