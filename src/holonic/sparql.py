@@ -97,20 +97,23 @@ ASK {
 """
 
 # ``{graphs}`` is the comma-separated list of the graphs whose bindings are
-# ignored: those a removal deletes.
+# ignored: those a removal deletes. Every term is written into the text and the
+# query takes no bindings, because FusekiBackend substitutes a binding for each
+# occurrence of its variable name, including one inside a written IRI such as
+# ``<http://example.org/data?graph=a>``.
 LAYER_GRAPH_REGISTERED_OUTSIDE_GRAPHS_TEMPLATE = """
 PREFIX cga: <urn:holonic:ontology:>
 
 ASK {{
     graph ?g {{
-        ?other ?pred ?graph .
+        ?other ?pred <{graph_iri}> .
         FILTER(?pred IN (cga:hasInterior, cga:hasBoundary,
                           cga:hasProjection, cga:hasContext,
                           cga:hasLayer))
-        FILTER(?other != ?holon)
+        FILTER(?other != <{holon_iri}>)
     }}
     FILTER(?g NOT IN ({graphs}))
-    graph ?registry {{
+    graph <{registry_iri}> {{
         ?other a cga:Holon .
     }}
 }}

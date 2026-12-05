@@ -815,16 +815,20 @@ class HolonicDataset:
         the registry; the binding triple may be stated in any graph
         except those in ``ignoring``.
         """
-        sparql = Q.LAYER_GRAPH_REGISTERED_ELSEWHERE
-        if ignoring:
-            sparql = Q.LAYER_GRAPH_REGISTERED_OUTSIDE_GRAPHS_TEMPLATE.format(
-                graphs=", ".join(_bind_iri(g, "graph_iri").n3() for g in sorted(ignoring))
+        registry = _bind_iri(self.registry_iri, "registry_iri")
+        holon = _bind_iri(holon_iri, "holon_iri")
+        graph = _bind_iri(graph_iri, "graph_iri")
+        if not ignoring:
+            return self.backend.ask(
+                Q.LAYER_GRAPH_REGISTERED_ELSEWHERE, registry=registry, holon=holon, graph=graph
             )
         return self.backend.ask(
-            sparql,
-            registry=_bind_iri(self.registry_iri, "registry_iri"),
-            holon=_bind_iri(holon_iri, "holon_iri"),
-            graph=_bind_iri(graph_iri, "graph_iri"),
+            Q.LAYER_GRAPH_REGISTERED_OUTSIDE_GRAPHS_TEMPLATE.format(
+                registry_iri=registry,
+                holon_iri=holon,
+                graph_iri=graph,
+                graphs=", ".join(_bind_iri(g, "graph_iri").n3() for g in sorted(ignoring)),
+            )
         )
 
     def _layer_graphs_kept_on_removal(self, holon_iri: str, layer_graphs: list[str]) -> set[str]:

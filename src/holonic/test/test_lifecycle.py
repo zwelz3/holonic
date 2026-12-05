@@ -15,6 +15,7 @@ import pytest
 from rdflib import BNode, URIRef
 
 from holonic import HolonicDataset, RdflibBackend
+from holonic.backends._bindings import substitute_bindings
 
 # ══════════════════════════════════════════════════════════════
 # Change 3 -- extensible add_portal()
@@ -946,6 +947,60 @@ class TestRemoveHolonIgnoresBindingsInDeletedLayers:
             o for p, o in statements_about(ds, "urn:graph:K", REGISTRY) if p == f"{CGA}graphRole"
         }
         assert roles == {f"{CGA}BoundaryRole"}
+
+
+def add_layer_graph_iri_with_a_query_string_fixture(ds, interior_iri):
+    """``urn:h:A`` binds the interior ``interior_iri`` and a boundary ``urn:h:H2`` shares.
+
+    A portal runs from ``urn:h:A`` to ``urn:h:H2``.
+    """
+    ds.add_holon("urn:h:A", "A")
+    ds.add_holon("urn:h:H2", "H2")
+    ds.add_interior("urn:h:A", "<urn:s> <urn:p> <urn:o> .", graph_iri=interior_iri)
+    ds.add_boundary("urn:h:A", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:g:shared")
+    ds.add_boundary("urn:h:H2", "", graph_iri="urn:g:shared")
+    ds.add_portal(
+        "urn:portal:A-H2", "urn:h:A", "urn:h:H2", "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+    )
+
+
+QUERY_STRING_GRAPH_IRIS = [
+    "http://example.org/data?graph=a",
+    "http://example.org/data?holon=a",
+    "http://example.org/data?registry=a",
+]
+
+
+class TestRemoveHolonWithAVariableNameInALayerGraphIri:
+    """A layer graph IRI may contain a variable name of the sharing query.
+
+    ``FusekiBackend`` substitutes a binding for each occurrence of its
+    variable name in the query text, so both binding paths are checked.
+    """
+
+    @pytest.fixture(params=["init_bindings", "substitution"])
+    def either_binding(self, request, ds, monkeypatch):
+        if request.param == "substitution":
+            for name in ("query", "ask", "construct"):
+                original = getattr(ds.backend, name)
+
+                def substituted(sparql, _original=original, **bindings):
+                    return _original(substitute_bindings(sparql, bindings))
+
+                monkeypatch.setattr(ds.backend, name, substituted)
+        return ds
+
+    @pytest.mark.parametrize("interior_iri", QUERY_STRING_GRAPH_IRIS)
+    def test_the_holon_is_removed(self, either_binding, interior_iri):
+        ds = either_binding
+        add_layer_graph_iri_with_a_query_string_fixture(ds, interior_iri)
+
+        assert ds.remove_holon("urn:h:A") is True
+
+        assert ds.get_holon("urn:h:A") is None
+        assert not ds.backend.graph_exists(interior_iri)
+        assert ds.get_holon("urn:h:H2").boundary_graphs == ["urn:g:shared"]
+        assert list(ds.find_portals_to("urn:h:H2")) == []
 
 
 class TestRemoveHolonProvenance:
