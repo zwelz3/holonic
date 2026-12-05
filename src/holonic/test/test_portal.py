@@ -1129,7 +1129,9 @@ class TestCapabilityDeclarations:
         found = holons.find_portals_from(self.SRC, capability="urn:cap:y")
         assert [str(p.iri) for p in found] == ["urn:portal:p"]
 
-    @pytest.mark.parametrize("value", [Literal("urn:cap:x"), BNode()])
+    @pytest.mark.parametrize(
+        "value", [Literal("urn:cap:x"), BNode()], ids=["literal", "blank-node"]
+    )
     @pytest.mark.parametrize("method", ["add_portal", "add_portal_template"])
     def test_a_capability_that_is_not_an_iri_is_refused(self, holons, method, value):
         with pytest.raises(ValueError, match="capabilities"):
@@ -2064,6 +2066,27 @@ def all_quads(ds):
     return {tuple(str(r[k]) for k in ("g", "s", "p", "o")) for r in rows}
 
 
+class TestPortalWrittenToTheRegistryGraph:
+    """``add_portal`` refuses the registry as the graph it writes to."""
+
+    def test_the_registry_as_graph_iri_is_refused(self, ds):
+        for name in ("src", "dst"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        before = all_quads(ds)
+
+        with pytest.raises(ValueError, match="registry"):
+            ds.add_portal(
+                "urn:portal:p",
+                "urn:holon:src",
+                "urn:holon:dst",
+                COPY_ALL,
+                graph_iri=ds.registry_iri,
+            )
+
+        assert all_quads(ds) == before
+        assert ds.find_portals_from("urn:holon:src") == []
+
+
 def activity_into(ds, target_iri):
     rows = ds.backend.query(f"""
         PREFIX prov: <{PROV}>
@@ -2073,6 +2096,30 @@ def activity_into(ds, target_iri):
     """)
     assert len(rows) == 1
     return str(rows[0]["activity"])
+
+
+def registry_shape_results(ds):
+    """Return ``(focus node, result path, severity)`` for each result of validating the registry."""
+    from pathlib import Path
+
+    import pyshacl
+    from rdflib import Graph
+
+    import holonic.ontology
+
+    shapes = Graph().parse(Path(holonic.ontology.__file__).parent / "cga-shapes.ttl")
+    _conforms, report, _text = pyshacl.validate(
+        ds.backend.get_graph(ds.registry_iri), shacl_graph=shapes
+    )
+    sh = "http://www.w3.org/ns/shacl#"
+    return {
+        (
+            report.value(result, URIRef(f"{sh}focusNode")),
+            report.value(result, URIRef(f"{sh}resultPath")),
+            report.value(result, URIRef(f"{sh}resultSeverity")),
+        )
+        for result in report.subjects(RDF.type, URIRef(f"{sh}ValidationResult"))
+    }
 
 
 class TestPortalTemplates:
@@ -2336,6 +2383,24 @@ class TestPortalTemplates:
         assert graph_triples(ds, "urn:holon:run-1/interior") == set()
         assert graph_triples(ds, "urn:holon:run-1/context") == set()
 
+    def test_a_string_false_does_not_suspend_a_template(self, ds):
+        add_template_fixture(ds)
+        ds.backend.parse_into(
+            ds.registry_iri,
+            f'<{TEMPLATE}> <{CGA}isTraversable> "false" .\n',
+            "turtle",
+        )
+
+        ds.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
+
+        assert graph_triples(ds, "urn:holon:run-1/interior")
+        report = registry_shape_results(ds)
+        assert (
+            URIRef(TEMPLATE),
+            URIRef(f"{CGA}isTraversable"),
+            URIRef("http://www.w3.org/ns/shacl#Violation"),
+        ) in report
+
     def test_traverse_template_rejects_a_portal(self, ds_with_holons):
         with pytest.raises(ValueError, match="Portal template urn:portal:src-to-tgt not found"):
             ds_with_holons.traverse_template("urn:portal:src-to-tgt", "urn:holon:target")
@@ -2595,12 +2660,60 @@ class TestPortalTemplates:
         assert ds_with_holons.find_portal("urn:holon:source", "urn:holon:target") is not None
 
 
+SOURCE_AND_PLAN_OF_EACH_TRAVERSAL = """
+PREFIX prov: <http://www.w3.org/ns/prov#>
+SELECT ?activity ?source ?plan WHERE {
+    GRAPH ?g {
+        ?activity prov:used ?source ;
+            prov:generated ?target .
+        ?target prov:wasDerivedFrom ?source .
+        OPTIONAL {
+            ?activity prov:used ?plan ;
+                prov:qualifiedAssociation/prov:hadPlan ?plan .
+        }
+    }
+}
+"""
+
+
 class TestTraversalSpecificationProvenance:
     """A portal traversal names its portal, and old activities still roll back."""
 
     AGENT = "urn:agent:test"
 
     OTHER_QUERY = "CONSTRUCT { ?r <urn:ex:other> 'x' } WHERE { ?r a <urn:ex:Record> }"
+
+    def _sources_and_plans(self, ds):
+        rows = ds.backend.query(SOURCE_AND_PLAN_OF_EACH_TRAVERSAL)
+        return sorted(
+            (str(r["source"]), str(r["plan"]) if r.get("plan") is not None else None) for r in rows
+        )
+
+    def test_a_reader_tells_the_source_from_the_portal(self, ds_with_holons):
+        ds_with_holons.traverse(
+            "urn:holon:source", "urn:holon:target", validate=False, agent_iri=self.AGENT
+        )
+        assert self._sources_and_plans(ds_with_holons) == [
+            ("urn:holon:source", "urn:portal:src-to-tgt")
+        ]
+
+    def test_a_reader_tells_the_source_from_the_template(self, ds):
+        add_template_fixture(ds)
+        ds.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
+        assert self._sources_and_plans(ds) == [("urn:holon:records", TEMPLATE)]
+
+    def test_an_activity_recorded_before_0_9_0_has_no_plan(self, ds_with_holons):
+        ds_with_holons.backend.update(f"""
+            PREFIX prov: <{PROV}>
+            INSERT DATA {{ GRAPH <urn:holon:target/context> {{
+                <urn:prov:traversal:legacy> a prov:Activity ;
+                    prov:wasAssociatedWith <{self.AGENT}> ;
+                    prov:used <urn:holon:source> ;
+                    prov:generated <urn:holon:target> .
+                <urn:holon:target> prov:wasDerivedFrom <urn:holon:source> .
+            }} }}
+        """)
+        assert self._sources_and_plans(ds_with_holons) == [("urn:holon:source", None)]
 
     def test_portal_traversal_names_the_portal(self, ds_with_holons):
         ds_with_holons.traverse(

@@ -7,6 +7,20 @@ introduces. Sections are newest-first.
 
 ## 0.8.x → 0.9.0
 
+### `add_portal` refuses the registry graph, and a sealed template subclass is reported
+
+`add_portal(..., graph_iri=...)` raises `ValueError` and writes nothing when
+`graph_iri` is the registry graph's IRI. The registry holds the mirror of every
+portal, so a declaration written there could not be told apart from a mirror,
+and removing a layer graph that held a copy of it deleted it. Declare the
+portal in another graph; `add_portal` still mirrors it into the registry.
+
+A registry validated against `cga-shapes.ttl` reports a portal template typed
+with a subclass of `cga:SealedPortal` as a Violation of
+`cga:PortalTemplateShape` when the validated graph states the
+`rdfs:subClassOf` chain. `traverse_template()` already refused such a template.
+Remove the type to make the template traversable.
+
 ### Portal discovery orders by IRI, and a portal IRI names one pair (#72)
 
 `find_portals_from()`, `iter_portals_from()`, `find_portals_to()`, and
@@ -112,9 +126,23 @@ GRAPH ?g {
 ```
 
 `collect_audit_trail()`, `get_activity()`, and `last_traversal()` already
-select the source this way. `rollback_traversal()` reads the portal from the
-activity, so where two portals join the same pair of holons it re-runs the one
-the activity used rather than whichever `find_portal()` returned. Activities
+select the source this way. Select the portal or template as the plan of the
+activity's qualified association:
+
+```sparql
+GRAPH ?g {
+    ?activity prov:used ?plan ;
+        prov:qualifiedAssociation/prov:hadPlan ?plan .
+}
+```
+
+An activity recorded before 0.9.0 has no association, so this pattern matches
+nothing for it. `docs/source/api.md` gives one query that reads both values
+(#75).
+
+`rollback_traversal()` reads the portal from the activity, so where two
+portals join the same pair of holons it re-runs the one the activity used
+rather than whichever `find_portal()` returned. Activities
 recorded before 0.9.0 roll back as before. An activity recorded from 0.9.0
 whose portal or template has since been removed raises `ValueError` and
 removes nothing. Roll back before removing the portal or template.

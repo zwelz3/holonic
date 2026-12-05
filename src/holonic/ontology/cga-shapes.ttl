@@ -177,6 +177,12 @@ cga:PortalTemplateShape a sh:NodeShape ;
         sh:severity sh:Violation ;
         sh:message  "PortalTemplate must not be typed a portal (cga:Portal, cga:TransformPortal, cga:IconPortal, or cga:SealedPortal)."
     ] ;
+    sh:property [
+        sh:path     ( rdf:type [ sh:oneOrMorePath rdfs:subClassOf ] ) ;
+        sh:not      [ sh:in ( cga:SealedPortal ) ] ;
+        sh:severity sh:Violation ;
+        sh:message  "PortalTemplate must not be typed a subclass of cga:SealedPortal; traverse_template refuses it."
+    ] ;
     .
 
 # IconPortal is purely referential; any CONSTRUCT query on it would

@@ -1478,13 +1478,7 @@ class TestRegistryMirrorRule:
         for name in ("H1", "S", "run"):
             ds.add_holon(f"urn:holon:{name}", name)
         ds.add_interior("urn:holon:H1", "<urn:z> a <urn:Z> .", graph_iri="urn:graph:D")
-        ds.add_portal(
-            "urn:portal:P",
-            "urn:holon:S",
-            "urn:holon:run",
-            LONE_SOURCE_QUERY,
-            graph_iri=ds.registry_iri,
-        )
+        ds.backend.parse_into(ds.registry_iri, SOURCE_AND_TARGET, "turtle")
 
         self.REMOVALS[removal](ds)
 

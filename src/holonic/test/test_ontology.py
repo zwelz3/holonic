@@ -486,6 +486,8 @@ class TestPortalTemplateShape:
 
     MESSAGE = "PortalTemplate sourceLayer must be at most one of"
 
+    SEALED_SUBCLASS_MESSAGE = "PortalTemplate must not be typed a subclass of cga:SealedPortal"
+
     def _registry_report(self, ds):
         import pyshacl
 
@@ -607,6 +609,39 @@ class TestPortalTemplateShape:
         assert not conforms
         assert "PortalTemplate must not be typed a portal" in text
         assert self._violations_on_template(report, SH.NotConstraintComponent)
+
+    @pytest.mark.parametrize(
+        "axioms",
+        [
+            "<urn:ext:Locked> rdfs:subClassOf cga:SealedPortal .",
+            "<urn:ext:Locked> rdfs:subClassOf <urn:ext:Closed> . "
+            "<urn:ext:Closed> rdfs:subClassOf cga:SealedPortal .",
+        ],
+        ids=["direct", "two-level"],
+    )
+    def test_template_typed_a_sealed_subclass_is_a_violation(self, loaded_ds, axioms):
+        self._add_template(loaded_ds, extra_ttl=f"<urn:template:t> a <urn:ext:Locked> . {axioms}")
+        conforms, report, text = self._registry_report(loaded_ds)
+        assert not conforms
+        assert self.SEALED_SUBCLASS_MESSAGE in text
+        assert self._violations_on_template(report, SH.NotConstraintComponent)
+
+    def test_sealed_subclass_axiom_outside_the_validated_graph_is_not_read(self, loaded_ds):
+        self._add_template(loaded_ds, extra_ttl="<urn:template:t> a <urn:ext:Locked> .")
+        loaded_ds.backend.parse_into(
+            "urn:graph:ext-ontology",
+            "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n"
+            "<urn:ext:Locked> rdfs:subClassOf <urn:holonic:ontology:SealedPortal> .\n",
+            "turtle",
+        )
+        conforms, _report, text = self._registry_report(loaded_ds)
+        assert conforms, text
+
+    def test_template_typed_sealed_portal_is_reported_once(self, loaded_ds):
+        self._add_template(loaded_ds, extra_ttl="<urn:template:t> a cga:SealedPortal .")
+        _conforms, report, text = self._registry_report(loaded_ds)
+        assert self.SEALED_SUBCLASS_MESSAGE not in text
+        assert len(self._violations_on_template(report, SH.NotConstraintComponent)) == 1
 
     @pytest.mark.parametrize(
         "value",
