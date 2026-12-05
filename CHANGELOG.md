@@ -239,7 +239,9 @@ All notable changes to this project will be documented in this file.
   A portal declared in the registry could not be told apart from a registry
   mirror, so removing a layer graph that held a copy of its declaration
   deleted its only declaration. `add_portal` now raises `ValueError` and
-  writes nothing when `graph_iri` is the registry graph's IRI.
+  writes nothing when `graph_iri`, or `<source_iri>/boundary` when
+  `graph_iri` is omitted, is the registry graph's IRI, whether either IRI
+  is given as a `str`, a `URIRef`, or a `Literal`.
 - **`cga:PortalTemplateShape` reports a template typed with a subclass of
   `cga:SealedPortal`** (R4.7, D-0.9.0-12). `traverse_template` refused such
   a template while the shape, which matches the four portal classes by IRI,

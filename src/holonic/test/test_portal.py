@@ -2069,19 +2069,38 @@ def all_quads(ds):
 class TestPortalWrittenToTheRegistryGraph:
     """``add_portal`` refuses the registry as the graph it writes to."""
 
-    def test_the_registry_as_graph_iri_is_refused(self, ds):
+    REGISTRY = "urn:holarchy:registry"
+
+    @pytest.mark.parametrize(
+        ("registry_iri", "graph_iri"),
+        [
+            (REGISTRY, REGISTRY),
+            (REGISTRY, URIRef(REGISTRY)),
+            (REGISTRY, Literal(REGISTRY)),
+            (URIRef(REGISTRY), REGISTRY),
+        ],
+        ids=["str", "URIRef", "Literal", "URIRef-registry"],
+    )
+    def test_the_registry_as_graph_iri_is_refused(self, registry_iri, graph_iri):
+        from holonic import HolonicDataset, RdflibBackend
+
+        ds = HolonicDataset(RdflibBackend(), registry_iri=registry_iri)
+        self.assert_add_portal_is_refused(ds, graph_iri=graph_iri)
+
+    def test_the_registry_as_the_default_graph_is_refused(self):
+        from holonic import HolonicDataset, RdflibBackend
+
+        ds = HolonicDataset(RdflibBackend(), registry_iri="urn:holon:src/boundary")
+        self.assert_add_portal_is_refused(ds)
+
+    @staticmethod
+    def assert_add_portal_is_refused(ds, **graph_iri):
         for name in ("src", "dst"):
             ds.add_holon(f"urn:holon:{name}", name)
         before = all_quads(ds)
 
         with pytest.raises(ValueError, match="registry"):
-            ds.add_portal(
-                "urn:portal:p",
-                "urn:holon:src",
-                "urn:holon:dst",
-                COPY_ALL,
-                graph_iri=ds.registry_iri,
-            )
+            ds.add_portal("urn:portal:p", "urn:holon:src", "urn:holon:dst", COPY_ALL, **graph_iri)
 
         assert all_quads(ds) == before
         assert ds.find_portals_from("urn:holon:src") == []

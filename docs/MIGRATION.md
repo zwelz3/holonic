@@ -10,7 +10,8 @@ introduces. Sections are newest-first.
 ### `add_portal` refuses the registry graph, and a sealed template subclass is reported
 
 `add_portal(..., graph_iri=...)` raises `ValueError` and writes nothing when
-`graph_iri` is the registry graph's IRI. The registry holds the mirror of every
+`graph_iri`, or `<source_iri>/boundary` when `graph_iri` is omitted, is the
+registry graph's IRI. The registry holds the mirror of every
 portal, so a declaration written there could not be told apart from a mirror,
 and removing a layer graph that held a copy of it deleted it. Declare the
 portal in another graph; `add_portal` still mirrors it into the registry.

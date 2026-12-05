@@ -1574,8 +1574,8 @@ class HolonicDataset:
         TypeError
             If ``capabilities`` is a single string.
         ValueError
-            If an IRI is unsafe, ``graph_iri`` is the registry graph's
-            IRI, any graph types ``portal_iri``
+            If an IRI is unsafe, ``graph_iri`` or its default is the
+            registry graph's IRI, any graph types ``portal_iri``
             ``cga:PortalTemplate``, a capability is an rdflib ``Literal``
             or ``BNode``, ``extra_ttl`` states ``cga:servesCapability``
             with a literal or blank node, ``extra_ttl`` or a graph
