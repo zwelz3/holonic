@@ -340,6 +340,29 @@ class MetadataRefresher:
             class_inventory=list(stats.classes),
         )
 
+    def forget_graph(self, graph_iri: str) -> None:
+        """Delete the metadata of ``graph_iri`` from the registry.
+
+        Removes the graph's ``cga:tripleCount``, ``cga:lastModified``, and
+        ``cga:refreshedAt`` values and its ``cga:ClassInstanceCount``
+        records. Other registry triples about the graph are kept.
+        Raises ``ValueError`` if :func:`holonic.client.validate_iri`
+        rejects ``graph_iri``.
+        """
+        from holonic.client import _validate_iri
+
+        _validate_iri(graph_iri, "graph_iri")
+        reg = self._registry_iri
+        self._backend.update(
+            "PREFIX cga: <urn:holonic:ontology:>\n"
+            f"DELETE {{ GRAPH <{reg}> {{ <{graph_iri}> ?p ?o }} }}\n"
+            f"WHERE {{ GRAPH <{reg}> {{ <{graph_iri}> ?p ?o }}\n"
+            "    FILTER(?p IN (cga:tripleCount, cga:lastModified, cga:refreshedAt)) } ;\n"
+            f"DELETE WHERE {{ GRAPH <{reg}> {{\n"
+            f"    ?record a cga:ClassInstanceCount ; cga:inGraph <{graph_iri}> ; ?p ?o .\n"
+            "}}\n"
+        )
+
     def refresh_holon(self, holon_iri: str) -> list[GraphMetadata]:
         """Refresh all layer graphs of a holon, then the per-holon rollup."""
         from holonic.client import _validate_iri

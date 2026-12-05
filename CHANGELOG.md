@@ -261,13 +261,16 @@ All notable changes to this project will be documented in this file.
   `remove_holon` removes each template IRI the registry records the removed
   holon as offering from every graph that holds it, as it already removed a
   template named by an IRI whose source is the removed holon; removing the
-  offering holon left the template discoverable and traversable. `remove_portal_template` and
-  `remove_holon` delete the `cga:offersTemplate` triples naming a removed
-  template, and `remove_holon` and `remove_layer` delete them with the registry
-  mirror of a template unless one graph other than the registry and the layer
-  graphs the call deletes types it `cga:PortalTemplate` and states its
-  `cga:sourceHolon`; an untyped `cga:sourceHolon` with a `cga:targetHolon` in
-  another graph keeps neither (D-0.9.0-11). For a sealed template the
+  offering holon left the template discoverable and traversable.
+  `remove_portal_template` and `remove_holon` delete the `cga:offersTemplate`
+  triples naming a removed template, and `remove_holon` and `remove_layer`
+  delete them with the registry mirror of a template unless one graph other than
+  the registry and the layer graphs the call deletes types it
+  `cga:PortalTemplate` and states its `cga:sourceHolon`; an untyped
+  `cga:sourceHolon` with a `cga:targetHolon` in another graph keeps neither
+  (D-0.9.0-11). With `metadata_updates="eager"`, `remove_holon` deletes the
+  metadata of a graph that held a removed portal or template and holds no triple
+  afterwards, where it recorded a triple count of 0. For a sealed template the
   `SealedPortalError` message names a portal template and says to remove the
   type that makes it a `cga:SealedPortal`; the new keyword `template` of
   `SealedPortalError` selects that text (D-0.9.0-8).

@@ -1016,13 +1016,15 @@ class HolonicDataset:
         .. versionchanged:: 0.9.0
            Keeps a layer graph that another holon also registers,
            removes this holon's statements from it, and collects
-           ``cga:hasLayer`` bindings. Removes the portal templates the
-           holon offers.
+           ``cga:hasLayer`` bindings. Removes each template IRI the
+           registry records the holon as offering.
 
         When ``metadata_updates="eager"``, metadata refresh fires once
         after the full removal: for the registry, for each graph that
         held a removed portal and still exists, and for each kept layer
-        graph that held statements about this holon.
+        graph that held statements about this holon. The metadata of a
+        graph that held a removed portal or template and no longer exists
+        is deleted instead.
         """
         # Existence check. SELECT COUNT and backend.ask() give the same
         # answer on every backend (D-0.9.0-6).
@@ -1154,7 +1156,10 @@ class HolonicDataset:
         # 8. One consolidated metadata refresh after the cascade
         if self._metadata_updates == "eager":
             for graph_iri in sorted(stale_graphs):
-                self._metadata.refresh_graph(graph_iri)
+                if self.backend.graph_exists(graph_iri):
+                    self._metadata.refresh_graph(graph_iri)
+                else:
+                    self._metadata.forget_graph(graph_iri)
             self._metadata.refresh_graph(self.registry_iri)
 
         return True

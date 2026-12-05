@@ -1377,6 +1377,23 @@ class TestPortalTemplates:
         assert not templated.backend.ask(f"ASK {{ GRAPH ?g {{ <{TEMPLATE}> ?p ?o }} }}")
         assert templated.get_holon("urn:holon:records") is not None
 
+    def test_remove_holon_leaves_no_metadata_about_a_graph_it_empties(self):
+        from holonic import HolonicDataset, RdflibBackend
+
+        templated = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        add_template_fixture(templated)
+        boundary = "urn:holon:review/boundary"
+        assert templated.get_graph_metadata(boundary).triple_count > 0
+
+        assert templated.remove_holon("urn:holon:review")
+
+        assert not templated.backend.graph_exists(boundary)
+        assert not templated.backend.ask(f"""
+            ASK {{ GRAPH <{templated.registry_iri}> {{
+                {{ <{boundary}> ?p ?o }} UNION {{ ?record ?p <{boundary}> }}
+            }} }}
+        """)
+
     def test_remove_holon_removes_templates_declared_in_its_deleted_layer_graph(self, templated):
         boundary = "urn:holon:run-1/boundary"
         templated.add_boundary(
