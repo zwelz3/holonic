@@ -239,14 +239,17 @@ class TestFusekiPortalTraversability:
             projected, _ = ds.traverse("urn:holon:src", f"urn:holon:{name}")
             assert len(projected) == 0
 
-    def test_discovery_reports_traversability(self, backend):
+    @pytest.mark.parametrize("listed", [0, 10**6])
+    def test_discovery_reports_traversability(self, backend, listed, monkeypatch):
         """Each query that sets ``is_traversable`` gives rdflib's result (holonic#70)."""
+        import holonic._portals
         from holonic import HolonicDataset
         from holonic.test.test_portal import (
             DIFFERENTLY_BLOCKED,
             add_differently_blocked_portals,
         )
 
+        monkeypatch.setattr(holonic._portals, "_MAX_LISTED_PORTALS", listed)
         ds = HolonicDataset(backend)
         add_differently_blocked_portals(ds)
 
@@ -257,9 +260,37 @@ class TestFusekiPortalTraversability:
         assert [(str(p.iri), p.is_traversable) for p in path] == [
             ("urn:portal:sealed-indirect", False)
         ]
+        assert [str(p.iri) for p in ds.find_path("urn:holon:src", "urn:holon:open")] == [
+            "urn:portal:open"
+        ]
         for portal, traversable in DIFFERENTLY_BLOCKED.items():
             found = ds.find_portal("urn:holon:src", portal.replace("portal", "holon"))
             assert found.is_traversable == traversable
+
+    @pytest.mark.parametrize("listed", [0, 10**6])
+    def test_a_blank_node_portal_is_not_traversable(self, backend, listed, monkeypatch):
+        """Jena labels a blank node afresh in each result (holonic#70)."""
+        import holonic._portals
+        from holonic import HolonicDataset
+        from holonic.test.test_portal import add_blank_node_portals, delivered_to_t
+
+        monkeypatch.setattr(holonic._portals, "_MAX_LISTED_PORTALS", listed)
+        ds = HolonicDataset(backend)
+        add_blank_node_portals(ds)
+
+        for limit in (None, 3):
+            found = ds.find_portals_from("urn:holon:s", limit=limit)
+            assert sorted((p.target_iri, p.is_traversable) for p in found) == [
+                ("urn:holon:t", False),
+                ("urn:holon:t", True),
+                ("urn:holon:u", False),
+            ]
+        assert ds.find_path("urn:holon:s", "urn:holon:u") is None
+        path = ds.find_path("urn:holon:s", "urn:holon:u", include_blocked=True)
+        assert [p.is_traversable for p in path] == [False]
+        assert not ds.find_portal("urn:holon:s", "urn:holon:u").is_traversable
+        ds.traverse("urn:holon:s", "urn:holon:t", validate=False)
+        assert delivered_to_t(ds) == {("urn:y", "urn:via", "urn:portal:open")}
 
 
 class TestFusekiPortalTemplates:

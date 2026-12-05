@@ -202,7 +202,7 @@ FIND_PORTALS_FROM = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?target ?label ?query ?portalType
+SELECT DISTINCT ?portal ?target ?label ?query ?portalType ?portalIsBlank
 WHERE {
     graph ?g {
         ?portal cga:sourceHolon ?source ;
@@ -211,6 +211,7 @@ WHERE {
         OPTIONAL { ?portal cga:constructQuery ?query }
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
     }
+    BIND(isBlank(?portal) AS ?portalIsBlank)
     FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
@@ -219,7 +220,7 @@ FIND_PORTALS_FROM_SERVING = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?target ?label ?query ?portalType
+SELECT DISTINCT ?portal ?target ?label ?query ?portalType ?portalIsBlank
 WHERE {
     graph ?g {
         ?portal cga:sourceHolon ?source ;
@@ -229,6 +230,7 @@ WHERE {
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
         ?portal cga:servesCapability ?capability .
     }
+    BIND(isBlank(?portal) AS ?portalIsBlank)
     FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
@@ -250,7 +252,7 @@ FIND_PORTALS_TO = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?source ?label ?query ?portalType
+SELECT DISTINCT ?portal ?source ?label ?query ?portalType ?portalIsBlank
 WHERE {
     graph ?g {
         ?portal cga:sourceHolon ?source ;
@@ -259,6 +261,7 @@ WHERE {
         OPTIONAL { ?portal cga:constructQuery ?query }
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
     }
+    BIND(isBlank(?portal) AS ?portalIsBlank)
     FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
@@ -267,7 +270,7 @@ FIND_PORTALS_DIRECT = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?label ?query ?portalType
+SELECT DISTINCT ?portal ?label ?query ?portalType ?portalIsBlank
 WHERE {
     graph ?g {
         ?portal cga:sourceHolon ?source ;
@@ -276,6 +279,7 @@ WHERE {
         OPTIONAL { ?portal cga:constructQuery ?query }
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
     }
+    BIND(isBlank(?portal) AS ?portalIsBlank)
     FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
@@ -286,7 +290,7 @@ ALL_PORTALS = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?source ?target ?label ?portalType
+SELECT DISTINCT ?portal ?source ?target ?label ?portalType ?portalIsBlank
 WHERE {
     graph ?g {
         ?portal cga:sourceHolon ?source ;
@@ -294,57 +298,57 @@ WHERE {
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
     }
-    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
+    BIND(isBlank(?portal) AS ?portalIsBlank)
+    MINUS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
 
-TRAVERSABLE_PORTALS = """
+# The subclasses of cga:SealedPortal are grouped rather than selected DISTINCT:
+# rdflib evaluates a join with a DISTINCT operand by reading every type triple
+# of the store, and a join with a grouped operand once per subclass.
+BLOCKED_PORTALS = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?source ?target ?label ?portalType
+SELECT DISTINCT ?portal
 WHERE {
-    graph ?g {
-        ?portal cga:sourceHolon ?source ;
-            cga:targetHolon ?target .
-        OPTIONAL { ?portal rdfs:label ?label }
-        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
-    }
-    MINUS {
+    {
         {
-            SELECT DISTINCT ?sealedType
+            SELECT ?sealedType
             WHERE { GRAPH ?sealedAxiomsIn { ?sealedType rdfs:subClassOf* cga:SealedPortal } }
+            GROUP BY ?sealedType
         }
         GRAPH ?sealedIn { ?portal a ?sealedType }
     }
-    MINUS {
+    UNION
+    {
         GRAPH ?closedIn { ?portal cga:isTraversable ?open . FILTER(?open = false) }
     }
-    MINUS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
 
 # ``.format()``-templated: ``portal_values`` is a space-separated list of IRI
 # terms the caller has validated. Each pattern repeats the list so that the
 # store evaluates the conditions only for those portals.
-TRAVERSABLE_AMONG_TEMPLATE = """
+BLOCKED_AMONG_TEMPLATE = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT ?portal
+SELECT DISTINCT ?portal
 WHERE {{
-    VALUES ?portal {{ {portal_values} }}
-    MINUS {{
+    {{
         {{
-            SELECT DISTINCT ?sealedType
+            SELECT ?sealedType
             WHERE {{ GRAPH ?sealedAxiomsIn {{ ?sealedType rdfs:subClassOf* cga:SealedPortal }} }}
+            GROUP BY ?sealedType
         }}
         GRAPH ?sealedIn {{
             VALUES ?portal {{ {portal_values} }}
             ?portal a ?sealedType
         }}
     }}
-    MINUS {{
+    UNION
+    {{
         GRAPH ?closedIn {{
             VALUES ?portal {{ {portal_values} }}
             ?portal cga:isTraversable ?open . FILTER(?open = false)
