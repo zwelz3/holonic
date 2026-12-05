@@ -109,35 +109,37 @@ ASK {
 }
 """
 
-TRAVERSAL_SPECIFICATIONS_DECLARED_ONLY_IN_GRAPH = """
+# ``{graphs}`` is the comma-separated list of the graphs a removal deletes.
+TRAVERSAL_SPECIFICATIONS_DECLARED_ONLY_IN_GRAPHS_TEMPLATE = """
 PREFIX cga: <urn:holonic:ontology:>
 
 SELECT DISTINCT ?specification
-WHERE {
-    graph ?graph {
+WHERE {{
+    graph ?graph {{
         ?specification cga:sourceHolon ?source .
-    }
+    }}
+    FILTER(?graph IN ({graphs}))
     FILTER(isIRI(?specification))
-    FILTER NOT EXISTS {
-        graph ?registry { ?specification a cga:PortalTemplate }
-        graph ?other {
+    FILTER NOT EXISTS {{
+        graph ?registry {{ ?specification a cga:PortalTemplate }}
+        graph ?other {{
             ?specification a cga:PortalTemplate ;
                 cga:sourceHolon ?otherSource .
-        }
-        FILTER(?other NOT IN (?graph, ?registry))
-    }
-    FILTER NOT EXISTS {
-        graph ?other {
+        }}
+        FILTER(?other NOT IN ({graphs}, ?registry))
+    }}
+    FILTER NOT EXISTS {{
+        graph ?other {{
             ?specification cga:sourceHolon ?otherSource ;
                 cga:targetHolon ?otherTarget .
-        }
-        FILTER(?other NOT IN (?graph, ?registry))
-        FILTER NOT EXISTS {
-            graph ?typedIn { ?specification a cga:PortalTemplate }
-            FILTER(?typedIn != ?graph)
-        }
-    }
-}
+        }}
+        FILTER(?other NOT IN ({graphs}, ?registry))
+        FILTER NOT EXISTS {{
+            graph ?typedIn {{ ?specification a cga:PortalTemplate }}
+            FILTER(?typedIn NOT IN ({graphs}))
+        }}
+    }}
+}}
 """
 
 HOLON_STATED_IN_GRAPH = """
