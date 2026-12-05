@@ -114,6 +114,9 @@ class TraversalEngine:
     ) -> Graph:
         """Run a portal's or template's CONSTRUCT against its scoped source.
 
+        Where the specification states several CONSTRUCT queries, the
+        smallest runs.
+
         ``kind`` ("Portal" or "Portal template") names the specification in
         error messages. Raises :class:`ValueError` when the specification has
         no CONSTRUCT query or its source cannot be scoped.
@@ -126,7 +129,7 @@ class TraversalEngine:
         if not rows:
             raise ValueError(f"{kind} {specification_iri} not found or has no CONSTRUCT query")
 
-        construct_query = rows[0]["query"]
+        construct_query = min(str(r["query"]) for r in rows)
 
         # Source layer scoping: determine what the CONSTRUCT runs against.
         #

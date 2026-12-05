@@ -487,6 +487,56 @@ class TestFusekiCapabilityPortals:
         assert [str(p.iri) for p in path] == ["urn:portal:assess-1", "urn:portal:assess-2"]
 
 
+class TestFusekiOnePortalIriOnePair:
+    """``add_portal`` refuses a second pair for a portal IRI on Fuseki (holonic#72)."""
+
+    COPY_ALL = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+
+    @pytest.fixture
+    def declared(self, backend):
+        """``urn:portal:p`` declared from ``src`` to ``a`` in ``urn:graph:1``."""
+        from holonic import HolonicDataset
+
+        ds = HolonicDataset(backend)
+        for name in ("src", "a", "b"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_portal(
+            "urn:portal:p", "urn:holon:src", "urn:holon:a", self.COPY_ALL, graph_iri="urn:graph:1"
+        )
+        return ds
+
+    def test_a_second_target_in_another_graph_is_refused(self, declared):
+        with pytest.raises(ValueError, match="already declared"):
+            declared.add_portal(
+                "urn:portal:p",
+                "urn:holon:src",
+                "urn:holon:b",
+                self.COPY_ALL,
+                graph_iri="urn:graph:2",
+            )
+        assert not declared.backend.graph_exists("urn:graph:2")
+        assert declared.find_path("urn:holon:src", "urn:holon:b") is None
+
+    def test_extra_ttl_giving_another_portal_a_second_target_is_refused(self, declared):
+        with pytest.raises(ValueError, match="already declared"):
+            declared.add_portal(
+                "urn:portal:q",
+                "urn:holon:src",
+                "urn:holon:a",
+                self.COPY_ALL,
+                extra_ttl="<urn:portal:p> cga:targetHolon <urn:holon:b> .",
+            )
+        assert declared.find_path("urn:holon:src", "urn:holon:b") is None
+
+    def test_the_same_pair_again_is_accepted(self, declared):
+        declared.add_portal(
+            "urn:portal:p", "urn:holon:src", "urn:holon:a", self.COPY_ALL, label="again"
+        )
+        assert [str(p.target_iri) for p in declared.find_portals_from("urn:holon:src")] == [
+            "urn:holon:a"
+        ]
+
+
 class TestFusekiTraversalNamedSpecifications:
     """rollback_traversal reads the specifications an activity names on Fuseki.
 

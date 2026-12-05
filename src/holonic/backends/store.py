@@ -190,6 +190,12 @@ class HolonicStore(Protocol):
         ``n3()``-escaped substitution); this is the injection-safe
         parameterization path and the same contract holds for ``query``
         and ``construct``.
+
+        A binding applies to every occurrence of its variable, including
+        inside a subquery that does not project it. rdflib
+        ``initBindings`` and textual substitution both do; a ``VALUES``
+        block appended after the query does not, because it joins only
+        with the outer solutions.
         """
         ...
 
@@ -389,6 +395,12 @@ class AbstractHolonicStore(ABC):
         Python value binds as a typed ``Literal``, so IRIs MUST be
         passed as ``rdflib.URIRef``. Backends bind without string
         interpolation, making this the injection-safe query path.
+
+        A binding applies to every occurrence of its variable, including
+        inside a subquery that does not project it. rdflib
+        ``initBindings`` and textual substitution both do; a ``VALUES``
+        block appended after the query does not, because it joins only
+        with the outer solutions.
         """
         ...
 

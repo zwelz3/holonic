@@ -260,23 +260,47 @@ WHERE {
 # Each discovery template excludes a cga:PortalTemplate, which carries
 # cga:sourceHolon too; cga:PortalTemplateShape reports one that also
 # carries cga:targetHolon.
+#
+# FIND_PORTALS_FROM, FIND_PORTALS_FROM_SERVING, FIND_PORTALS_TO,
+# FIND_PORTALS_DIRECT, and FIND_PORTAL_DIRECT (its first page of one) select
+# portals in a subquery, one row per portal and
+# endpoint, and read each portal's details in the outer pattern. The outer
+# pattern returns a row per combination of label, query, type, and served
+# capability, so ORDER BY, LIMIT, and OFFSET go in the subquery, where the
+# "#PAGE" comment marks the place of LIMIT and OFFSET. The outer rows come in
+# no guaranteed order; _portals._portal_infos sorts the portals it folds
+# them into in the subquery's order, which puts every blank node after every
+# IRI. A ?served value comes from a graph that states the same source and
+# target.
 # ──────────────────────────────────────────────────────────────
 
 FIND_PORTALS_FROM = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?target ?label ?query ?portalType ?portalIsBlank
+SELECT DISTINCT ?portal ?target ?label ?query ?portalType ?served ?portalIsBlank
 WHERE {
-    graph ?g {
+    {
+        SELECT DISTINCT ?portal ?target
+        WHERE {
+            GRAPH ?g {
+                ?portal cga:sourceHolon ?source ;
+                    cga:targetHolon ?target .
+            }
+            FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
+        }
+        ORDER BY isBlank(?portal) ?portal ?target
+        #PAGE
+    }
+    GRAPH ?g {
         ?portal cga:sourceHolon ?source ;
             cga:targetHolon ?target .
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal cga:constructQuery ?query }
-        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+        OPTIONAL { ?portal a ?portalType . FILTER(isIRI(?portalType) && ?portalType != cga:Portal) }
+        OPTIONAL { ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }
     }
     BIND(isBlank(?portal) AS ?portalIsBlank)
-    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
 
@@ -284,30 +308,52 @@ FIND_PORTALS_FROM_SERVING = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?target ?label ?query ?portalType ?portalIsBlank
+SELECT DISTINCT ?portal ?target ?label ?query ?portalType ?served ?portalIsBlank
 WHERE {
-    graph ?g {
+    {
+        SELECT DISTINCT ?portal ?target
+        WHERE {
+            GRAPH ?g {
+                ?portal cga:sourceHolon ?source ;
+                    cga:targetHolon ?target ;
+                    cga:servesCapability ?capability .
+            }
+            FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
+        }
+        ORDER BY isBlank(?portal) ?portal ?target
+        #PAGE
+    }
+    GRAPH ?g {
         ?portal cga:sourceHolon ?source ;
             cga:targetHolon ?target .
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal cga:constructQuery ?query }
-        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
-        ?portal cga:servesCapability ?capability .
+        OPTIONAL { ?portal a ?portalType . FILTER(isIRI(?portalType) && ?portalType != cga:Portal) }
+        OPTIONAL { ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }
     }
     BIND(isBlank(?portal) AS ?portalIsBlank)
-    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
 
-PORTALS_SERVING_CAPABILITY = """
+# ?endpoint is cga:sourceHolon or cga:targetHolon.
+DECLARED_WITH_ANOTHER_ENDPOINT = """
+ASK {
+    GRAPH ?g { ?portal ?endpoint ?declared . FILTER(!sameTerm(?declared, ?value)) }
+}
+"""
+
+# Each portal declaration with the capabilities stated in its graph: one row
+# per portal, source, target, and capability IRI.
+PORTAL_CAPABILITIES = """
 PREFIX cga: <urn:holonic:ontology:>
 
-SELECT DISTINCT ?portal
+SELECT DISTINCT ?portal ?source ?target ?capability
 WHERE {
-    graph ?g {
+    GRAPH ?g {
         ?portal cga:sourceHolon ?source ;
             cga:targetHolon ?target ;
             cga:servesCapability ?capability .
+        FILTER(isIRI(?capability))
     }
     FILTER(isIRI(?portal))
 }
@@ -317,17 +363,29 @@ FIND_PORTALS_TO = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?source ?label ?query ?portalType ?portalIsBlank
+SELECT DISTINCT ?portal ?source ?label ?query ?portalType ?served ?portalIsBlank
 WHERE {
-    graph ?g {
+    {
+        SELECT DISTINCT ?portal ?source
+        WHERE {
+            GRAPH ?g {
+                ?portal cga:sourceHolon ?source ;
+                    cga:targetHolon ?target .
+            }
+            FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
+        }
+        ORDER BY isBlank(?portal) ?portal ?source
+        #PAGE
+    }
+    GRAPH ?g {
         ?portal cga:sourceHolon ?source ;
             cga:targetHolon ?target .
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal cga:constructQuery ?query }
-        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+        OPTIONAL { ?portal a ?portalType . FILTER(isIRI(?portalType) && ?portalType != cga:Portal) }
+        OPTIONAL { ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }
     }
     BIND(isBlank(?portal) AS ?portalIsBlank)
-    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
 
@@ -335,21 +393,33 @@ FIND_PORTALS_DIRECT = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?label ?query ?portalType ?portalIsBlank
+SELECT DISTINCT ?portal ?label ?query ?portalType ?served ?portalIsBlank
 WHERE {
-    graph ?g {
+    {
+        SELECT DISTINCT ?portal
+        WHERE {
+            GRAPH ?g {
+                ?portal cga:sourceHolon ?source ;
+                    cga:targetHolon ?target .
+            }
+            FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
+        }
+        ORDER BY isBlank(?portal) ?portal
+        #PAGE
+    }
+    GRAPH ?g {
         ?portal cga:sourceHolon ?source ;
             cga:targetHolon ?target .
         OPTIONAL { ?portal rdfs:label ?label }
         OPTIONAL { ?portal cga:constructQuery ?query }
-        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+        OPTIONAL { ?portal a ?portalType . FILTER(isIRI(?portalType) && ?portalType != cga:Portal) }
+        OPTIONAL { ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }
     }
     BIND(isBlank(?portal) AS ?portalIsBlank)
-    FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
 }
 """
 
-FIND_PORTAL_DIRECT = FIND_PORTALS_DIRECT + "LIMIT 1\n"
+FIND_PORTAL_DIRECT = FIND_PORTALS_DIRECT.replace("#PAGE", "LIMIT 1")
 
 ALL_PORTALS = """
 PREFIX cga:  <urn:holonic:ontology:>
@@ -361,7 +431,7 @@ WHERE {
         ?portal cga:sourceHolon ?source ;
             cga:targetHolon ?target .
         OPTIONAL { ?portal rdfs:label ?label }
-        OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }
+        OPTIONAL { ?portal a ?portalType . FILTER(isIRI(?portalType) && ?portalType != cga:Portal) }
     }
     BIND(isBlank(?portal) AS ?portalIsBlank)
     MINUS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
@@ -420,6 +490,20 @@ WHERE {{
             ?portal cga:isTraversable ?open . FILTER(?open = false)
         }}
     }}
+}}
+"""
+
+# ``.format()``-templated: ``type_values`` is a space-separated list of IRI
+# terms the caller has validated. A type is selected when one graph states
+# its whole rdfs:subClassOf chain to cga:Portal.
+PORTAL_CLASSES_AMONG_TEMPLATE = """
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?type
+WHERE {{
+    VALUES ?type {{ {type_values} }}
+    GRAPH ?axiomsIn {{ ?type rdfs:subClassOf+ cga:Portal }}
 }}
 """
 
@@ -534,16 +618,17 @@ ASK {
 }
 """
 
+# Every CONSTRUCT query a portal or template states; traversal runs the
+# smallest, the one PortalInfo.construct_query reports.
 GET_PORTAL_QUERY = """
 PREFIX cga: <urn:holonic:ontology:>
 
-SELECT ?query
+SELECT DISTINCT ?query
 WHERE {
     graph ?g {
         ?portal cga:constructQuery ?query .
     }
 }
-LIMIT 1
 """
 
 # ──────────────────────────────────────────────────────────────

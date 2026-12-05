@@ -23,6 +23,11 @@ Two coercion paths share this contract:
   ``<iri>``; a ``Literal`` becomes a fully escaped quoted form), and the
   variable match is word-boundaried so ``?holon`` never clobbers
   ``?holonType``.
+
+A binding applies to every occurrence of its variable, including inside
+a subquery that does not project it, and the library's paging queries
+depend on that. Both paths above do. A ``VALUES`` block appended after
+the query does not, because it joins only with the outer solutions.
 """
 
 from __future__ import annotations

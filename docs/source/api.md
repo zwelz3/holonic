@@ -256,6 +256,17 @@ raises `SealedPortalError` for a template typed `cga:SealedPortal` or a
 subclass of it, or marked `cga:isTraversable false`, and `ValueError`
 for one typed `cga:IconPortal` or a subclass of it.
 
+**Portal capabilities (0.9.0).** `add_portal(..., capabilities=[...])`
+and `add_portal_template(..., capabilities=[...])` write each IRI as
+`cga:servesCapability`. Both raise `ValueError` and write nothing when a
+capability, or a `cga:servesCapability` value stated in `extra_ttl`, is
+a literal or a blank node. `PortalInfo.capabilities` lists the
+capability IRIs a portal declares in a graph that states its source and
+target. `find_path(capability=)` crosses a portal only between the
+source and target of a declaration that serves the capability.
+`find_portals_from()` and `find_portals_to()` order portals by IRI and
+apply `limit` and `offset` to portals rather than to query rows.
+
 **Traversal provenance (0.9.0).** A traversal activity, by portal or
 template, records `prov:used` both the source holon and the
 specification, and a `prov:qualifiedAssociation` whose `prov:agent` is

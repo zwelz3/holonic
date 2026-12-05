@@ -45,6 +45,7 @@ _FILLS = {
     "graph_values": "<urn:g:1>",
     "graphs": "<urn:g:1>, <urn:g:2>",
     "portal_values": "<urn:p:1> <urn:p:2>",
+    "type_values": "<urn:t:1> <urn:t:2>",
     "label": "safe-label",
     "timestamp": "2020-01-01T00:00:00",
     "limit": "5",

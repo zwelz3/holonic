@@ -141,8 +141,17 @@ class PortalInfo(_DictMixin):
     ``cga:isTraversable false``, or that is a blank node, or whose IRI
     :func:`holonic.client.validate_iri` rejects.
 
+    ``capabilities`` holds the IRIs the portal declares with
+    ``cga:servesCapability`` in a graph that states this source and
+    target, sorted. ``portal_type`` is the smallest type IRI, other than
+    ``cga:Portal``, that a named graph states as a subclass of
+    ``cga:Portal``; else the smallest type IRI other than ``cga:Portal``;
+    and None for a portal typed only ``cga:Portal``. Where a portal has
+    several labels or queries, ``label`` and ``construct_query`` are the
+    smallest, and traversal runs that query.
+
     .. versionchanged:: 0.9.0
-       Added ``is_traversable``.
+       Added ``is_traversable`` and ``capabilities``.
     """
 
     iri: str
@@ -152,6 +161,7 @@ class PortalInfo(_DictMixin):
     construct_query: str | None = None
     portal_type: str | None = None
     is_traversable: bool = True
+    capabilities: tuple[str, ...] = ()
 
     def __repr__(self) -> str:
         lbl = self.label or self.iri.rsplit(":", 1)[-1]
