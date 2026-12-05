@@ -121,15 +121,20 @@ validates against boundary shapes. Nothing is written to the dataset.
 **Multi-hop traversal.** `traverse_path(source, target)` discovers
 the shortest portal path and traverses each portal of that path as
 `traverse()` does.
-Supports `fail_on_breach` and provenance recording per hop.
+Supports `fail_on_breach` and provenance recording per hop. `capability`
+restricts the path as it restricts `find_path()`, and
+`unscoped_portals_allowed` applies to every hop.
 
 **Sealed portals.** `SealedPortalError` is raised when traversal is
 attempted on a portal typed `cga:SealedPortal` or a subclass of it, or on a
 portal declaring `cga:isTraversable false`. Use `update_portal(portal_type=
 "cga:SealedPortal")` to seal a portal without removing it. `find_path()`
-skips both kinds unless called with `include_blocked=True`. Traversing a
-portal typed `cga:IconPortal` or a subclass of it yields an empty graph and
-writes nothing to the target. A subclass is recognized when one named graph
+skips both kinds unless called with `include_blocked=True`, and
+`PortalInfo.is_traversable` is `False` for each blocked portal it then
+returns. Where a blocked and an open portal join the same two holons,
+`traverse()` and `dry_run()` use the open one. Traversing a portal typed
+`cga:IconPortal` or a subclass of it yields an empty graph and writes
+nothing to the target. A subclass is recognized when one named graph
 states its `rdfs:subClassOf` chain.
 
 **Batch validation.** `validate_all()` validates every holon's
@@ -160,7 +165,8 @@ boolean. `stale_holons(max_age=)` returns all stale holons.
 scope when projections exist (prevents PII leaking from raw
 interiors). `cga:sourceLayer cga:InteriorRole` scopes to the source's
 interior graphs, and `cga:sourceLayer cga:DatasetRole` forces
-full-dataset access.
+full-dataset access. Any other `cga:sourceLayer` value is treated as no
+declaration.
 
 **Batch context manager.** `with ds.batch():` suppresses per-write
 metadata refresh and fires one consolidated refresh on exit. This is the

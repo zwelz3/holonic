@@ -212,6 +212,24 @@ class TestIRIValidation:
         ds.add_holon("urn:uuid:550e8400-e29b-41d4-a716-446655440000", "UUID")
         assert True  # If we got here, no ValueError was raised
 
+    def test_validate_iri_rejects_the_iriref_exclusions_and_the_c1_controls(self):
+        from holonic import validate_iri
+
+        excluded = [*map(chr, range(0x21)), *'<>"{}|\\^`', *map(chr, range(0x7F, 0xA0))]
+        accepted = []
+        for char in excluded:
+            try:
+                validate_iri(f"urn:x:a{char}b")
+            except ValueError:
+                continue
+            accepted.append(char)
+        assert accepted == []
+
+    def test_validate_iri_accepts_other_characters(self):
+        from holonic import validate_iri
+
+        validate_iri("urn:x:a~b é\U0001f600")
+
 
 # ══════════════════════════════════════════════════════════════
 # M1 -- SHACL report graph parsing

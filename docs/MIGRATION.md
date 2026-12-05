@@ -111,6 +111,31 @@ portal, declare it in a graph that stays, for example the boundary of its source
 holon. A portal also declared in another graph keeps its declarations there and
 its mirror, and triples about a portal in any other graph are not deleted.
 
+### `cga:sourceLayer` matches the `cga:` terms exactly (#70)
+
+`traverse_portal()` and `traverse_template()` compared the `cga:sourceLayer`
+value with `DatasetRole`, `InteriorRole`, and `ProjectionRole` by substring,
+so a value such as `<urn:ex:NoDatasetRole>` ran the CONSTRUCT against the
+whole dataset. Only the IRIs `cga:DatasetRole`, `cga:InteriorRole`, and
+`cga:ProjectionRole` now select a scope. Any other value, including a literal
+that spells one of those IRIs, scopes the CONSTRUCT as if no `cga:sourceLayer`
+were declared. The CONSTRUCT then reads the source's projections, else its
+interiors. A portal that
+relied on a value of its own to read the whole dataset declares
+`cga:sourceLayer cga:DatasetRole` instead.
+
+### IRIs containing `|`, `^`, or a backtick are rejected (#70)
+
+`validate_iri()`, and every `add_*` method that validates an IRI, now raise
+`ValueError` for an IRI containing `|`, `^`, a backtick, or a character from
+U+0000 to U+0020 or U+007F to U+009F. SPARQL and Turtle do not allow `|`, `^`,
+the backtick, or a character up to U+0020 in an IRI, so a portal stored under
+such an IRI could not be traversed. Percent-encode the character instead
+(`%7C`, `%5E`, `%60`). A portal already stored under such an IRI is returned
+by discovery with `is_traversable` false, and `find_path()` routes around it.
+`remove_portal()` rejects its IRI too, so delete its triples through the store
+and add the portal again under an encoded IRI.
+
 ### `remove_holon` keeps layer graphs other holons register (#59)
 
 `remove_holon()` no longer deletes a layer graph that another holon also
@@ -151,8 +176,10 @@ blocking the portal, or lift the declaration for the rollback.
 
 `traverse_path()` traverses the portals that `find_path()` returned. Where a
 blocked portal and an open portal link the same two holons, it uses the open
-one. `traverse(source, target)` still resolves one portal for the pair through
-`find_portal()` and raises `SealedPortalError` if that portal is blocked.
+one. `traverse(source, target)` and `dry_run(source, target)` also use the
+open one (#70). They raise `SealedPortalError` only when every direct portal between the two
+holons is blocked. `find_portal()` is unchanged and can return the blocked
+portal; its `PortalInfo.is_traversable` is then `False`.
 
 `traverse()` on a `cga:IconPortal` returns an empty graph where it raised
 `ValueError`. It injects nothing, registers no interior on the target, and
