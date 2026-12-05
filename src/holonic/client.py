@@ -825,20 +825,13 @@ class HolonicDataset:
         """
         if not graph_iris:
             return
-        registry = self.registry_iri
         graphs = ", ".join(_bind_iri(graph_iri, "graph_iri").n3() for graph_iri in graph_iris)
-        specification_rows = self.backend.query(
-            Q.TRAVERSAL_SPECIFICATIONS_DECLARED_ONLY_IN_GRAPHS_TEMPLATE.format(graphs=graphs),
-            registry=_bind_iri(registry, "registry_iri"),
-        )
-        for row in specification_rows:
-            self.backend.update(
-                f"""
-                DELETE WHERE {{
-                    GRAPH <{registry}> {{ <{row["specification"]}> ?p ?o . }}
-                }}
-                """
+        self.backend.update(
+            Q.REMOVE_REGISTRY_MIRRORS_DECLARED_ONLY_IN_GRAPHS_TEMPLATE.format(
+                graphs=graphs,
+                registry_iri=_bind_iri(self.registry_iri, "registry_iri"),
             )
+        )
 
     def _release_layer_graph(self, holon_iri: str, graph_iri: str, *, keep: bool) -> _LayerRelease:
         """Remove the holon's layer bindings to a graph, and the graph unless ``keep``.
