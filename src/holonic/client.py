@@ -978,7 +978,8 @@ class HolonicDataset:
         - Any portal templates named by an IRI whose source is this
           holon, and any IRI the registry records it as offering
           (``cga:offersTemplate``), from every graph that holds their
-          triples
+          triples. An offered IRI that :func:`validate_iri` rejects is
+          skipped and its template kept.
         - Each other portal and portal template declared in a deleted
           layer graph, such as a portal between two other holons written
           into this holon's boundary: its triples go with the graph, and
@@ -1074,13 +1075,15 @@ class HolonicDataset:
             """
             )
         )
-        template_rows = list(
-            self.backend.query(
+        template_rows = [
+            row
+            for row in self.backend.query(
                 Q.TEMPLATES_OFFERED_BY,
                 registry=_bind_iri(self.registry_iri, "registry_iri"),
                 holon=_bind_iri(iri),
             )
-        )
+            if _is_safe_iri(str(row["template"]))
+        ]
         portal_iris = list(
             dict.fromkeys(
                 [str(r["portal"]) for r in portal_rows]

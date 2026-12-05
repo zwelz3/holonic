@@ -1499,6 +1499,27 @@ class TestPortalTemplates:
             f"{{ <urn:holon:review> <{OFFERS}> <{TEMPLATE}> }} }}"
         )
 
+    @pytest.mark.parametrize("unnameable", ["urn:t:a|b", "urn:t:a b", "urn:t:a>b"])
+    def test_remove_holon_skips_an_offered_iri_no_query_can_name(self, ds, unnameable):
+        cga = "urn:holonic:ontology:"
+        for name in ("S", "O", "P"):
+            ds.add_holon(f"urn:h:{name}", name)
+        ds.add_portal_template("urn:t:good", "urn:h:O", "urn:h:S", TEMPLATE_QUERY)
+        ds.add_portal("urn:p:op", "urn:h:O", "urn:h:P", TEMPLATE_QUERY)
+        registry = ds.backend.dataset.graph(URIRef(ds.registry_iri))
+        offered = URIRef(unnameable)
+        registry.add((URIRef("urn:h:O"), URIRef(OFFERS), offered))
+        registry.add((offered, RDF.type, URIRef(cga + "PortalTemplate")))
+        registry.add((offered, URIRef(cga + "sourceHolon"), URIRef("urn:h:S")))
+
+        assert ds.remove_holon("urn:h:O")
+
+        assert "urn:h:O" not in {h.iri for h in ds.list_holons()}
+        assert [t.iri for t in ds.find_portal_templates()] == [unnameable]
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:t:good> ?p ?o } }")
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:p:op> ?p ?o } }")
+        assert not ds.backend.ask(f"ASK {{ GRAPH ?g {{ ?holon <{OFFERS}> ?template }} }}")
+
     @pytest.mark.parametrize(
         "declaration,advice",
         [
