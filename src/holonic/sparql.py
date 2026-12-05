@@ -119,13 +119,23 @@ WHERE {
     }
     FILTER(isIRI(?specification))
     FILTER NOT EXISTS {
+        graph ?registry { ?specification a cga:PortalTemplate }
         graph ?other {
-            ?specification cga:sourceHolon ?otherSource .
-            { ?specification cga:targetHolon ?otherTarget }
-            UNION
-            { ?specification a cga:PortalTemplate }
+            ?specification a cga:PortalTemplate ;
+                cga:sourceHolon ?otherSource .
         }
         FILTER(?other NOT IN (?graph, ?registry))
+    }
+    FILTER NOT EXISTS {
+        graph ?other {
+            ?specification cga:sourceHolon ?otherSource ;
+                cga:targetHolon ?otherTarget .
+        }
+        FILTER(?other NOT IN (?graph, ?registry))
+        FILTER NOT EXISTS {
+            graph ?typedIn { ?specification a cga:PortalTemplate }
+            FILTER(?typedIn != ?graph)
+        }
     }
 }
 """

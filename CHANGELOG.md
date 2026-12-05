@@ -94,12 +94,15 @@ All notable changes to this project will be documented in this file.
   with its typing, metadata, and class inventory records, when no other
   registered holon binds it, by the rule `remove_holon` applies, and returns
   `True`. The registry mirror of a portal or portal template declared in the
-  deleted graph is removed unless one graph other than the registry states its
-  `cga:sourceHolon` with its `cga:targetHolon` (a portal) or with the type
-  `cga:PortalTemplate` (a template), so `find_portals_from`, `find_path`, and
-  `find_portal_templates` no longer return a portal or template whose only
-  declaring graph was deleted. A lone `cga:sourceHolon` triple in another graph
-  does not keep the mirror. The portal's triples in other graphs stay. A graph
+  deleted graph is removed unless one graph other than the registry states
+  what discovery reads for the mirror's kind, so `find_portals_from`,
+  `find_path`, and `find_portal_templates` no longer return a portal or
+  template whose only declaring graph was deleted. A template's mirror, which
+  the registry types `cga:PortalTemplate`, is kept by the type
+  `cga:PortalTemplate` with its `cga:sourceHolon`. A portal's mirror is kept by
+  its `cga:sourceHolon` with its `cga:targetHolon`, while no remaining graph
+  types it `cga:PortalTemplate`. A statement of the other kind, or a lone
+  `cga:sourceHolon` triple, in another graph does not keep the mirror. The portal's triples in other graphs stay. A graph
   that another registered holon binds keeps its contents except the triples
   whose subject is the holon, and loses each `cga:graphRole` value that no
   remaining binding backs. Those triples include the holon's bindings stated in
@@ -255,7 +258,7 @@ All notable changes to this project will be documented in this file.
   release a layer graph through one helper, which deletes them. The helper
   also removes the registry mirror of a portal or portal template declared
   in a deleted graph unless another graph declares it as discovery reads
-  it, so a portal between two other holons written only into the removed
+  its kind, so a portal between two other holons written only into the removed
   holon's boundary no longer stays in the registry.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
