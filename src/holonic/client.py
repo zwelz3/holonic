@@ -965,9 +965,9 @@ class HolonicDataset:
           NOT themselves deleted)
         - Any portals where this holon is the source or target
           (delegated to :meth:`remove_portal`)
-        - Any portal templates whose source is this holon, and any the
-          registry records it as offering (``cga:offersTemplate``), from
-          every graph that holds their triples
+        - Any portal templates whose source is this holon, and any IRI
+          the registry records it as offering (``cga:offersTemplate``),
+          from every graph that holds their triples
         - Each other portal and portal template declared in a deleted
           layer graph, such as a portal between two other holons written
           into this holon's boundary: its triples go with the graph, and

@@ -1,6 +1,7 @@
 """Tests for portal discovery, traversal, and path finding."""
 
 import pytest
+from rdflib import RDF, BNode, URIRef
 
 from holonic.model import SealedPortalError
 
@@ -1176,6 +1177,18 @@ class TestPortalTemplates:
                 GRAPH <{templated.registry_iri}> {{ <urn:holon:review> <{OFFERS}> <{TEMPLATE}> }}
             }}
         """)
+
+    def test_remove_holon_ignores_a_blank_node_it_offers(self, templated):
+        registry = templated.backend.dataset.graph(URIRef(templated.registry_iri))
+        offered = BNode(TEMPLATE)
+        templated.add_holon("urn:holon:c", "C")
+        registry.add((URIRef("urn:holon:c"), URIRef(OFFERS), offered))
+        registry.add((offered, RDF.type, URIRef("urn:holonic:ontology:PortalTemplate")))
+
+        assert templated.remove_holon("urn:holon:c")
+
+        assert [t.iri for t in templated.find_portal_templates()] == [TEMPLATE]
+        assert graph_triples(templated, "urn:holon:review/boundary") != set()
 
     @pytest.mark.parametrize(
         "declaration,advice",

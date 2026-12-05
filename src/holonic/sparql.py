@@ -461,6 +461,7 @@ PREFIX cga: <urn:holonic:ontology:>
 SELECT DISTINCT ?template ?g
 WHERE {
     GRAPH ?registry { ?holon cga:offersTemplate ?template }
+    FILTER(isIRI(?template))
     GRAPH ?g { ?template ?p ?o }
 }
 """
