@@ -68,16 +68,25 @@ def _split_prefixes(extra_ttl: str | None) -> tuple[str, str]:
 _MAX_LISTED_PORTALS = 10
 
 
+def _is_blank(row: dict, variable: str = "portal") -> bool:
+    """Return True if the row's ``{variable}IsBlank`` is true.
+
+    ``RdflibBackend`` returns the value as ``True`` and ``FusekiBackend``
+    as ``"true"``.
+    """
+    return row.get(f"{variable}IsBlank") in (True, "true")
+
+
 def _names_an_iri(row: dict) -> bool:
     """Return True if the row's ``portal`` is an IRI that a query can name.
 
-    It is not one when the row's ``portalIsBlank`` is true, which
-    ``RdflibBackend`` returns as ``True`` and ``FusekiBackend`` as
-    ``"true"``, or when :func:`holonic.client.validate_iri` rejects it.
+    It is not one when the row's ``portal`` is a blank node
+    (:func:`_is_blank`), or when :func:`holonic.client.validate_iri`
+    rejects it.
     """
     from holonic.client import _is_safe_iri
 
-    return row.get("portalIsBlank") not in (True, "true") and _is_safe_iri(str(row["portal"]))
+    return not _is_blank(row) and _is_safe_iri(str(row["portal"]))
 
 
 def _template_info(template_iri: str, row: dict) -> PortalTemplateInfo:
@@ -290,9 +299,10 @@ class PortalRegistry:
                 Q.FIND_PORTAL_TEMPLATES_SERVING,
                 capability=_bind_iri(capability, "capability"),
             )
-        templates: dict[str, PortalTemplateInfo] = {}
+        templates: dict[tuple[str, bool], PortalTemplateInfo] = {}
         for r in rows:
-            templates.setdefault(str(r["template"]), _template_info(str(r["template"]), r))
+            key = (str(r["template"]), _is_blank(r, "template"))
+            templates.setdefault(key, _template_info(str(r["template"]), r))
         return list(templates.values())
 
     def get_portal_template(self, template_iri: str) -> PortalTemplateInfo | None:
@@ -727,8 +737,7 @@ class PortalRegistry:
             is_traversable=is_traversable,
         )
 
-    def find_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
-        """Find a direct portal between two holons.  Returns None if none exists."""
+    def _find_portal_row(self, source_iri: str, target_iri: str) -> dict | None:
         from holonic.client import _bind_iri
 
         rows = self._ds.backend.query(
@@ -736,13 +745,38 @@ class PortalRegistry:
             source=_bind_iri(source_iri, "source_iri"),
             target=_bind_iri(target_iri, "target_iri"),
         )
-        if not rows:
+        return rows[0] if rows else None
+
+    def find_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
+        """Find a direct portal between two holons.  Returns None if none exists."""
+        row = self._find_portal_row(source_iri, target_iri)
+        if row is None:
             return None
         return self._direct_portal_info(
             source_iri,
             target_iri,
-            rows[0],
-            _names_an_iri(rows[0]) and self.is_traversable(rows[0]["portal"]),
+            row,
+            _names_an_iri(row) and self.is_traversable(row["portal"]),
+        )
+
+    def find_named_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
+        """Return the portal :meth:`find_portal` returns, or None if none exists.
+
+        Raises :class:`ValueError` if that portal is a blank node, which no
+        query can name.
+
+        .. versionadded:: 0.9.0
+        """
+        row = self._find_portal_row(source_iri, target_iri)
+        if row is None:
+            return None
+        if _is_blank(row):
+            raise ValueError(
+                f"The direct portal from {source_iri} to {target_iri} is a blank node, "
+                "which no query can name"
+            )
+        return self._direct_portal_info(
+            source_iri, target_iri, row, _names_an_iri(row) and self.is_traversable(row["portal"])
         )
 
     def find_traversable_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
@@ -762,11 +796,12 @@ class PortalRegistry:
             source=_bind_iri(source_iri, "source_iri"),
             target=_bind_iri(target_iri, "target_iri"),
         )
-        checked: set[str] = set()
+        checked: set[tuple[str, bool]] = set()
         for r in rows:
-            if r["portal"] in checked:
+            key = (str(r["portal"]), _is_blank(r))
+            if key in checked:
                 continue
-            checked.add(r["portal"])
+            checked.add(key)
             if _names_an_iri(r) and self.is_traversable(r["portal"]):
                 return self._direct_portal_info(source_iri, target_iri, r, True)
         return None
@@ -788,8 +823,9 @@ class PortalRegistry:
         :func:`holonic.client.validate_iri` rejects, unless
         ``include_blocked`` is True. A subclass is recognized when a
         graph in the store states its ``rdfs:subClassOf`` chain.
-        With ``capability``, every portal on the path declares
-        ``cga:servesCapability`` that capability IRI. Each portal's
+        With ``capability``, every portal on the path is named by an IRI
+        and declares ``cga:servesCapability`` that capability IRI, also
+        with ``include_blocked``. Each portal's
         ``is_traversable`` is False where ``include_blocked`` let the path
         cross a blocked portal.
 
@@ -808,7 +844,7 @@ class PortalRegistry:
                     capability=_bind_iri(capability, "capability"),
                 )
             }
-            rows = [r for r in rows if str(r["portal"]) in serving]
+            rows = [r for r in rows if not _is_blank(r) and str(r["portal"]) in serving]
         if not include_blocked:
             traversable = self._traversable(rows)
             rows = [r for r in rows if _names_an_iri(r) and str(r["portal"]) in traversable]

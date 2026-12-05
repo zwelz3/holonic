@@ -245,6 +245,7 @@ WHERE {
             cga:targetHolon ?target ;
             cga:servesCapability ?capability .
     }
+    FILTER(isIRI(?portal))
 }
 """
 
@@ -366,7 +367,7 @@ FIND_PORTAL_TEMPLATES = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?template ?source ?label ?query ?layer
+SELECT DISTINCT ?template ?source ?label ?query ?layer ?templateIsBlank
 WHERE {
     graph ?g {
         ?template a cga:PortalTemplate ;
@@ -375,6 +376,7 @@ WHERE {
         OPTIONAL { ?template cga:constructQuery ?query }
         OPTIONAL { ?template cga:sourceLayer ?layer }
     }
+    BIND(isBlank(?template) AS ?templateIsBlank)
 }
 ORDER BY ?template
 """
@@ -383,7 +385,7 @@ FIND_PORTAL_TEMPLATES_SERVING = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?template ?source ?label ?query ?layer
+SELECT DISTINCT ?template ?source ?label ?query ?layer ?templateIsBlank
 WHERE {
     graph ?g {
         ?template a cga:PortalTemplate ;
@@ -393,6 +395,7 @@ WHERE {
         OPTIONAL { ?template cga:sourceLayer ?layer }
         ?template cga:servesCapability ?capability .
     }
+    BIND(isBlank(?template) AS ?templateIsBlank)
 }
 ORDER BY ?template
 """

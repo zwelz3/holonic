@@ -560,11 +560,12 @@ class TraversalEngine:
         Traversing the fallback portal raises :class:`SealedPortalError`
         when it is blocked, and :class:`ValueError` when
         :func:`holonic.client.validate_iri` rejects its IRI. Raises
-        :class:`ValueError` when no direct portal joins the two holons.
+        :class:`ValueError` when no direct portal joins the two holons, or
+        when the fallback portal is a blank node.
         """
         portal = self._ds._portals.find_traversable_portal(
             source_iri, target_iri
-        ) or self._ds.find_portal(source_iri, target_iri)
+        ) or self._ds._portals.find_named_portal(source_iri, target_iri)
         if portal is None:
             raise ValueError(f"No direct portal from {source_iri} to {target_iri}")
         return portal
@@ -620,14 +621,15 @@ class TraversalEngine:
         Raises:
         ------
         SealedPortalError
-            If every direct portal between the two holons is blocked or
-            named by an IRI that :func:`holonic.client.validate_iri` rejects, and the one
+            If every direct portal between the two holons is blocked, a
+            blank node, or named by an IRI that
+            :func:`holonic.client.validate_iri` rejects, and the one
             ``find_portal`` returns is typed ``cga:SealedPortal`` or a
             subclass of it, or declares ``cga:isTraversable false``.
         ValueError
             If no direct portal exists, or if every direct portal is
-            blocked or named by such an IRI and the one ``find_portal``
-            returns is named by such an IRI.
+            blocked, a blank node, or named by such an IRI and the one
+            ``find_portal`` returns is a blank node or named by such an IRI.
         """
         portal = self._resolve_direct_portal(source_iri, target_iri)
         return self._traverse_via(
@@ -792,14 +794,15 @@ class TraversalEngine:
         Raises:
         ------
         SealedPortalError
-            If every direct portal between the two holons is blocked or
-            named by an IRI that :func:`holonic.client.validate_iri` rejects, and the one
+            If every direct portal between the two holons is blocked, a
+            blank node, or named by an IRI that
+            :func:`holonic.client.validate_iri` rejects, and the one
             ``find_portal`` returns is typed ``cga:SealedPortal`` or a
             subclass of it, or declares ``cga:isTraversable false``.
         ValueError
             If no direct portal exists, or if every direct portal is
-            blocked or named by such an IRI and the one ``find_portal``
-            returns is named by such an IRI.
+            blocked, a blank node, or named by such an IRI and the one
+            ``find_portal`` returns is a blank node or named by such an IRI.
 
         .. versionadded:: 0.6.0
         """

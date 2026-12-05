@@ -110,13 +110,18 @@ All notable changes to this project will be documented in this file.
   hops of a discovered route are blocked. It is also `False` for a portal
   that is a blank node or whose IRI `validate_iri` rejects. It defaults to
   `True` for a `PortalInfo` built by caller code. `find_portal` costs up to
-  two ASK queries more. Each call of the other three costs one more SELECT,
-  which reads the sealed and closed conditions of the portals the call
-  returns when it returns at most ten, and selects every blocked portal of
-  the store otherwise. `find_path` without `include_blocked` reads
-  `Q.ALL_PORTALS` and one such SELECT over the portals it read, two
-  queries where it read one, and takes about 200 ms where it took about
-  520 ms on a store of 400 portals out of one hub (D-0.9.0-9).
+  two ASK queries more. Each call of the other three costs one more SELECT.
+  It reads the sealed and closed conditions of the portals the call returns
+  when those include at most ten distinct portals a query can name, and
+  selects every blocked portal of the store otherwise. A blank-node portal,
+  a portal whose IRI `validate_iri` rejects, and a repeated row do not
+  count toward the ten. `find_path` without `include_blocked` reads
+  `Q.ALL_PORTALS` and one such SELECT over the portals it read, restricted
+  to those serving `capability` when one is given. That is two queries where
+  it read one, and with a `capability` that a portal serves three, with
+  `Q.PORTALS_SERVING_CAPABILITY`, where it read two. On a store of 400
+  portals out of one hub, `find_path` takes about 200 ms where it took
+  about 520 ms (D-0.9.0-9).
 - **Untargeted-type check in membrane validation**
   ([#50](https://github.com/zwelz3/holonic/issues/50), R3.7, resolves SPEC
   OQ11). SHACL passes a node whose type no boundary shape targets, so a portal
@@ -243,6 +248,26 @@ All notable changes to this project will be documented in this file.
   joins the pair, and before that portal one more for each sealed portal and
   two more for each portal marked `cga:isTraversable false` that the store
   returns (D-0.9.0-9).
+- **A blank-node portal or template no longer stands in for the IRI its
+  identifier spells** ([#70](https://github.com/zwelz3/holonic/issues/70),
+  R4.5, R5.5, R9.20, R9.24). rdflib returns a blank node as its identifier,
+  which has the form of a relative IRI, and several methods compared portals
+  by that string. Where no direct portal between two holons was traversable
+  and `find_portal` returned a blank-node portal, `traverse` and `dry_run`
+  ran the portal named by the blank node's identifier, which can join two
+  other holons, and `rollback_traversal` of an activity recorded before
+  0.9.0 removed that portal's projection. They now raise `ValueError`, and
+  the rollback removes nothing. `remove_holon` removed the portal named by
+  the identifier of a blank-node portal incident to the removed holon, and
+  now removes only the incident portals that are IRIs. `find_path` with a
+  `capability` crossed a portal that serves nothing when a blank-node portal
+  spelled the same served the capability, and with `include_blocked=True`
+  crossed a blank-node portal when an IRI portal spelled the same served it.
+  It now keeps a portal for a `capability` only when the portal is an IRI
+  that `Q.PORTALS_SERVING_CAPABILITY` selects.
+  `holon_neighborhood` and `find_portal_templates` returned one of a
+  blank-node and an IRI portal or template spelled the same, and now return
+  both.
 - **`validate_iri` rejects every character SPARQL and Turtle exclude from an
   IRI** ([#70](https://github.com/zwelz3/holonic/issues/70), R9.41). It
   accepted `|`, `^`, the backtick, and the control characters other than NUL,

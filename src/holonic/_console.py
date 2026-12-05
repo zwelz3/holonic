@@ -26,6 +26,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from holonic import sparql as Q
+from holonic._portals import _is_blank
 from holonic.console_model import (
     ClassInstanceCount,
     HolonDetail,
@@ -206,7 +207,7 @@ class ConsoleReads:
 
         # BFS over holons up to depth
         visited_nodes: set[str] = {holon_iri}
-        visited_edges: set[str] = set()
+        visited_edges: set[tuple[str, bool]] = set()
         frontier: list[str] = [holon_iri]
         edges: list[NeighborhoodEdge] = []
         edge_seq = 0
@@ -215,10 +216,10 @@ class ConsoleReads:
             next_frontier: list[str] = []
             for node in frontier:
                 for r in outgoing.get(node, []) + incoming.get(node, []):
-                    portal_iri = r["portal"]
-                    if portal_iri in visited_edges:
+                    portal = (str(r["portal"]), _is_blank(r))
+                    if portal in visited_edges:
                         continue
-                    visited_edges.add(portal_iri)
+                    visited_edges.add(portal)
                     edge_seq += 1
                     edges.append(
                         NeighborhoodEdge(

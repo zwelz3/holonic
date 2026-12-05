@@ -575,7 +575,8 @@ class ProvenanceLog:
         ValueError
             If the activity is not found, if the specification it names is
             no longer declared (nothing is removed), or if it names none
-            and no direct portal joins its source and target.
+            and no direct portal joins its source and target or the one
+            ``find_portal`` returns is a blank node (nothing is removed).
 
         .. versionadded:: 0.6.0
         .. versionchanged:: 0.9.0
@@ -611,7 +612,7 @@ class ProvenanceLog:
                 )
             source_iri = rows[0]["source"]
             target_iri = rows[0]["target"]
-            portal = self._ds.find_portal(source_iri, target_iri)
+            portal = self._ds._portals.find_named_portal(source_iri, target_iri)
             if portal is None:
                 raise ValueError(
                     f"Cannot find portal from {source_iri} to {target_iri} "

@@ -922,6 +922,7 @@ class HolonicDataset:
                     ?portal ?pred <{iri}> .
                     FILTER(?pred IN (cga:sourceHolon, cga:targetHolon))
                 }}
+                FILTER(isIRI(?portal))
             }}
             """
             )
@@ -1719,8 +1720,8 @@ class HolonicDataset:
             ``cga:isTraversable false``, which :meth:`traverse` refuses. Use
             it to discover a route rather than to follow one.
         capability :
-            If given, every portal on the path declares
-            ``cga:servesCapability`` this capability IRI.
+            If given, every portal on the path is named by an IRI and
+            declares ``cga:servesCapability`` this capability IRI.
 
         Each portal's ``is_traversable`` is False where ``include_blocked``
         let the path cross a blocked portal.
@@ -3089,7 +3090,9 @@ class HolonicDataset:
         ValueError
             If the activity is not found, if the specification it names is
             no longer declared (nothing is removed), or if it names none
-            and no direct portal joins its source and target.
+            and no direct portal joins its source and target or the one
+            :meth:`find_portal` returns is a blank node (nothing is
+            removed).
 
         .. versionadded:: 0.6.0
         .. versionchanged:: 0.9.0

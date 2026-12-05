@@ -1729,6 +1729,13 @@ def add_unnameable_portals(ds, unnameable):
         registry.add((portal, URIRef(f"{cga}constructQuery"), Literal(COPY_ALL)))
 
 
+def serves_capability(ds, portal):
+    from rdflib import URIRef
+
+    registry = ds.backend.dataset.graph(URIRef(ds.registry_iri))
+    registry.add((portal, URIRef("urn:holonic:ontology:servesCapability"), URIRef("urn:cap:c")))
+
+
 @pytest.mark.usefixtures("either_read")
 @pytest.mark.parametrize("unnameable", UNNAMEABLE_IRIS)
 class TestIriThatSparqlCannotName:
@@ -1769,6 +1776,17 @@ class TestIriThatSparqlCannotName:
 
     def test_find_path_including_blocked_portals_reports_it(self, stored, unnameable):
         path = stored.find_path("urn:holon:s", "urn:holon:u", include_blocked=True)
+        assert [(str(p.iri), p.is_traversable) for p in path] == [(f"{unnameable}-u", False)]
+
+    def test_find_path_with_a_capability_including_blocked_portals_reports_it(
+        self, stored, unnameable
+    ):
+        from rdflib import URIRef
+
+        serves_capability(stored, URIRef(f"{unnameable}-u"))
+        path = stored.find_path(
+            "urn:holon:s", "urn:holon:u", capability="urn:cap:c", include_blocked=True
+        )
         assert [(str(p.iri), p.is_traversable) for p in path] == [(f"{unnameable}-u", False)]
 
     def test_find_portal_reports_it_not_traversable(self, stored, unnameable):
@@ -2078,6 +2096,17 @@ class TestBlankNodePortal:
         path = stored.find_path("urn:holon:s", "urn:holon:u", include_blocked=True)
         assert [p.is_traversable for p in path] == [False]
 
+    def test_find_path_with_a_capability_does_not_cross_it(self, stored):
+        stored.backend.update(f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            INSERT {{ GRAPH <{stored.registry_iri}> {{ ?p cga:servesCapability <urn:cap:c> }} }}
+            WHERE {{ GRAPH <{stored.registry_iri}> {{ ?p cga:sourceHolon ?s }} }}
+        """)
+        found = stored.find_path(
+            "urn:holon:s", "urn:holon:u", capability="urn:cap:c", include_blocked=True
+        )
+        assert found is None
+
     def test_find_portal_reports_it_not_traversable(self, stored):
         assert not stored.find_portal("urn:holon:s", "urn:holon:u").is_traversable
 
@@ -2155,3 +2184,126 @@ class TestIriSpelledAsABlankNode:
             ("urn:holon:b", True),
             ("urn:holon:c", False),
         ]
+
+    def test_find_path_with_a_capability_crosses_only_a_portal_serving_it(self, ds):
+        from rdflib import BNode, URIRef
+
+        add_open_iri_and_sealed_blank_node_spelled_alike(ds, "a", "c")
+        serves_capability(ds, BNode("x1"))
+        assert ds.find_path("urn:holon:a", "urn:holon:b", capability="urn:cap:c") is None
+        assert ds.find_path("urn:holon:a", "urn:holon:c", capability="urn:cap:c") is None
+        serves_capability(ds, URIRef("x1"))
+        path = ds.find_path("urn:holon:a", "urn:holon:b", capability="urn:cap:c")
+        assert [(str(p.iri), p.is_traversable) for p in path] == [("x1", True)]
+
+    def test_find_path_including_blocked_portals_with_a_capability(self, ds):
+        from rdflib import URIRef
+
+        add_open_iri_and_sealed_blank_node_spelled_alike(ds, "a", "c")
+        serves_capability(ds, URIRef("x1"))
+        found = ds.find_path(
+            "urn:holon:a", "urn:holon:c", capability="urn:cap:c", include_blocked=True
+        )
+        assert found is None
+
+    @pytest.mark.parametrize("blank_first", [True, False])
+    def test_find_traversable_portal_returns_the_iri_portal(self, ds, blank_first, monkeypatch):
+        from holonic import sparql as Q
+
+        add_open_iri_and_sealed_blank_node_spelled_alike(ds, "a", "b")
+        query = ds.backend.query
+
+        def ordered(sparql, **bindings):
+            found = query(sparql, **bindings)
+            if sparql == Q.FIND_PORTALS_DIRECT:
+                found = sorted(found, key=lambda r: r["portalIsBlank"] != blank_first)
+            return found
+
+        monkeypatch.setattr(ds.backend, "query", ordered)
+        found = ds._portals.find_traversable_portal("urn:holon:a", "urn:holon:b")
+        assert (str(found.iri), found.is_traversable) == ("x1", True)
+
+    def test_remove_holon_keeps_the_iri_portal(self, ds):
+        add_open_iri_and_sealed_blank_node_spelled_alike(ds, "c", "b")
+        ds.remove_holon("urn:holon:c")
+        path = ds.find_path("urn:holon:a", "urn:holon:b")
+        assert [(str(p.iri), p.is_traversable) for p in path] == [("x1", True)]
+
+    def test_holon_neighborhood_has_an_edge_for_each(self, ds):
+        add_open_iri_and_sealed_blank_node_spelled_alike(ds, "a", "c")
+        edges = ds.holon_neighborhood("urn:holon:a", depth=1).edges
+        assert sorted(str(e.target) for e in edges) == ["urn:holon:b", "urn:holon:c"]
+
+    def test_find_portal_templates_returns_each(self, ds):
+        from rdflib import RDF, RDFS, BNode, Literal, URIRef
+
+        cga = "urn:holonic:ontology:"
+        ds.add_holon("urn:holon:a", "a")
+        registry = ds.backend.dataset.graph(URIRef(ds.registry_iri))
+        for template, label in ((URIRef("t1"), "iri"), (BNode("t1"), "blank")):
+            registry.add((template, RDF.type, URIRef(cga + "PortalTemplate")))
+            registry.add((template, URIRef(cga + "sourceHolon"), URIRef("urn:holon:a")))
+            registry.add((template, RDFS.label, Literal(label)))
+        found = ds.find_portal_templates()
+        assert sorted(t.label for t in found) == ["blank", "iri"]
+        assert [t.iri for t in found if t.label == "iri"] == ["t1"]
+
+
+def add_blank_node_spelling_another_pairs_portal(ds):
+    """A blank-node portal with the identifier ``x1`` is the only portal from
+    ``a`` to ``b``, and an open portal named by the relative IRI ``x1`` joins
+    ``c`` to ``d``. Each copies its source's interior.
+
+    Another writer stored both.
+    """
+    from rdflib import RDF, BNode, Literal, URIRef
+
+    cga = "urn:holonic:ontology:"
+    for name in ("a", "b", "c", "d"):
+        ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior(f"urn:holon:{name}", "")
+    ds.add_interior("urn:holon:c", "<urn:y> a <urn:T> .")
+    registry = ds.backend.dataset.graph(URIRef(ds.registry_iri))
+    for portal, source, target in ((BNode("x1"), "a", "b"), (URIRef("x1"), "c", "d")):
+        registry.add((portal, RDF.type, URIRef(cga + "Portal")))
+        registry.add((portal, URIRef(cga + "sourceHolon"), URIRef(f"urn:holon:{source}")))
+        registry.add((portal, URIRef(cga + "targetHolon"), URIRef(f"urn:holon:{target}")))
+        registry.add((portal, URIRef(cga + "constructQuery"), Literal(COPY_ALL)))
+
+
+class TestBlankNodeSpellingAnotherPairsPortal:
+    """Traversal between a pair joined only by a blank-node portal (holonic#70).
+
+    The blank node's identifier spells the IRI of a portal between two
+    other holons, which traversal must not run.
+    """
+
+    @pytest.fixture
+    def stored(self, ds):
+        add_blank_node_spelling_another_pairs_portal(ds)
+        return ds
+
+    def test_traverse_refuses_it(self, stored):
+        with pytest.raises(ValueError, match="blank node"):
+            stored.traverse("urn:holon:a", "urn:holon:b", validate=False)
+        assert graph_triples(stored, "urn:holon:b/interior") == set()
+
+    def test_dry_run_refuses_it(self, stored):
+        with pytest.raises(ValueError, match="blank node"):
+            stored.dry_run("urn:holon:a", "urn:holon:b")
+
+    def test_rollback_of_an_activity_recorded_before_0_9_0_refuses_it(self, stored):
+        stored.add_interior("urn:holon:b", "<urn:y> a <urn:T> .")
+        stored.backend.update(f"""
+            PREFIX prov: <{PROV}>
+            INSERT DATA {{ GRAPH <urn:holon:b/context> {{
+                <urn:prov:traversal:legacy> a prov:Activity ;
+                    prov:used <urn:holon:a> ;
+                    prov:generated <urn:holon:b> .
+                <urn:holon:b> prov:wasDerivedFrom <urn:holon:a> .
+            }} }}
+        """)
+        before = graph_triples(stored, "urn:holon:b/interior")
+        with pytest.raises(ValueError, match="blank node"):
+            stored.rollback_traversal("urn:prov:traversal:legacy")
+        assert graph_triples(stored, "urn:holon:b/interior") == before
