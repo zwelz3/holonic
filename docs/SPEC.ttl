@@ -897,7 +897,7 @@ spec:R9.20 a specl:Requirement ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-c8573464 ;
     specl:constrains spec:component-bb929637 ;
-    specl:constrains spec:component-013e1499 ;
+    specl:constrains spec:component-abb2dff8 ;
     specl:acceptanceCriterion "Given a holon with interior, boundary, and context layer graphs, plus a portal from it and a portal to it, plus a child holon referencing it as `cga:memberOf`, when `remove_holon(iri)` is called, then the holon is gone from `list_holons()`, all four layer graphs are deleted via `backend.graph_exists()=False`, both portals are gone from `find_portals_from`/`find_portals_to`, and the child remains in `list_holons()` but without its `memberOf` triple. Given two holons sharing one boundary graph, when one is removed, then the graph's triples remain and the other holon's membrane validation is unchanged; when the second is removed, then the graph is deleted. Given a graph that holon A registers as interior and holon B registers as boundary, when A is removed, then the registry holds `cga:graphRole cga:BoundaryRole` and no `cga:graphRole cga:InteriorRole` for the graph. Given two holons sharing one boundary graph that stores a portal from the first, with `metadata_updates=\"eager\"`, when the first is removed, then the recorded `cga:tripleCount` of the graph equals its triple count. Given two holons sharing one boundary graph that holds a `cga:permitsType` triple about the first and a binding of the graph by an unregistered subject, and a third holon whose interior binds the first holon to the graph, when both sharing holons are removed, then the graph and its registry typing are deleted; after the first removal alone, the graph holds no triple about the first holon. Given a holon that binds a graph with `cga:hasLayer` and no other holon registers it, when the holon is removed, then the graph is deleted. Given a holon A whose interior states holon B's `cga:hasBoundary` binding to A's boundary graph, when A is removed, then the boundary graph is kept and the interior is deleted, in either order of A's layer registrations. Given a traversal from holon A into holon B, when B is removed, then the traversal activity is deleted; when A is removed instead, then the activity remains in B's context graph. Given a portal and a portal template declared only in a holon's interior, and another holon's interior that states only their `cga:sourceHolon`, when the first holon is removed, then `find_portals_from` and `find_portal_templates` return neither and `traverse_template` raises `ValueError`. When the other interior instead states the template's `cga:sourceHolon` with a `cga:targetHolon` and no type, or types the portal `cga:PortalTemplate` with its `cga:sourceHolon`, then after the removal the registry holds no triple about the template or the portal respectively. Given a holon that binds two layer graphs no other holon binds, a portal declared in the first, the second typing the portal `cga:PortalTemplate`, and another holon's interior that states the portal's `cga:sourceHolon` and `cga:targetHolon`, when the holon is removed, then the registry keeps the portal's mirror and `find_portals_from` returns the portal, in either order of the holon's layer registrations. When the second graph instead also declares the portal, or types a template `cga:PortalTemplate` with its `cga:sourceHolon`, and no other graph does, then the registry holds no triple about the portal or the template, in either order." ;
     specl:verifiedBy spec:test-7e231872 ;
     specl:verifiedBy spec:test-94eccf12 ;
@@ -1241,7 +1241,7 @@ spec:R9.45 a specl:Requirement ;
     specl:constrains spec:component-bb929637 ;
     specl:constrains spec:component-0828f80f ;
     specl:constrains spec:component-4bdb1006 ;
-    specl:constrains spec:component-013e1499 ;
+    specl:constrains spec:component-abb2dff8 ;
     specl:acceptanceCriterion "Given two holons that register one boundary graph, when `remove_layer` is called for the first, then the first holon binds no graph there, the graph keeps every triple whose subject is not the first holon, and the second holon's membrane validation is unchanged; when `remove_layer` is then called for the second, then the graph is deleted. Given a holon with two interior graphs, when `remove_layer` is called for one, then that graph is deleted and the holon keeps the other. Given a graph that one registered holon binds and an unregistered subject binds in another holon's interior, when `remove_layer` is called for the registered holon, then the graph is deleted. Given a holon that does not bind a graph, when `remove_layer` is called, then `ValueError` is raised and the graph is unchanged. Given a holon whose unshared boundary declares a portal or a portal template that no other graph declares, when `remove_layer` is called for that boundary, then no graph holds a triple about the portal or template, and `find_portals_from` and `find_portal_templates` return neither. Given a shared boundary that declares a portal, when `remove_layer` is called for one of its holons, then the portal is still found. Given a portal or portal template declared in two boundaries of one holon, when `remove_layer` is called for one of them, then the other boundary still declares it and `find_portals_from` or `find_portal_templates` still returns it. Given a traversal that copied the declarations of portals between other holons into a holon's interior, when `remove_layer` is called for that interior, then the graphs that declared those portals are unchanged and `find_portals_from` still returns them. Given a portal and a portal template declared only in a holon's interior, and another holon's interior that states only their `cga:sourceHolon`, when `remove_layer` is called for the first interior, then `find_portals_from` and `find_portal_templates` return neither and `traverse_template` raises `ValueError`; when the other interior states the portal's `cga:targetHolon` and the template's type `cga:PortalTemplate` as well, then both are still found; when it states instead the template's `cga:targetHolon` with no type, or types the portal `cga:PortalTemplate`, then the registry holds no triple about the template or the portal respectively. Given two holons that register one context graph that states the first holon's `cga:hasInterior` binding to a third graph, when `remove_layer` is called for the first holon and the context graph, then the first holon no longer binds the third graph and the third graph is kept." ;
     specl:verifiedBy spec:test-3f78bf3f ;
     specl:verifiedBy spec:test-bc05bc51 ;
@@ -1578,9 +1578,6 @@ spec:AG1 a specl:Agent ;
     specl:sourceLine "827"^^xsd:integer ;
     skos:prefLabel "zwelz3" .
 
-spec:component-013e1499 a specl:Component ;
-    dct:identifier "holonic/sparql.py (TRAVERSAL_SPECIFICATIONS_DECLARED_ONLY_IN_GRAPHS_TEMPLATE)" .
-
 spec:component-040f5fe0 a specl:Component ;
     dct:identifier "holonic/client.py (traverse)" .
 
@@ -1838,6 +1835,9 @@ spec:component-a5927d86 a specl:Component ;
 
 spec:component-aa42bdec a specl:Component ;
     dct:identifier "holonic/model.py (SealedPortalError)" .
+
+spec:component-abb2dff8 a specl:Component ;
+    dct:identifier "holonic/sparql.py (REMOVE_REGISTRY_MIRRORS_DECLARED_ONLY_IN_GRAPHS_TEMPLATE)" .
 
 spec:component-abc763e4 a specl:Component ;
     dct:identifier "holonic.cli.migrate_registry" .

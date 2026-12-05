@@ -108,14 +108,15 @@ All notable changes to this project will be documented in this file.
   statement of the other kind, or a lone `cga:sourceHolon` triple, in another
   graph does not keep the mirror. After a template's mirror is removed,
   `find_portals_from` returns the template's IRI as a portal through a graph
-  that states its `cga:sourceHolon` with a `cga:targetHolon` and no type. The
-  portal's triples in other graphs stay. A graph that another registered holon
-  binds keeps its contents except the triples whose subject is the holon, and
-  loses each `cga:graphRole` value that no remaining binding backs. Those
-  triples include the holon's bindings stated in the graph, so the holon can
-  lose a layer other than the one unbound. The method then returns `False`. It
-  raises `ValueError` when the registry holds no layer binding from the holon to
-  the graph, and records nothing in provenance (D-0.9.0-11).
+  that states its `cga:sourceHolon` with a `cga:targetHolon`, when no remaining
+  graph types the IRI `cga:PortalTemplate`. The portal's triples in other graphs
+  stay. A graph that another registered holon binds keeps its contents except
+  the triples whose subject is the holon, and loses each `cga:graphRole` value
+  that no remaining binding backs. Those triples include the holon's bindings
+  stated in the graph, so the holon can lose a layer other than the one unbound.
+  The method then returns `False`. It raises `ValueError` when the registry
+  holds no layer binding from the holon to the graph, and records nothing in
+  provenance (D-0.9.0-11).
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
   property has domain `cga:Portal` and range `cga:Capability`; a portal may

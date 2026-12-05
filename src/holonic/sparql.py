@@ -110,34 +110,51 @@ ASK {
 """
 
 # ``{graphs}`` is the comma-separated list of the graphs a removal deletes.
-TRAVERSAL_SPECIFICATIONS_DECLARED_ONLY_IN_GRAPHS_TEMPLATE = """
+REMOVE_REGISTRY_MIRRORS_DECLARED_ONLY_IN_GRAPHS_TEMPLATE = """
 PREFIX cga: <urn:holonic:ontology:>
 
-SELECT DISTINCT ?specification
+DELETE {{
+    GRAPH <{registry_iri}> {{
+        ?specification ?p ?o .
+        ?holon cga:offersTemplate ?specification .
+    }}
+}}
 WHERE {{
-    graph ?graph {{
-        ?specification cga:sourceHolon ?source .
+    {{
+        SELECT DISTINCT ?specification
+        WHERE {{
+            graph ?graph {{
+                ?specification cga:sourceHolon ?source .
+            }}
+            FILTER(?graph IN ({graphs}))
+            FILTER(isIRI(?specification))
+            FILTER NOT EXISTS {{
+                graph <{registry_iri}> {{ ?specification a cga:PortalTemplate }}
+                graph ?other {{
+                    ?specification a cga:PortalTemplate ;
+                        cga:sourceHolon ?otherSource .
+                }}
+                FILTER(?other NOT IN ({graphs}, <{registry_iri}>))
+            }}
+            FILTER NOT EXISTS {{
+                graph ?other {{
+                    ?specification cga:sourceHolon ?otherSource ;
+                        cga:targetHolon ?otherTarget .
+                }}
+                FILTER(?other NOT IN ({graphs}, <{registry_iri}>))
+                FILTER NOT EXISTS {{
+                    graph ?typedIn {{ ?specification a cga:PortalTemplate }}
+                    FILTER(?typedIn NOT IN ({graphs}))
+                }}
+            }}
+        }}
     }}
-    FILTER(?graph IN ({graphs}))
-    FILTER(isIRI(?specification))
-    FILTER NOT EXISTS {{
-        graph ?registry {{ ?specification a cga:PortalTemplate }}
-        graph ?other {{
-            ?specification a cga:PortalTemplate ;
-                cga:sourceHolon ?otherSource .
-        }}
-        FILTER(?other NOT IN ({graphs}, ?registry))
+    {{
+        GRAPH <{registry_iri}> {{ ?specification ?p ?o . }}
     }}
-    FILTER NOT EXISTS {{
-        graph ?other {{
-            ?specification cga:sourceHolon ?otherSource ;
-                cga:targetHolon ?otherTarget .
-        }}
-        FILTER(?other NOT IN ({graphs}, ?registry))
-        FILTER NOT EXISTS {{
-            graph ?typedIn {{ ?specification a cga:PortalTemplate }}
-            FILTER(?typedIn NOT IN ({graphs}))
-        }}
+    UNION
+    {{
+        GRAPH <{registry_iri}> {{ ?holon cga:offersTemplate ?specification . }}
     }}
 }}
 """
