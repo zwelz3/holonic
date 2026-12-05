@@ -32,6 +32,29 @@ deleted, with each `cga:graphRole` value no remaining holon's binding
 backs. Idempotent — returns `False` for a
 non-existent IRI.
 
+**Layer removal (0.9.0).** `HolonicDataset.remove_layer(holon_iri,
+graph_iri)` unbinds one layer graph from a holon that stays. It removes
+the holon's `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`,
+`cga:hasContext`, and `cga:hasLayer` bindings to the graph. It deletes
+the graph when no other registered holon binds it, by the rule
+`remove_holon()` applies, and returns `True`. A portal or portal
+template declared in a deleted graph keeps its triples in every other
+graph. It loses its registry mirror, and a template loses the registry's
+`cga:offersTemplate` triples naming it, unless one remaining graph other
+than the registry states what discovery reads for the mirror's kind. A
+remaining graph is one the call does not delete; `remove_holon()`
+applies the rule once to all the layer graphs it deletes. A template's
+mirror, which the registry types `cga:PortalTemplate`, is kept by the
+type `cga:PortalTemplate` with its `cga:sourceHolon`, as
+`find_portal_templates()` reads it. A portal's mirror is kept by its
+`cga:sourceHolon` with its `cga:targetHolon`, as `find_portals_from()`
+reads it, while no remaining graph types it `cga:PortalTemplate`. A
+graph another holon binds is kept, with its portals, without the triples
+about the unbinding holon, and the method returns `False`. Those triples
+include the holon's bindings stated in the graph, so `get_holon()` can
+lose a layer other than the one unbound. It raises `ValueError` when the
+holon does not bind the graph, and records no provenance.
+
 **Portal lifecycle.** `HolonicDataset.add_portal(iri, source_iri,
 target_iri, construct_query=None, *, portal_type="cga:TransformPortal",
 extra_ttl=None, ...)` supports all portal subtypes. Pass
@@ -212,15 +235,26 @@ source_layer=None, capabilities=(), ...)` writes it to the boundary
 graph of `holon_iri`, the holon that offers it, and mirrors it into the
 registry. `traverse_template(iri, target_iri, ...)` takes the same
 keywords as `traverse()`: it runs the query against the source, injects
-into the target, validates, rolls back on breach, and records an activity
-that names the template. Nothing is written to the source holon's graphs,
-so concurrent traversals into per-run target holons leave no portals
-behind. `find_portal_templates(capability=)` and
+into the target, validates, rolls back on breach, and records an
+activity that names the template. Nothing is written to the source
+holon's graphs, so concurrent traversals into per-run target holons
+leave no portals behind. `find_portal_templates(capability=)` and
 `get_portal_template(iri)` discover templates, and
 `remove_portal_template(iri)` removes one. Templates are not portals:
 `find_path()` and the `find_portals_*()` methods never return them,
 `traverse_portal()` raises `ValueError` for one, and `remove_portal()`
-returns `False` for one.
+returns `False` for one. `add_portal_template()` raises `ValueError` for
+an IRI already declared as a template or a portal, `add_portal()` raises
+`ValueError` for an IRI already declared as a template, and
+`add_portal_template()` records
+`<holon_iri> cga:offersTemplate <template>` in the registry.
+`remove_holon()` removes a template named by an IRI whose source is
+the removed holon and every template IRI the registry records the
+removed holon as offering, from every graph. A template declared in a layer graph `remove_holon()`
+deletes is treated as `remove_layer()` treats it. `traverse_template()`
+raises `SealedPortalError` for a template typed `cga:SealedPortal` or a
+subclass of it, or marked `cga:isTraversable false`, and `ValueError`
+for one typed `cga:IconPortal` or a subclass of it.
 
 **Portal capabilities (0.9.0).** `add_portal(..., capabilities=[...])`
 and `add_portal_template(..., capabilities=[...])` write each IRI as

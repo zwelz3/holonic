@@ -135,6 +135,15 @@ def _types_to_classify(rows: Iterable[dict[str, Any]]) -> set[str]:
     return set().union(*(found for found in types.values() if len(found) > 1))
 
 
+def _is_blank(row: dict, variable: str = "portal") -> bool:
+    """Return True if the row's ``{variable}IsBlank`` is true.
+
+    ``RdflibBackend`` returns the value as ``True`` and ``FusekiBackend``
+    as ``"true"``.
+    """
+    return row.get(f"{variable}IsBlank") in (True, "true")
+
+
 def _portal_infos(
     rows: Iterable[dict[str, Any]],
     *,
@@ -149,14 +158,17 @@ def _portal_infos(
     ``label`` and ``construct_query`` take the smallest, ``portal_type``
     takes :func:`_portal_type` of them and ``portal_classes``, and
     ``capabilities`` holds all ``served`` values, sorted. The list is
-    sorted by portal IRI, then source IRI, then target IRI.
+    sorted by portal IRI, then source IRI, then target IRI. A blank-node
+    portal is kept apart from an IRI spelled the same and has
+    ``is_traversable`` False; every other portal has True.
     """
-    edges: dict[tuple[str, str, str], dict[str, set[str]]] = {}
+    edges: dict[tuple[str, str, str, bool], dict[str, set[str]]] = {}
     for r in rows:
         edge = (
             str(r["portal"]),
             source_iri or str(r["source"]),
             target_iri or str(r["target"]),
+            _is_blank(r),
         )
         values = edges.setdefault(edge, {k: set() for k in ("label", "query", "type", "served")})
         for key, column in (
@@ -176,9 +188,38 @@ def _portal_infos(
             construct_query=min(values["query"], default=None),
             portal_type=_portal_type(values["type"], portal_classes),
             capabilities=tuple(sorted(values["served"])),
+            is_traversable=not blank,
         )
-        for (portal, source, target), values in sorted(edges.items())
+        for (portal, source, target, blank), values in sorted(edges.items())
     ]
+
+
+# Above this many portals, a call reads ``Q.BLOCKED_PORTALS`` rather than
+# listing them in ``Q.BLOCKED_AMONG_TEMPLATE`` (D-0.9.0-9).
+_MAX_LISTED_PORTALS = 10
+
+
+def _names_an_iri(row: dict) -> bool:
+    """Return True if the row's ``portal`` is an IRI that a query can name.
+
+    It is not one when the row's ``portal`` is a blank node
+    (:func:`_is_blank`), or when :func:`holonic.client.validate_iri`
+    rejects it.
+    """
+    from holonic.client import _is_safe_iri
+
+    return not _is_blank(row) and _is_safe_iri(str(row["portal"]))
+
+
+def _nameable(portal: PortalInfo) -> bool:
+    """Return True if a query can name ``portal``, as :func:`_portal_infos` folded it.
+
+    It is not one when the fold marked it not traversable, as a blank
+    node, or when :func:`holonic.client.validate_iri` rejects its IRI.
+    """
+    from holonic.client import _is_safe_iri
+
+    return portal.is_traversable and _is_safe_iri(portal.iri)
 
 
 def _template_info(template_iri: str, row: dict) -> PortalTemplateInfo:
@@ -261,9 +302,10 @@ class PortalRegistry:
         TypeError
             If ``capabilities`` is a single string.
         ValueError
-            If an IRI is unsafe, a capability is an rdflib ``Literal`` or
-            ``BNode``, ``extra_ttl`` states ``cga:servesCapability`` with
-            a literal or blank node, or a graph already declares
+            If an IRI is unsafe, any graph types ``portal_iri``
+            ``cga:PortalTemplate``, a capability is an rdflib ``Literal``
+            or ``BNode``, ``extra_ttl`` states ``cga:servesCapability``
+            with a literal or blank node, or a graph already declares
             ``portal_iri`` with a ``cga:sourceHolon`` other than
             ``source_iri`` or a ``cga:targetHolon`` other than
             ``target_iri``. Nothing is written.
@@ -273,8 +315,9 @@ class PortalRegistry:
 
         .. versionchanged:: 0.9.0
            Added ``capabilities``. Refuses a ``cga:servesCapability``
-           value that is not an IRI, and a portal IRI already declared
-           between other holons.
+           value that is not an IRI, a portal IRI already declared
+           between other holons, and an IRI declared as a portal
+           template.
 
         Examples:
         --------
@@ -311,7 +354,7 @@ class PortalRegistry:
                 ''',
             )
         """
-        from holonic.client import _escape_ttl, _type_term, _validate_iri
+        from holonic.client import _bind_iri, _escape_ttl, _type_term, _validate_iri
 
         _validate_iri(portal_iri, "portal_iri")
         _validate_iri(source_iri, "source_iri")
@@ -319,6 +362,11 @@ class PortalRegistry:
         capability_iris = _capability_iris(capabilities)
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
+        if self._ds.backend.ask(Q.IS_PORTAL_TEMPLATE, template=_bind_iri(portal_iri, "portal_iri")):
+            raise ValueError(
+                f"{portal_iri} is already declared as a portal template; a portal "
+                "cannot reuse a portal template's IRI"
+            )
         graph_iri = graph_iri or f"{source_iri}/boundary"
         # TODO to_pithy_id
         lbl = label or f"{source_iri} -> {target_iri}"
@@ -379,7 +427,7 @@ class PortalRegistry:
 
         .. versionadded:: 0.9.0
         """
-        from holonic.client import _escape_ttl, _type_term, _validate_iri
+        from holonic.client import _bind_iri, _escape_ttl, _type_term, _validate_iri
 
         _validate_iri(template_iri, "template_iri")
         _validate_iri(holon_iri, "holon_iri")
@@ -387,6 +435,18 @@ class PortalRegistry:
         capability_iris = _capability_iris(capabilities)
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
+        if self._ds.backend.ask(
+            Q.IS_PORTAL_TEMPLATE, template=_bind_iri(template_iri, "template_iri")
+        ):
+            raise ValueError(
+                f"Portal template {template_iri} is already declared; remove it with "
+                "remove_portal_template before declaring it again"
+            )
+        if self._ds.backend.ask(Q.IS_PORTAL, portal=_bind_iri(template_iri, "template_iri")):
+            raise ValueError(
+                f"{template_iri} is already declared as a portal; a portal template "
+                "cannot reuse a portal's IRI"
+            )
         graph_iri = graph_iri or f"{holon_iri}/boundary"
         lbl = label or f"{source_iri} -> ?"
         extra_prefixes, extra_body = _split_prefixes(extra_ttl)
@@ -410,7 +470,11 @@ class PortalRegistry:
         _refuse_non_iri_capabilities(ttl)
 
         self._ds.backend.parse_into(graph_iri, ttl, "turtle")
-        self._ds.backend.parse_into(self._ds.registry_iri, ttl, "turtle")
+        self._ds.backend.parse_into(
+            self._ds.registry_iri,
+            ttl + f"<{holon_iri}> cga:offersTemplate <{template_iri}> .\n",
+            "turtle",
+        )
         self._ds._maybe_refresh(graph_iri)
         return template_iri
 
@@ -428,9 +492,10 @@ class PortalRegistry:
                 Q.FIND_PORTAL_TEMPLATES_SERVING,
                 capability=_bind_iri(capability, "capability"),
             )
-        templates: dict[str, PortalTemplateInfo] = {}
+        templates: dict[tuple[str, bool], PortalTemplateInfo] = {}
         for r in rows:
-            templates.setdefault(str(r["template"]), _template_info(str(r["template"]), r))
+            key = (str(r["template"]), _is_blank(r, "template"))
+            templates.setdefault(key, _template_info(str(r["template"]), r))
         return list(templates.values())
 
     def get_portal_template(self, template_iri: str) -> PortalTemplateInfo | None:
@@ -507,8 +572,9 @@ class PortalRegistry:
     def remove_traversal_specification(self, specification_iri: str) -> bool:
         """Remove a portal's or template's triples, whichever the IRI names.
 
-        Returns ``True`` if any graph held triples with ``specification_iri``
-        as subject.
+        Also removes the registry's ``cga:offersTemplate`` triples naming the
+        IRI. Returns ``True`` if any graph held triples with
+        ``specification_iri`` as subject.
         """
         rows = list(
             self._ds.backend.query(
@@ -546,6 +612,17 @@ class PortalRegistry:
                 }}
                 """
             )
+
+        self._ds.backend.update(
+            f"""
+            PREFIX cga: <urn:holonic:ontology:>
+            DELETE WHERE {{
+                GRAPH <{self._ds.registry_iri}> {{
+                    ?holon cga:offersTemplate <{specification_iri}>
+                }}
+            }}
+            """
+        )
 
         # Refresh metadata for affected graphs if eager
         for g in affected_graphs:
@@ -692,21 +769,21 @@ class PortalRegistry:
         if self._ds._metadata_updates == "eager":
             self._ds._metadata.refresh_graph(self._ds.registry_iri)
 
-    def _traversable_among(self, portal_iris: Iterable[str]) -> set[str]:
-        """Return the given portals that :meth:`is_traversable` accepts, in one query.
+    def _traversable(self, portals: Iterable[PortalInfo]) -> set[str]:
+        """Return the IRIs of the folded portals that :meth:`is_traversable` accepts.
 
-        A portal whose IRI :func:`holonic.client.validate_iri` rejects is
-        not returned.
+        Reads one query, or none when no portal is :func:`_nameable`. A
+        portal that is not is not returned.
         """
-        from holonic.client import _is_safe_iri
-
-        terms = " ".join(
-            f"<{iri}>" for iri in dict.fromkeys(map(str, portal_iris)) if _is_safe_iri(iri)
-        )
-        if not terms:
+        named = list(dict.fromkeys(p.iri for p in portals if _nameable(p)))
+        if not named:
             return set()
-        rows = self._ds.backend.query(Q.TRAVERSABLE_AMONG_TEMPLATE.format(portal_values=terms))
-        return {str(r["portal"]) for r in rows}
+        if len(named) <= _MAX_LISTED_PORTALS:
+            terms = " ".join(f"<{iri}>" for iri in named)
+            blocked = self._ds.backend.query(Q.BLOCKED_AMONG_TEMPLATE.format(portal_values=terms))
+        else:
+            blocked = self._ds.backend.query(Q.BLOCKED_PORTALS)
+        return set(named).difference(str(r["portal"]) for r in blocked)
 
     def _portal_classes_among(self, types: Iterable[str]) -> set[str]:
         """Return the given types that a graph states a subclass chain to ``cga:Portal`` for."""
@@ -735,9 +812,9 @@ class PortalRegistry:
         )
 
     def _with_traversability(self, portals: list[PortalInfo]) -> list[PortalInfo]:
-        """Return ``portals`` with ``is_traversable`` set, in one query."""
-        traversable = self._traversable_among(p.iri for p in portals)
-        return [replace(p, is_traversable=p.iri in traversable) for p in portals]
+        """Return the folded ``portals`` with ``is_traversable`` set, in at most one query."""
+        traversable = self._traversable(portals)
+        return [replace(p, is_traversable=_nameable(p) and p.iri in traversable) for p in portals]
 
     def iter_portals_from(
         self,
@@ -873,9 +950,9 @@ class PortalRegistry:
             or self._ds.backend.ask(Q.IS_CLOSED_PORTAL, portal=portal)
         )
 
-    def find_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
-        """Find a direct portal between two holons.  Returns None if none exists."""
-        from holonic.client import _bind_iri, _is_safe_iri
+    def _direct_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
+        """Return the direct portal with the smallest IRI between two holons, or None."""
+        from holonic.client import _bind_iri
 
         rows = self._ds.backend.query(
             Q.FIND_PORTAL_DIRECT,
@@ -883,23 +960,46 @@ class PortalRegistry:
             target=_bind_iri(target_iri, "target_iri"),
         )
         portals = self._folded(rows, source_iri=source_iri, target_iri=target_iri)
-        if not portals:
+        return portals[0] if portals else None
+
+    def _checked(self, portal: PortalInfo) -> PortalInfo:
+        """Return ``portal`` with ``is_traversable`` set by :meth:`is_traversable`."""
+        return replace(portal, is_traversable=_nameable(portal) and self.is_traversable(portal.iri))
+
+    def find_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
+        """Find a direct portal between two holons.  Returns None if none exists."""
+        portal = self._direct_portal(source_iri, target_iri)
+        return None if portal is None else self._checked(portal)
+
+    def find_named_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
+        """Return the portal :meth:`find_portal` returns, or None if none exists.
+
+        Raises :class:`ValueError` if that portal is a blank node, which no
+        query can name.
+
+        .. versionadded:: 0.9.0
+        """
+        portal = self._direct_portal(source_iri, target_iri)
+        if portal is None:
             return None
-        portal = portals[0]
-        return replace(
-            portal, is_traversable=_is_safe_iri(portal.iri) and self.is_traversable(portal.iri)
-        )
+        if not portal.is_traversable:
+            raise ValueError(
+                f"The direct portal from {source_iri} to {target_iri} is a blank node, "
+                "which no query can name"
+            )
+        return self._checked(portal)
 
     def find_traversable_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
         """Find a direct portal between two holons that traversal does not refuse.
 
-        Returns None if every direct portal between the two holons is
-        sealed, marked ``cga:isTraversable false``, or named by an IRI that
+        Returns the one with the smallest IRI, or None if every direct
+        portal between the two holons is sealed, marked
+        ``cga:isTraversable false``, a blank node, or named by an IRI that
         :func:`holonic.client.validate_iri` rejects, or none exists.
 
         .. versionadded:: 0.9.0
         """
-        from holonic.client import _bind_iri, _is_safe_iri
+        from holonic.client import _bind_iri
 
         rows = self._ds.backend.query(
             Q.FIND_PORTALS_DIRECT,
@@ -907,7 +1007,7 @@ class PortalRegistry:
             target=_bind_iri(target_iri, "target_iri"),
         )
         for portal in self._folded(rows, source_iri=source_iri, target_iri=target_iri):
-            if _is_safe_iri(portal.iri) and self.is_traversable(portal.iri):
+            if _nameable(portal) and self.is_traversable(portal.iri):
                 return portal
         return None
 
@@ -923,12 +1023,15 @@ class PortalRegistry:
 
         Returns a list of PortalInfo forming a path, or None if unreachable.
         A path never crosses a portal typed ``cga:SealedPortal`` or a
-        subclass of it, or a portal declaring ``cga:isTraversable false``,
-        unless ``include_blocked`` is True. A subclass is recognized when a
+        subclass of it, a portal declaring ``cga:isTraversable false``, a
+        portal that is a blank node, or a portal named by an IRI that
+        :func:`holonic.client.validate_iri` rejects, unless
+        ``include_blocked`` is True. A subclass is recognized when a
         graph in the store states its ``rdfs:subClassOf`` chain.
-        With ``capability``, every portal on the path declares
-        ``cga:servesCapability`` that capability IRI in a graph that
-        states the source and target the path uses. Each portal's
+        With ``capability``, every portal on the path is named by an IRI
+        and declares ``cga:servesCapability`` that capability IRI in a
+        graph that states the source and target the path uses, also with
+        ``include_blocked``. Each portal's
         ``is_traversable`` is False where ``include_blocked`` let the path
         cross a blocked portal.
 
@@ -943,15 +1046,21 @@ class PortalRegistry:
         for r in self._ds.backend.query(Q.PORTAL_CAPABILITIES):
             edge = (str(r["portal"]), str(r["source"]), str(r["target"]))
             served.setdefault(edge, set()).add(str(r["capability"]))
-        rows = self._ds.backend.query(Q.ALL_PORTALS if include_blocked else Q.TRAVERSABLE_PORTALS)
-        adj: dict[str, list[PortalInfo]] = {}
-        for found in self._folded(rows):
-            capabilities = served.get((found.iri, found.source_iri, found.target_iri), set())
-            if wanted is not None and wanted not in capabilities:
-                continue
-            adj.setdefault(found.source_iri, []).append(
-                replace(found, capabilities=tuple(sorted(capabilities)))
+        portals = []
+        for found in self._folded(self._ds.backend.query(Q.ALL_PORTALS)):
+            capabilities = (
+                served.get((found.iri, found.source_iri, found.target_iri), set())
+                if found.is_traversable
+                else set()
             )
+            if wanted is None or wanted in capabilities:
+                portals.append(replace(found, capabilities=tuple(sorted(capabilities))))
+        if not include_blocked:
+            traversable = self._traversable(portals)
+            portals = [p for p in portals if p.is_traversable and p.iri in traversable]
+        adj: dict[str, list[PortalInfo]] = {}
+        for portal in portals:
+            adj.setdefault(portal.source_iri, []).append(portal)
 
         # BFS
         queue: deque[tuple[str, list[PortalInfo]]] = deque([(source_iri, [])])
@@ -962,8 +1071,7 @@ class PortalRegistry:
                 new_path = path + [portal]
                 if portal.target_iri == target_iri:
                     if include_blocked:
-                        traversable = self._traversable_among(p.iri for p in new_path)
-                        return [replace(p, is_traversable=p.iri in traversable) for p in new_path]
+                        return self._with_traversability(new_path)
                     return new_path
                 if portal.target_iri not in visited:
                     visited.add(portal.target_iri)

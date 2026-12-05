@@ -138,7 +138,7 @@ class PortalInfo(_DictMixin):
     ``is_traversable`` is False for a portal that
     :meth:`HolonicDataset.traverse_portal` refuses: one that any graph
     types ``cga:SealedPortal`` or a subclass of it, or marks
-    ``cga:isTraversable false``, or whose IRI
+    ``cga:isTraversable false``, or that is a blank node, or whose IRI
     :func:`holonic.client.validate_iri` rejects.
 
     ``capabilities`` holds the IRIs the portal declares with
@@ -299,6 +299,9 @@ class SealedPortalError(HolonicError, ValueError):
 
     Also raised for a portal of any type that declares
     ``cga:isTraversable false``; ``declared_not_traversable`` is then True.
+    Raised by ``traverse_template`` with ``template=True``, which names the
+    IRI a portal template in the message; ``portal_iri`` then holds the
+    template's IRI.
 
     .. versionadded:: 0.6.0
     .. versionchanged:: 0.8.0
@@ -306,20 +309,33 @@ class SealedPortalError(HolonicError, ValueError):
        handlers are unaffected.
     .. versionchanged:: 0.9.0
        Raised for ``cga:isTraversable false`` and for a subclass of
-       ``cga:SealedPortal``.
+       ``cga:SealedPortal``. Added ``template``.
     """
 
-    def __init__(self, portal_iri: str, *, declared_not_traversable: bool = False):
+    def __init__(
+        self,
+        portal_iri: str,
+        *,
+        declared_not_traversable: bool = False,
+        template: bool = False,
+    ):
         self.portal_iri = portal_iri
         self.declared_not_traversable = declared_not_traversable
+        self.template = template
+        subject = f"Portal template {portal_iri}" if template else f"Portal {portal_iri}"
         if declared_not_traversable:
             message = (
-                f"Portal {portal_iri} declares cga:isTraversable false -- traversal is "
+                f"{subject} declares cga:isTraversable false -- traversal is "
                 f"blocked. Set cga:isTraversable true to enable traversal."
+            )
+        elif template:
+            message = (
+                f"{subject} is sealed -- traversal is explicitly blocked. "
+                f"Remove the type that makes it a cga:SealedPortal to enable traversal."
             )
         else:
             message = (
-                f"Portal {portal_iri} is sealed -- traversal is explicitly blocked. "
+                f"{subject} is sealed -- traversal is explicitly blocked. "
                 f"Reclassify to TransformPortal to enable traversal."
             )
         super().__init__(message)

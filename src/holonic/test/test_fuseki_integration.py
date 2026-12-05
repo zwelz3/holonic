@@ -8,7 +8,10 @@ prior Fuseki test hit ``importorskip`` and skipped).
 They are marked ``integration`` and thus deselected unless ``--integration``
 is passed (see ``conftest.py``). Even with ``--integration``, the module
 skips itself if aiohttp is absent or the server is unreachable, so a
-developer without Docker running never sees a hard failure.
+developer without Docker running never sees a hard failure. With
+``HOLONIC_FUSEKI_REQUIRED=1``, which ``scripts/run_fuseki_integration.py``
+sets after starting the container, an unreachable server or dataset fails
+the tests instead.
 
 Bring a server up the easy way::
 
@@ -37,11 +40,12 @@ from holonic.backends.fuseki_backend import FusekiBackend  # noqa: E402
 
 FUSEKI_URL = os.environ.get("HOLONIC_FUSEKI_URL", "http://localhost:3030")
 # The docker-compose harness pre-creates this in-memory dataset via the
-# container command (`--mem /holonic_itest`), so the suite needs no admin
+# container command (`--mem --update /holonic_itest`), so the suite needs no admin
 # credentials — only anonymous data/query/update endpoints. Point at your
 # own server by exporting HOLONIC_FUSEKI_URL / HOLONIC_FUSEKI_DATASET, but
 # then you must have created the dataset yourself.
 FUSEKI_DATASET = os.environ.get("HOLONIC_FUSEKI_DATASET", "holonic_itest")
+FUSEKI_REQUIRED = os.environ.get("HOLONIC_FUSEKI_REQUIRED") == "1"
 
 
 def _server_reachable(base_url: str) -> bool:
@@ -64,18 +68,20 @@ def _server_reachable(base_url: str) -> bool:
 def _live_dataset():
     """Skip the module unless the server AND the test dataset are live.
 
-    Deliberately avoids the admin API (which requires credentials on the
-    official image); the dataset is expected to already exist. Verifies it
-    by issuing an anonymous ASK against the data endpoint.
+    Deliberately avoids the admin API (which Fuseki's default shiro.ini
+    restricts to localhost); the dataset is expected to already exist.
+    Verifies it by issuing an anonymous ASK against the data endpoint. With
+    ``HOLONIC_FUSEKI_REQUIRED=1`` an unavailable server fails instead.
     """
+    unavailable = pytest.fail if FUSEKI_REQUIRED else pytest.skip
     if not _server_reachable(FUSEKI_URL):
-        pytest.skip(f"no Fuseki server reachable at {FUSEKI_URL}")
+        unavailable(f"no Fuseki server reachable at {FUSEKI_URL}")
 
     probe = FusekiBackend(FUSEKI_URL, dataset=FUSEKI_DATASET)
     try:
         probe.ask("ASK { ?s ?p ?o }")
     except Exception as exc:  # noqa: BLE001 - any failure ⇒ dataset unusable
-        pytest.skip(f"dataset {FUSEKI_DATASET!r} not reachable on {FUSEKI_URL}: {exc}")
+        unavailable(f"dataset {FUSEKI_DATASET!r} not reachable on {FUSEKI_URL}: {exc}")
     return FUSEKI_DATASET
 
 
@@ -233,6 +239,59 @@ class TestFusekiPortalTraversability:
             projected, _ = ds.traverse("urn:holon:src", f"urn:holon:{name}")
             assert len(projected) == 0
 
+    @pytest.mark.parametrize("listed", [0, 10**6])
+    def test_discovery_reports_traversability(self, backend, listed, monkeypatch):
+        """Each query that sets ``is_traversable`` gives rdflib's result (holonic#70)."""
+        import holonic._portals
+        from holonic import HolonicDataset
+        from holonic.test.test_portal import (
+            DIFFERENTLY_BLOCKED,
+            add_differently_blocked_portals,
+        )
+
+        monkeypatch.setattr(holonic._portals, "_MAX_LISTED_PORTALS", listed)
+        ds = HolonicDataset(backend)
+        add_differently_blocked_portals(ds)
+
+        for limit in (None, len(DIFFERENTLY_BLOCKED)):
+            found = ds.find_portals_from("urn:holon:src", limit=limit)
+            assert {str(p.iri): p.is_traversable for p in found} == DIFFERENTLY_BLOCKED
+        path = ds.find_path("urn:holon:src", "urn:holon:sealed-indirect", include_blocked=True)
+        assert [(str(p.iri), p.is_traversable) for p in path] == [
+            ("urn:portal:sealed-indirect", False)
+        ]
+        assert [str(p.iri) for p in ds.find_path("urn:holon:src", "urn:holon:open")] == [
+            "urn:portal:open"
+        ]
+        for portal, traversable in DIFFERENTLY_BLOCKED.items():
+            found = ds.find_portal("urn:holon:src", portal.replace("portal", "holon"))
+            assert found.is_traversable == traversable
+
+    @pytest.mark.parametrize("listed", [0, 10**6])
+    def test_a_blank_node_portal_is_not_traversable(self, backend, listed, monkeypatch):
+        """Jena labels a blank node afresh in each result (holonic#70)."""
+        import holonic._portals
+        from holonic import HolonicDataset
+        from holonic.test.test_portal import add_blank_node_portals, delivered_to_t
+
+        monkeypatch.setattr(holonic._portals, "_MAX_LISTED_PORTALS", listed)
+        ds = HolonicDataset(backend)
+        add_blank_node_portals(ds)
+
+        for limit in (None, 3):
+            found = ds.find_portals_from("urn:holon:s", limit=limit)
+            assert sorted((p.target_iri, p.is_traversable) for p in found) == [
+                ("urn:holon:t", False),
+                ("urn:holon:t", True),
+                ("urn:holon:u", False),
+            ]
+        assert ds.find_path("urn:holon:s", "urn:holon:u") is None
+        path = ds.find_path("urn:holon:s", "urn:holon:u", include_blocked=True)
+        assert [p.is_traversable for p in path] == [False]
+        assert not ds.find_portal("urn:holon:s", "urn:holon:u").is_traversable
+        ds.traverse("urn:holon:s", "urn:holon:t", validate=False)
+        assert delivered_to_t(ds) == {("urn:y", "urn:via", "urn:portal:open")}
+
 
 class TestFusekiPortalTemplates:
     """Template traversal, its provenance, and rollback hold on Fuseki (holonic#60)."""
@@ -268,3 +327,405 @@ class TestFusekiPortalTemplates:
         assert ds.rollback_traversal(activity_into(ds, "urn:holon:run-1")) == 2
         assert graph_triples(ds, "urn:holon:run-1/interior") == set()
         assert len(graph_triples(ds, "urn:holon:run-2/interior")) == 2
+
+
+class TestFusekiSharedLayerRemoval:
+    """remove_holon keeps a layer graph another holon registers on Fuseki (holonic#59)."""
+
+    POLICY = "urn:graph:shared-policy"
+    SHAPES = """
+        @prefix sh: <http://www.w3.org/ns/shacl#> .
+        <urn:shapes:FlowShape> a sh:NodeShape ;
+            sh:targetSubjectsOf <urn:flow> ;
+            sh:property [ sh:path <urn:flow> ; sh:maxCount 1 ] .
+    """
+
+    @pytest.fixture
+    def shared(self, backend):
+        from holonic import HolonicDataset
+
+        ds = HolonicDataset(backend)
+        for name, flows in (("v1", "10"), ("v2", "20, 30")):
+            holon = ds.add_holon(f"urn:holon:{name}", name)
+            ds.add_interior(holon, f"<urn:pump> <urn:flow> {flows} .")
+            ds.add_boundary(holon, self.SHAPES, graph_iri=self.POLICY)
+        return ds
+
+    @staticmethod
+    def _graph_roles(ds, graph_iri):
+        rows = ds.query(f"""
+            SELECT ?o WHERE {{ GRAPH <urn:holarchy:registry> {{
+                <{graph_iri}> <urn:holonic:ontology:graphRole> ?o
+            }} }}
+        """)
+        return {str(r["o"]).removeprefix("urn:holonic:ontology:") for r in rows}
+
+    def test_removing_one_holon_keeps_the_shared_boundary(self, shared):
+        before = len(shared.backend.get_graph(self.POLICY))
+        assert not shared.validate_membrane("urn:holon:v2").conforms
+
+        assert shared.remove_holon("urn:holon:v1")
+
+        assert len(shared.backend.get_graph(self.POLICY)) == before
+        assert not shared.validate_membrane("urn:holon:v2").conforms
+        assert not shared.backend.ask(f"""
+            ASK {{ GRAPH ?g {{ <urn:holon:v1> ?p <{self.POLICY}> }} }}
+        """)
+        assert not shared.backend.graph_exists("urn:holon:v1/interior")
+        assert self._graph_roles(shared, self.POLICY) == {"BoundaryRole"}
+        assert shared.get_graph_metadata(self.POLICY).triple_count == before
+
+    def test_removing_the_last_holon_deletes_the_boundary(self, shared):
+        shared.remove_holon("urn:holon:v1")
+        shared.remove_holon("urn:holon:v2")
+
+        assert not shared.backend.graph_exists(self.POLICY)
+        assert not shared.backend.ask(f"""
+            ASK {{ GRAPH <urn:holarchy:registry> {{ <{self.POLICY}> ?p ?o }} }}
+        """)
+
+    def test_a_role_no_remaining_holon_binds_is_dropped(self, backend):
+        from holonic import HolonicDataset
+
+        ds = HolonicDataset(backend)
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:x")
+        ds.add_boundary("urn:holon:b", "", graph_iri="urn:graph:x")
+        assert self._graph_roles(ds, "urn:graph:x") == {"InteriorRole", "BoundaryRole"}
+
+        ds.remove_holon("urn:holon:a")
+
+        assert len(ds.backend.get_graph("urn:graph:x")) == 1
+        assert self._graph_roles(ds, "urn:graph:x") == {"BoundaryRole"}
+
+
+class TestFusekiCapabilityPortals:
+    """Capability filters on portal discovery and find_path hold on Fuseki (holonic#57)."""
+
+    COPY_ALL = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+
+    @pytest.fixture
+    def capabilities(self, backend):
+        """Two capabilities read from one source holon.
+
+        Review reaches ``work`` in one hop. Assess reaches it in two, through
+        ``hop``, and alone reaches ``side``.
+        """
+        from holonic import HolonicDataset
+
+        ds = HolonicDataset(backend)
+        for name in ("src", "hop", "work", "side"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        for iri, source, target, capability in (
+            ("urn:portal:review", "src", "work", "review"),
+            ("urn:portal:assess-1", "src", "hop", "assess"),
+            ("urn:portal:assess-2", "hop", "work", "assess"),
+            ("urn:portal:assess-side", "src", "side", "assess"),
+        ):
+            ds.add_portal(
+                iri,
+                f"urn:holon:{source}",
+                f"urn:holon:{target}",
+                self.COPY_ALL,
+                extra_ttl=f"<{iri}> cga:servesCapability <urn:cap:{capability}> .",
+            )
+        return ds
+
+    def test_portal_discovery_filters_by_capability(self, capabilities):
+        review = capabilities.find_portals_from("urn:holon:src", capability="urn:cap:review")
+        assess = capabilities.find_portals_from("urn:holon:src", capability="urn:cap:assess")
+        iterated = capabilities.iter_portals_from("urn:holon:src", capability="urn:cap:assess")
+        page = capabilities.find_portals_from(
+            "urn:holon:src", capability="urn:cap:assess", limit=1, offset=1
+        )
+
+        assert [str(p.iri) for p in review] == ["urn:portal:review"]
+        assert sorted(str(p.iri) for p in assess) == [
+            "urn:portal:assess-1",
+            "urn:portal:assess-side",
+        ]
+        assert sorted(str(p.iri) for p in iterated) == [
+            "urn:portal:assess-1",
+            "urn:portal:assess-side",
+        ]
+        assert len(page) == 1
+        assert str(page[0].iri) in {"urn:portal:assess-1", "urn:portal:assess-side"}
+        assert capabilities.find_portals_from("urn:holon:src", capability="urn:cap:none") == []
+
+    def test_find_path_keeps_only_the_capability_portals(self, capabilities):
+        shortest = capabilities.find_path("urn:holon:src", "urn:holon:work")
+        assessed = capabilities.find_path(
+            "urn:holon:src", "urn:holon:work", capability="urn:cap:assess"
+        )
+
+        assert [str(p.iri) for p in shortest] == ["urn:portal:review"]
+        assert [str(p.iri) for p in assessed] == ["urn:portal:assess-1", "urn:portal:assess-2"]
+        assert (
+            capabilities.find_path("urn:holon:src", "urn:holon:side", capability="urn:cap:review")
+            is None
+        )
+        assert (
+            capabilities.find_path("urn:holon:src", "urn:holon:work", capability="urn:cap:none")
+            is None
+        )
+
+    def test_serving_stated_outside_the_declaring_graph_is_ignored(self, capabilities):
+        capabilities.add_interior(
+            "urn:holon:side",
+            "<urn:portal:review> <urn:holonic:ontology:servesCapability> <urn:cap:assess> .",
+        )
+        found = capabilities.find_portals_from("urn:holon:src", capability="urn:cap:assess")
+        path = capabilities.find_path(
+            "urn:holon:src", "urn:holon:work", capability="urn:cap:assess"
+        )
+
+        assert sorted(str(p.iri) for p in found) == [
+            "urn:portal:assess-1",
+            "urn:portal:assess-side",
+        ]
+        assert [str(p.iri) for p in path] == ["urn:portal:assess-1", "urn:portal:assess-2"]
+
+
+class TestFusekiTraversalNamedSpecifications:
+    """rollback_traversal reads the specifications an activity names on Fuseki.
+
+    Rolling back an activity whose portal or template is no longer declared
+    runs ``TRAVERSAL_NAMED_SPECIFICATIONS``, as does rolling back an
+    activity recorded before 0.9.0, for which the query returns no row.
+    """
+
+    AGENT = "urn:agent:test"
+    OTHER_QUERY = "CONSTRUCT { ?r <urn:ex:other> 'x' } WHERE { ?r a <urn:ex:Record> }"
+
+    @pytest.fixture
+    def templated(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_portal import add_template_fixture
+
+        ds = HolonicDataset(backend)
+        add_template_fixture(ds)
+        return ds
+
+    def test_rollback_of_a_removed_portal_removes_nothing(self, templated):
+        from holonic.test.test_portal import TEMPLATE_QUERY, activity_into, graph_triples
+
+        templated.add_portal(
+            "urn:portal:p1", "urn:holon:records", "urn:holon:run-1", TEMPLATE_QUERY
+        )
+        templated.traverse(
+            "urn:holon:records", "urn:holon:run-1", validate=False, agent_iri=self.AGENT
+        )
+        activity = activity_into(templated, "urn:holon:run-1")
+        templated.remove_portal("urn:portal:p1")
+        templated.add_portal(
+            "urn:portal:p2", "urn:holon:records", "urn:holon:run-1", self.OTHER_QUERY
+        )
+        templated.traverse_portal("urn:portal:p2", inject_into="urn:holon:run-1/interior")
+        before = graph_triples(templated, "urn:holon:run-1/interior")
+        assert len(before) == 4
+
+        with pytest.raises(ValueError, match=f"{activity} names specification urn:portal:p1"):
+            templated.rollback_traversal(activity)
+        assert graph_triples(templated, "urn:holon:run-1/interior") == before
+
+    def test_rollback_of_a_removed_template_removes_nothing(self, templated):
+        from holonic.test.test_portal import TEMPLATE, activity_into, graph_triples
+
+        templated.add_portal(
+            "urn:portal:other", "urn:holon:records", "urn:holon:run-1", self.OTHER_QUERY
+        )
+        templated.traverse_template(
+            TEMPLATE, "urn:holon:run-1", validate=False, agent_iri=self.AGENT
+        )
+        activity = activity_into(templated, "urn:holon:run-1")
+        templated.traverse_portal("urn:portal:other", inject_into="urn:holon:run-1/interior")
+        before = graph_triples(templated, "urn:holon:run-1/interior")
+        assert len(before) == 4
+        templated.remove_portal_template(TEMPLATE)
+
+        with pytest.raises(ValueError, match=f"{activity} names specification {TEMPLATE}"):
+            templated.rollback_traversal(activity)
+        assert graph_triples(templated, "urn:holon:run-1/interior") == before
+
+    def test_rollback_of_an_activity_recorded_before_0_9_0(self, templated):
+        from holonic.test.test_portal import PROV, TEMPLATE_QUERY, graph_triples
+
+        templated.add_portal(
+            "urn:portal:p1", "urn:holon:records", "urn:holon:run-1", TEMPLATE_QUERY
+        )
+        templated.traverse("urn:holon:records", "urn:holon:run-1", validate=False)
+        assert len(graph_triples(templated, "urn:holon:run-1/interior")) == 2
+        templated.backend.update(f"""
+            PREFIX prov: <{PROV}>
+            INSERT DATA {{ GRAPH <urn:holon:run-1/context> {{
+                <urn:prov:traversal:legacy> a prov:Activity ;
+                    prov:wasAssociatedWith <{self.AGENT}> ;
+                    prov:used <urn:holon:records> ;
+                    prov:generated <urn:holon:run-1> .
+                <urn:holon:run-1> prov:wasDerivedFrom <urn:holon:records> .
+            }} }}
+        """)
+
+        assert templated.rollback_traversal("urn:prov:traversal:legacy") == 2
+        assert graph_triples(templated, "urn:holon:run-1/interior") == set()
+
+
+class TestFusekiRemoveHolonSharingScope:
+    """Only a holon typed in the registry keeps a shared layer graph on Fuseki (holonic#68)."""
+
+    def test_stray_bindings_keep_nothing_and_policy_goes_with_the_holon(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import (
+            CGA,
+            REGISTRY,
+            TestRemoveHolonSharedLayer,
+            add_stray_bindings_fixture,
+            statements_about,
+        )
+
+        policy = TestRemoveHolonSharedLayer.POLICY
+        ds = HolonicDataset(backend)
+        add_stray_bindings_fixture(ds)
+
+        ds.remove_holon("urn:holon:v1")
+        assert not statements_about(ds, "urn:holon:v1", policy)
+        assert statements_about(ds, "urn:holon:v2", policy) == {(f"{CGA}permitsType", "urn:Kept")}
+        assert not ds.backend.graph_exists("urn:graph:extra")
+
+        ds.remove_holon("urn:holon:v2")
+        assert not ds.backend.graph_exists(policy)
+        assert not statements_about(ds, policy, REGISTRY)
+
+
+class TestFusekiRemoveLayer:
+    """Layer removal keeps a shared graph and deletes an unshared one on Fuseki (holonic#74)."""
+
+    def test_remove_layer_keeps_a_shared_graph_and_deletes_an_unshared_one(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import SHARED_BOUNDARY, add_shared_boundary_fixture, binds
+
+        ds = HolonicDataset(backend)
+        add_shared_boundary_fixture(ds)
+        ds.add_holon("urn:holon:ghost-holder", "Holder")
+        ds.add_interior(
+            "urn:holon:ghost-holder",
+            "<urn:holon:gone> <urn:holonic:ontology:hasBoundary> <urn:graph:x> .",
+        )
+        ds.add_boundary("urn:holon:v2", "", graph_iri="urn:graph:x")
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        ds.add_portal(
+            "urn:portal:kept", "urn:holon:v1", "urn:holon:v2", query, graph_iri=SHARED_BOUNDARY
+        )
+        ds.add_portal(
+            "urn:portal:gone", "urn:holon:v2", "urn:holon:v1", query, graph_iri="urn:graph:x"
+        )
+
+        assert ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY) is False
+        assert [p.iri for p in ds.find_portals_from("urn:holon:v1")] == ["urn:portal:kept"]
+        assert not binds(ds, "urn:holon:v1", SHARED_BOUNDARY)
+        assert not ds.backend.ask(f"ASK {{ GRAPH <{SHARED_BOUNDARY}> {{ <urn:holon:v1> ?p ?o }} }}")
+        assert not ds.validate_membrane("urn:holon:v2").conforms
+
+        assert ds.remove_layer("urn:holon:v2", SHARED_BOUNDARY) is True
+        assert not ds.backend.graph_exists(SHARED_BOUNDARY)
+        assert ds.remove_layer("urn:holon:v2", "urn:graph:x") is True
+        assert not ds.backend.graph_exists("urn:graph:x")
+        assert ds.find_portals_from("urn:holon:v2") == []
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:gone> ?p ?o } }")
+        with pytest.raises(ValueError, match="does not bind"):
+            ds.remove_layer("urn:holon:v2", "urn:graph:x")
+
+    def test_remove_layer_keeps_a_portal_another_graph_declares(self, backend):
+        from holonic import HolonicDataset
+
+        ds = HolonicDataset(backend)
+        for name in ("a", "b"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        for graph_iri in ("urn:holon:a/boundary", "urn:graph:a-extra"):
+            ds.add_boundary("urn:holon:a", "", graph_iri=graph_iri)
+            ds.add_portal(
+                "urn:portal:twice", "urn:holon:a", "urn:holon:b", query, graph_iri=graph_iri
+            )
+        ds.add_portal(
+            "urn:portal:once", "urn:holon:a", "urn:holon:b", query, graph_iri="urn:graph:a-extra"
+        )
+
+        assert ds.remove_layer("urn:holon:a", "urn:graph:a-extra") is True
+        assert [p.iri for p in ds.find_portals_from("urn:holon:a")] == ["urn:portal:twice"]
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:once> ?p ?o } }")
+
+    def test_a_lone_source_statement_keeps_no_registry_mirror(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import add_lone_source_statements_fixture
+
+        ds = HolonicDataset(backend)
+        add_lone_source_statements_fixture(ds)
+
+        assert ds.remove_layer("urn:holon:H1", "urn:graph:D") is True
+        assert ds.find_portals_from("urn:holon:S") == []
+        assert ds.find_portal_templates() == []
+        with pytest.raises(ValueError, match="not found"):
+            ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
+
+    def test_an_untyped_source_and_target_statement_keeps_no_template_mirror(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import CGA, add_lone_source_statements_fixture
+
+        ds = HolonicDataset(backend)
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:tmpl:T2> <{CGA}sourceHolon> <urn:holon:S> ; "
+            f"<{CGA}targetHolon> <urn:holon:run> .",
+        )
+
+        assert ds.remove_layer("urn:holon:H1", "urn:graph:D") is True
+        assert ds.find_portal_templates() == []
+        assert not ds.backend.ask(f"ASK {{ GRAPH <{ds.registry_iri}> {{ <urn:tmpl:T2> ?p ?o }} }}")
+
+    def test_removing_a_layer_graph_removes_the_offering_link_of_its_template(self, backend):
+        from holonic import HolonicDataset
+
+        ds = HolonicDataset(backend)
+        for name in ("A", "O", "S"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior("urn:holon:A", "<urn:z> a <urn:Z> .", graph_iri="urn:graph:D")
+        ds.add_portal_template(
+            "urn:tmpl:T",
+            "urn:holon:O",
+            "urn:holon:S",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+            graph_iri="urn:graph:D",
+        )
+        offers = (
+            f"ASK {{ GRAPH <{ds.registry_iri}> "
+            "{ ?holon <urn:holonic:ontology:offersTemplate> <urn:tmpl:T> } }"
+        )
+        assert ds.backend.ask(offers)
+
+        assert ds.remove_layer("urn:holon:A", "urn:graph:D") is True
+        assert not ds.backend.ask(offers)
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:tmpl:T> ?p ?o } }")
+        assert ds.find_portal_templates() == []
+
+    def test_a_template_type_in_another_deleted_graph_keeps_a_portal_mirror(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import (
+            CGA,
+            SOURCE_AND_TARGET,
+            add_two_deleted_graphs_fixture,
+        )
+
+        ds = HolonicDataset(backend)
+        add_two_deleted_graphs_fixture(
+            ds,
+            "urn:graph:D1",
+            f"<urn:portal:P> a <{CGA}PortalTemplate> ; <{CGA}sourceHolon> <urn:holon:S> .",
+            SOURCE_AND_TARGET,
+        )
+
+        assert ds.remove_holon("urn:holon:H1") is True
+        assert not ds.backend.graph_exists("urn:graph:D2")
+        assert ds.backend.ask(f"ASK {{ GRAPH <{ds.registry_iri}> {{ <urn:portal:P> ?p ?o }} }}")
+        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:portal:P"}

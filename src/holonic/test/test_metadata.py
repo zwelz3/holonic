@@ -3,6 +3,7 @@
 import time
 
 import pytest
+from rdflib import URIRef
 
 from holonic import HolonicDataset, RdflibBackend
 from holonic._metadata import MetadataRefresher, _inventory_iri, _utc_now_iso
@@ -339,6 +340,33 @@ def test_read_returns_none_before_refresh():
 # ══════════════════════════════════════════════════════════════
 # Refresher uses configured registry graph
 # ══════════════════════════════════════════════════════════════
+
+
+def test_forget_graph_deletes_only_the_metadata():
+    ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+    ds.add_holon("urn:holon:h1", "H1")
+    gi = ds.add_interior("urn:holon:h1", "<urn:ex:a> a <urn:ex:Thing> .")
+    registry = ds.backend.dataset.graph(URIRef(ds.registry_iri))
+    before = {(p, o) for p, o in registry.predicate_objects(URIRef(gi))}
+
+    ds._metadata.forget_graph(gi)
+
+    cga = "urn:holonic:ontology:"
+    metadata = {URIRef(cga + name) for name in ("tripleCount", "lastModified", "refreshedAt")}
+    assert {(p, o) for p, o in registry.predicate_objects(URIRef(gi))} == {
+        (p, o) for p, o in before if p not in metadata
+    }
+    assert ds.get_graph_metadata(gi) is None
+    assert ds.backend.ask(f"""
+        PREFIX cga: <urn:holonic:ontology:>
+        ASK {{ GRAPH <{ds.registry_iri}> {{
+            <{gi}> a cga:HolonicGraph ; cga:graphRole cga:InteriorRole .
+            <urn:holon:h1> cga:hasInterior <{gi}> .
+        }} }}
+    """)
+    assert not ds.backend.ask(
+        f"ASK {{ GRAPH <{ds.registry_iri}> {{ ?record <{cga}inGraph> <{gi}> }} }}"
+    )
 
 
 def test_refresher_respects_custom_registry():

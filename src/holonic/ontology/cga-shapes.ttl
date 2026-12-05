@@ -1,5 +1,6 @@
 @prefix cga:    <urn:holonic:ontology:> .
 @prefix sh:     <http://www.w3.org/ns/shacl#> .
+@prefix rdf:    <http://www.w3.org/1999/02/22-rdf-syntax-ns#> .
 @prefix rdfs:   <http://www.w3.org/2000/01/rdf-schema#> .
 @prefix xsd:    <http://www.w3.org/2001/XMLSchema#> .
 @prefix prov:   <http://www.w3.org/ns/prov#> .
@@ -123,6 +124,19 @@ cga:IsTraversableShape a sh:NodeShape ;
     ] ;
     .
 
+# add_portal_template writes the offering link and the template's type to
+# the registry together, so the class check holds in the registry.
+cga:OffersTemplateShape a sh:NodeShape ;
+    sh:targetSubjectsOf cga:offersTemplate ;
+    sh:property [
+        sh:path     cga:offersTemplate ;
+        sh:nodeKind sh:IRI ;
+        sh:class    cga:PortalTemplate ;
+        sh:severity sh:Violation ;
+        sh:message  "offersTemplate must name a node typed cga:PortalTemplate in the validated graph, by IRI."
+    ] ;
+    .
+
 # add_portal_template types a template cga:PortalTemplate directly, so
 # sh:targetClass selects it without rdfs:subClassOf triples.
 cga:PortalTemplateShape a sh:NodeShape ;
@@ -138,9 +152,10 @@ cga:PortalTemplateShape a sh:NodeShape ;
     sh:property [
         sh:path     cga:constructQuery ;
         sh:minCount 1 ;
+        sh:maxCount 1 ;
         sh:datatype xsd:string ;
         sh:severity sh:Violation ;
-        sh:message  "PortalTemplate must have a constructQuery."
+        sh:message  "PortalTemplate must have exactly one constructQuery."
     ] ;
     sh:property [
         sh:path     cga:targetHolon ;
@@ -155,6 +170,12 @@ cga:PortalTemplateShape a sh:NodeShape ;
         sh:in       ( cga:ProjectionRole cga:InteriorRole cga:DatasetRole ) ;
         sh:severity sh:Violation ;
         sh:message  "PortalTemplate sourceLayer must be at most one of cga:ProjectionRole, cga:InteriorRole, or cga:DatasetRole."
+    ] ;
+    sh:property [
+        sh:path     rdf:type ;
+        sh:not      [ sh:in ( cga:Portal cga:TransformPortal cga:IconPortal cga:SealedPortal ) ] ;
+        sh:severity sh:Violation ;
+        sh:message  "PortalTemplate must not be typed a portal (cga:Portal, cga:TransformPortal, cga:IconPortal, or cga:SealedPortal)."
     ] ;
     .
 
@@ -498,11 +519,11 @@ cga:PortalTargetExistsShape a sh:NodeShape ;
     ] ;
     .
 
-# Portal source must exist as a holon in the registry.
+# Portal or template source must exist as a holon in the registry.
 cga:PortalSourceExistsShape a sh:NodeShape ;
-    sh:targetClass cga:Portal ;
+    sh:targetClass cga:Portal , cga:PortalTemplate ;
     sh:sparql [
-        sh:message  "Portal source holon does not exist in the holarchy." ;
+        sh:message  "Portal or template source holon does not exist in the holarchy." ;
         sh:severity sh:Violation ;
         sh:select """
             SELECT $this WHERE {

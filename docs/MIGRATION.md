@@ -120,10 +120,37 @@ removes nothing. Roll back before removing the portal or template.
 `cga:ProjectionPipelineStep`. Under RDFS inference a portal keeps every class
 it had, since `cga:targetHolon` still has the domain `cga:Portal`, except that
 carrying `cga:constructQuery` no longer implies `cga:TransformPortal`.
+`cga:isTraversable` now has the domain `cga:TraversalSpecification`, so
+carrying it no longer implies `cga:Portal` either.
+
+`add_portal_template()` records `<holon> cga:offersTemplate <template>` in the
+registry, a triple no earlier release emitted, and `remove_holon()` removes
+each template IRI the registry records the removed holon as offering. A registry validated against
+`cga-shapes.ttl` reports a `cga:offersTemplate` value that is not an IRI typed
+`cga:PortalTemplate` as a Violation.
 
 Per-run portals can be replaced by portal templates: declare the template once
 with `add_portal_template()` and call `traverse_template(template, target)` in
 each run instead of `add_portal()`, `traverse()`, and `remove_portal()`.
+
+### Removing a layer graph removes the registry mirror of its portals (#74)
+
+`remove_holon()` and the new `remove_layer()` remove the registry mirror of a
+portal or portal template that states its `cga:sourceHolon` in a deleted layer
+graph, unless one remaining graph other than the registry states what discovery
+reads for the mirror's kind. A remaining graph is one the call does not delete:
+`remove_holon()` applies the rule once to all the layer graphs it deletes, so
+the order in which the holon bound them does not change the outcome. A
+template's mirror, which the registry types `cga:PortalTemplate`, is kept by the
+type `cga:PortalTemplate` with its `cga:sourceHolon`. A portal's mirror is kept
+by its `cga:sourceHolon` with its `cga:targetHolon`, while no remaining graph
+types it `cga:PortalTemplate`. A portal between two other holons written with
+`graph_iri` into the removed holon's boundary was found by `find_portals_from()`
+and `find_path()` after the boundary was deleted, through the mirror
+`add_portal()` writes into the registry; it is no longer found. To keep such a
+portal, declare it in a graph that stays, for example the boundary of its source
+holon. A portal also declared in another graph keeps its declarations there and
+its mirror, and triples about a portal in any other graph are not deleted.
 
 ### `cga:sourceLayer` matches the `cga:` terms exactly (#70)
 
@@ -141,13 +168,14 @@ relied on a value of its own to read the whole dataset declares
 ### IRIs containing `|`, `^`, or a backtick are rejected (#70)
 
 `validate_iri()`, and every `add_*` method that validates an IRI, now raise
-`ValueError` for an IRI containing `|`, `^`, a backtick, or a control
-character from U+0000 to U+0020 or U+007F to U+009F. SPARQL and Turtle do not
-allow these characters in an IRI, so a portal stored under such an IRI could
-not be traversed. Percent-encode the character instead (`%7C`, `%5E`, `%60`).
-A portal already stored under such an IRI is returned by discovery with
-`is_traversable` false. `remove_portal()` rejects its IRI too, so delete its
-triples through the store and add the portal again under an encoded IRI.
+`ValueError` for an IRI containing `|`, `^`, a backtick, or a character from
+U+0000 to U+0020 or U+007F to U+009F. SPARQL and Turtle do not allow `|`, `^`,
+the backtick, or a character up to U+0020 in an IRI, so a portal stored under
+such an IRI could not be traversed. Percent-encode the character instead
+(`%7C`, `%5E`, `%60`). A portal already stored under such an IRI is returned
+by discovery with `is_traversable` false, and `find_path()` routes around it.
+`remove_portal()` rejects its IRI too, so delete its triples through the store
+and add the portal again under an encoded IRI.
 
 ### `remove_holon` keeps layer graphs other holons register (#59)
 
@@ -160,10 +188,15 @@ registry typing and metadata, remove every holon that registers it.
 bindings to the graph, its `cga:HolonicGraph` and `cga:graphRole` typing, and
 its metadata records stay in the registry.
 
-The check for another registration reads binding triples in every named graph
-and for any subject, so a binding triple outside the registry (for example in
-an export graph) keeps a layer graph after every holon that registers it is
-removed.
+Another holon registers a graph when a binding triple with that holon as
+subject is stated in any named graph and the registry types that subject
+`cga:Holon`. A binding triple whose subject is not a registered holon, for
+example in an export graph, keeps no graph (#68). From a graph that is kept,
+`remove_holon()` deletes every triple whose subject is the removed holon, so a
+holon recreated under the same IRI does not inherit a `cga:permitsType` or
+`cga:untargetedTypeSeverity` policy from a shared boundary. A graph the holon
+binds with `cga:hasLayer` is removed under the same rules as its other layer
+graphs.
 
 ### `find_path` and `traverse` honor sealed, closed, and icon portals (#58)
 

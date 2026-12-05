@@ -560,13 +560,15 @@ class TraversalEngine:
     def _resolve_direct_portal(self, source_iri: str, target_iri: str) -> PortalInfo:
         """Return a traversable direct portal, else the one ``find_portal`` returns.
 
-        The fallback portal is blocked, so traversing it raises
-        :class:`SealedPortalError`. Raises :class:`ValueError` when no
-        direct portal joins the two holons.
+        Traversing the fallback portal raises :class:`SealedPortalError`
+        when it is blocked, and :class:`ValueError` when
+        :func:`holonic.client.validate_iri` rejects its IRI. Raises
+        :class:`ValueError` when no direct portal joins the two holons, or
+        when the fallback portal is a blank node.
         """
         portal = self._ds._portals.find_traversable_portal(
             source_iri, target_iri
-        ) or self._ds.find_portal(source_iri, target_iri)
+        ) or self._ds._portals.find_named_portal(source_iri, target_iri)
         if portal is None:
             raise ValueError(f"No direct portal from {source_iri} to {target_iri}")
         return portal
@@ -622,11 +624,15 @@ class TraversalEngine:
         Raises:
         ------
         SealedPortalError
-            If every direct portal between the two holons is typed
-            ``cga:SealedPortal`` or a subclass of it, or declares
-            ``cga:isTraversable false``.
+            If every direct portal between the two holons is blocked, a
+            blank node, or named by an IRI that
+            :func:`holonic.client.validate_iri` rejects, and the one
+            ``find_portal`` returns is typed ``cga:SealedPortal`` or a
+            subclass of it, or declares ``cga:isTraversable false``.
         ValueError
-            If no direct portal exists.
+            If no direct portal exists, or if every direct portal is
+            blocked, a blank node, or named by such an IRI and the one
+            ``find_portal`` returns is a blank node or named by such an IRI.
         """
         portal = self._resolve_direct_portal(source_iri, target_iri)
         return self._traverse_via(
@@ -655,7 +661,8 @@ class TraversalEngine:
 
         .. versionadded:: 0.9.0
         """
-        from holonic.client import _validate_iri
+        from holonic.client import _bind_iri, _validate_iri
+        from holonic.model import SealedPortalError
 
         _validate_iri(target_iri, "target_iri")
         template = self._ds._portals.get_portal_template(template_iri)
@@ -663,6 +670,16 @@ class TraversalEngine:
             raise ValueError(
                 f"Portal template {template_iri} not found: no graph types it "
                 "cga:PortalTemplate with a cga:sourceHolon"
+            )
+        template_term = _bind_iri(template_iri, "template_iri")
+        if self._ds.backend.ask(Q.IS_SEALED_PORTAL, portal=template_term):
+            raise SealedPortalError(template_iri, template=True)
+        if self._ds.backend.ask(Q.IS_CLOSED_PORTAL, portal=template_term):
+            raise SealedPortalError(template_iri, declared_not_traversable=True, template=True)
+        if self._ds.backend.ask(Q.IS_ICON_PORTAL, portal=template_term):
+            raise ValueError(
+                f"Portal template {template_iri} is a cga:IconPortal; a template "
+                "carries a CONSTRUCT query and cannot be an icon portal"
             )
         log.debug("traverse_template(%s -> %s)", template_iri, target_iri)
 
@@ -791,11 +808,15 @@ class TraversalEngine:
         Raises:
         ------
         SealedPortalError
-            If every direct portal between the two holons is typed
-            ``cga:SealedPortal`` or a subclass of it, or declares
-            ``cga:isTraversable false``.
+            If every direct portal between the two holons is blocked, a
+            blank node, or named by an IRI that
+            :func:`holonic.client.validate_iri` rejects, and the one
+            ``find_portal`` returns is typed ``cga:SealedPortal`` or a
+            subclass of it, or declares ``cga:isTraversable false``.
         ValueError
-            If no direct portal exists.
+            If no direct portal exists, or if every direct portal is
+            blocked, a blank node, or named by such an IRI and the one
+            ``find_portal`` returns is a blank node or named by such an IRI.
 
         .. versionadded:: 0.6.0
         """

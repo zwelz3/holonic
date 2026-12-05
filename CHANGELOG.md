@@ -86,6 +86,37 @@ All notable changes to this project will be documented in this file.
   `False` for a portal. `find_portal_templates(capability=...)` reads
   `cga:servesCapability` only from a graph that also types the template
   `cga:PortalTemplate` and states its `cga:sourceHolon`.
+- **`remove_layer` unbinds one layer graph from a holon that stays**
+  ([#74](https://github.com/zwelz3/holonic/issues/74), R9.45).
+  `HolonicDataset.remove_layer(holon_iri, graph_iri)` removes each
+  `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`,
+  and `cga:hasLayer` binding from the holon to the graph. It deletes the graph,
+  with its typing, metadata, and class inventory records, when no other
+  registered holon binds it, by the rule `remove_holon` applies, and returns
+  `True`. The registry mirror of a portal or portal template declared in the
+  deleted graph, and the registry's `cga:offersTemplate` triples naming such a
+  template, are removed unless one remaining graph other than the registry
+  states what discovery reads for the mirror's kind, so `find_portals_from`,
+  `find_path`, and `find_portal_templates` no longer return a portal or template
+  whose only declaring graph was deleted. A template's mirror, which the
+  registry types `cga:PortalTemplate`, is kept by the type `cga:PortalTemplate`
+  with its `cga:sourceHolon`. A portal's mirror is kept by its `cga:sourceHolon`
+  with its `cga:targetHolon`, while no remaining graph types it
+  `cga:PortalTemplate`. A remaining graph is one the call does not delete.
+  `remove_holon` applies the rule once to all the layer graphs it deletes, so
+  the order in which the holon bound them does not change which mirrors stay. A
+  statement of the other kind, or a lone `cga:sourceHolon` triple, in another
+  graph does not keep the mirror. After a template's mirror is removed,
+  `find_portals_from` returns the template's IRI as a portal through a graph
+  that states its `cga:sourceHolon` with a `cga:targetHolon`, when no remaining
+  graph types the IRI `cga:PortalTemplate`. The portal's triples in other graphs
+  stay. A graph that another registered holon binds keeps its contents except
+  the triples whose subject is the holon, and loses each `cga:graphRole` value
+  that no remaining binding backs. Those triples include the holon's bindings
+  stated in the graph, so the holon can lose a layer other than the one unbound.
+  The method then returns `False`. It raises `ValueError` when the registry
+  holds no layer binding from the holon to the graph, and records nothing in
+  provenance (D-0.9.0-11).
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
   property has domain `cga:TraversalSpecification`, so it applies to a portal
@@ -110,11 +141,22 @@ All notable changes to this project will be documented in this file.
   `cga:isTraversable false`. `find_path(include_blocked=True)`, `find_portal`,
   `find_portals_from`, and `find_portals_to` set it, so a caller sees which
   hops of a discovered route are blocked. It is also `False` for a portal
-  whose IRI `validate_iri` rejects. It defaults to `True` for a
-  `PortalInfo` built by caller code. Each call of those discovery methods
-  costs one more SELECT, which reads the sealed and closed conditions of the
-  portals the call returns and of no other portal, except `find_portal`,
-  which costs up to two ASK queries (D-0.9.0-9).
+  that is a blank node or whose IRI `validate_iri` rejects. It defaults to
+  `True` for a `PortalInfo` built by caller code. `find_portal` costs up to
+  two ASK queries more. Each call of the other three costs one more SELECT.
+  It reads the sealed and closed conditions of the portals the call returns
+  when those include at most ten distinct portals a query can name, and
+  selects every blocked portal of the store otherwise. A blank-node portal,
+  a portal whose IRI `validate_iri` rejects, and a repeated row do not
+  count toward the ten. `find_path` without `include_blocked` reads
+  `Q.ALL_PORTALS` and one such SELECT over the portals it read, restricted
+  to those serving `capability` when one is given. That is two queries where
+  it read one, and with a `capability` that a portal serves three, with
+  `Q.PORTALS_SERVING_CAPABILITY`, where it read two. It reads no
+  blocked-portal query when none of the portals it counts can be named, so
+  one or two queries. On a store of 400
+  portals out of one hub, `find_path` takes about 200 ms where it took
+  about 520 ms (D-0.9.0-9).
 - **Untargeted-type check in membrane validation**
   ([#50](https://github.com/zwelz3/holonic/issues/50), R3.7, resolves SPEC
   OQ11). SHACL passes a node whose type no boundary shape targets, so a portal
@@ -170,9 +212,71 @@ All notable changes to this project will be documented in this file.
   also exercises a representative holarchy and collects what actually reaches
   the graph, and counts terms referenced by `cga-shapes.ttl`, which do work when
   a *user* writes them even though the library never does.
+- **The Fuseki integration suite runs in CI**
+  ([#73](https://github.com/zwelz3/holonic/issues/73)). The `integration` job
+  in `.github/workflows/ci.yml` runs `pixi run -e py312 test-integration` on
+  every pull request into `main` and every push to `main`.
+  `scripts/run_fuseki_integration.py` starts `docker-compose.fuseki.yml`, runs
+  `pytest --integration -m integration src/holonic/test` with
+  `HOLONIC_FUSEKI_REQUIRED=1`,
+  prints the container log when a test fails, and removes the container. With
+  `HOLONIC_FUSEKI_REQUIRED=1`, an unreachable server or dataset fails the
+  Fuseki tests instead of skipping them. New Fuseki tests cover `remove_holon`
+  on a layer graph two holons register
+  ([#59](https://github.com/zwelz3/holonic/issues/59)), the `capability`
+  filter of `find_portals_from`, `iter_portals_from`, and `find_path`
+  ([#57](https://github.com/zwelz3/holonic/issues/57)), and the
+  `rollback_traversal` paths that run `TRAVERSAL_NAMED_SPECIFICATIONS`. The
+  `test-integration` task lists every module under `src/holonic` as an input,
+  so pixi reruns it after any library change.
 
 ### Fixed
 
+- **A portal template holds one query, honors blocking declarations, and is
+  removed with the holon that offers it**
+  ([#69](https://github.com/zwelz3/holonic/issues/69), R4.7, R9.20).
+  `add_portal_template` raises `ValueError` for an IRI that any graph already
+  types `cga:PortalTemplate`; it appended a second `cga:constructQuery` and
+  `cga:sourceLayer`, and which query ran depended on store order. To change a
+  template, remove it with `remove_portal_template` and declare it again.
+  `add_portal_template` also raises `ValueError` and writes nothing for an IRI
+  that any graph states with `cga:sourceHolon` and `cga:targetHolon`, and
+  `add_portal` does the same for an IRI that any graph types
+  `cga:PortalTemplate`; either declaration made the other resource a template,
+  which removed a working portal from `find_path` and the portal count.
+  `traverse_template` raises `SealedPortalError` for a template that any graph
+  types `cga:SealedPortal` or marks `cga:isTraversable false`, as
+  `traverse_portal` does for a portal, and raises `ValueError` for a template
+  typed `cga:IconPortal`; it injected in each case. `cga:isTraversable` takes
+  the domain `cga:TraversalSpecification` (was `cga:Portal`), and `cga.ttl`
+  states `cga:Portal owl:disjointWith cga:PortalTemplate`.
+  `cga:PortalTemplateShape` reports a second `cga:constructQuery` and a template
+  typed `cga:Portal`, `cga:TransformPortal`, `cga:IconPortal`, or
+  `cga:SealedPortal` as Violations, and `cga:PortalSourceExistsShape` targets
+  templates, with its message now naming both. `COUNT_PORTALS`, which
+  `holarchy_summary` reads, and the portal walks `resolve` follows exclude a
+  template that carries `cga:targetHolon`. The new object property
+  `cga:offersTemplate` (domain `cga:Holon`, range `cga:PortalTemplate`) links a
+  holon to a template it offers. `add_portal_template` writes `<holon_iri>
+  cga:offersTemplate <template>` to the registry, and `cga:OffersTemplateShape`
+  reports a value that is not an IRI typed `cga:PortalTemplate` as a Violation.
+  `remove_holon` removes each template IRI the registry records the removed
+  holon as offering from every graph that holds it, as it already removed a
+  template named by an IRI whose source is the removed holon; removing the
+  offering holon left the template discoverable and traversable.
+  `remove_portal_template` and `remove_holon` delete the `cga:offersTemplate`
+  triples naming a removed template, and `remove_holon` and `remove_layer`
+  delete them with the registry mirror of a template unless one graph other than
+  the registry and the layer graphs the call deletes types it
+  `cga:PortalTemplate` and states its `cga:sourceHolon`; an untyped
+  `cga:sourceHolon` with a `cga:targetHolon` in another graph keeps neither
+  (D-0.9.0-11). With `metadata_updates="eager"`, `remove_holon` deletes the
+  metadata of a graph that held a removed portal or template, holds no triple
+  afterwards, and is bound as a layer by no registered holon, where it recorded
+  a triple count of 0. For a sealed template the `SealedPortalError` message
+  names a portal template and says to remove the type that makes it a
+  `cga:SealedPortal`; the new keyword `template` of `SealedPortalError` selects
+  that text (D-0.9.0-8).
 - **Portal declarations are honored by `find_path` and `traverse`**
   ([#58](https://github.com/zwelz3/holonic/issues/58), R4.5, R9.24).
   `find_path` returned routes through a `cga:SealedPortal` and through a portal
@@ -195,11 +299,12 @@ All notable changes to this project will be documented in this file.
   `find_path` returned a route through a portal typed with a subclass of
   `cga:SealedPortal`, and `traverse` injected through it, while the registry's
   SHACL treated the portal as sealed. A portal typed with a subclass of
-  `cga:IconPortal` raised `ValueError`. `Q.TRAVERSABLE_PORTALS`,
-  `Q.IS_SEALED_PORTAL`, and `Q.IS_ICON_PORTAL` now match the portal's types
-  through `rdfs:subClassOf*`, reading the type and the subclass chain each
-  from any named graph, and require no inference regime on the store. A
-  subclass is recognized only when one named graph states its whole chain.
+  `cga:IconPortal` raised `ValueError`. The query that selects the blocked
+  portals for `find_path` and discovery, `Q.IS_SEALED_PORTAL`, and
+  `Q.IS_ICON_PORTAL` now match the portal's types through
+  `rdfs:subClassOf*`, reading the type and the subclass chain each from any
+  named graph, and require no inference regime on the store. A subclass is
+  recognized only when one named graph states its whole chain.
   The new `cga:IsTraversableShape` in `cga-shapes.ttl` reports a
   `cga:isTraversable` value that is not an `xsd:boolean` as a Violation,
   because only the boolean `false` blocks a portal (D-0.9.0-7).
@@ -217,19 +322,49 @@ All notable changes to this project will be documented in this file.
   Both took the first portal `find_portal` returned, so with a sealed or
   `cga:isTraversable false` portal and an open portal between two holons the
   result depended on which was added first. They now traverse a portal that
-  is neither and raise `SealedPortalError` only when every direct portal is
-  blocked. `find_portal` is unchanged. Each call of `traverse` or `dry_run`
-  costs two ASK queries more where one open portal joins the pair, and two
-  more for each blocked portal the store returns before it (D-0.9.0-9).
-- **`validate_iri` rejects every character RFC 3987 excludes from IRIs**
-  ([#70](https://github.com/zwelz3/holonic/issues/70), R9.41). It accepted
-  `|`, `^`, the backtick, and most control characters, which SPARQL and
-  Turtle do not allow in an IRI. `add_portal` therefore stored a portal that
-  `traverse_portal` could not name in a query, and one such portal made
-  `find_portals_from` raise for every portal it returned. `add_holon`,
-  `add_portal`, `add_portal_template`, and the other methods that validate an
-  IRI now raise `ValueError` for these characters. Discovery returns a portal
-  with such an IRI that another writer stored, with `is_traversable` false.
+  is neither and is not a blank node, and raise `SealedPortalError` only when
+  every direct portal is blocked. `find_portal` is unchanged. Each call of
+  `traverse` or `dry_run` costs two ASK queries more where one open portal
+  joins the pair, and before that portal one more for each sealed portal and
+  two more for each portal marked `cga:isTraversable false` that the store
+  returns (D-0.9.0-9).
+- **Discovery, `find_path`, `traverse`, `dry_run`, `remove_holon`,
+  `holon_neighborhood`, and `find_portal_templates` no longer take a
+  blank-node portal or template for the IRI its identifier spells** ([#70](https://github.com/zwelz3/holonic/issues/70),
+  R4.5, R5.5, R9.20, R9.24). rdflib returns a blank node as its identifier,
+  which has the form of a relative IRI, and several methods compared portals
+  by that string. Where no direct portal between two holons was traversable
+  and `find_portal` returned a blank-node portal, `traverse` and `dry_run`
+  ran the portal named by the blank node's identifier, which can join two
+  other holons, and `rollback_traversal` of an activity recorded before
+  0.9.0 removed that portal's projection. They now raise `ValueError`, and
+  the rollback removes nothing. `remove_holon` removed the portal named by
+  the identifier of a blank-node portal incident to the removed holon, and
+  now removes only the incident portals that are IRIs. `find_path` with a
+  `capability` crossed a portal that serves nothing when a blank-node portal
+  spelled the same served the capability, and with `include_blocked=True`
+  crossed a blank-node portal when an IRI portal spelled the same served it.
+  It now keeps a portal for a `capability` only when the portal is an IRI
+  that `Q.PORTALS_SERVING_CAPABILITY` selects.
+  `holon_neighborhood` and `find_portal_templates` returned one of a
+  blank-node and an IRI portal or template spelled the same, and now return
+  both.
+- **`validate_iri` rejects every character SPARQL and Turtle exclude from an
+  IRI** ([#70](https://github.com/zwelz3/holonic/issues/70), R9.41). It
+  accepted `|`, `^`, the backtick, and the control characters other than NUL,
+  tab, newline, and carriage return. `add_portal` therefore stored a portal
+  whose IRI no SPARQL query can name, and `traverse`, `dry_run`,
+  `traverse_path`, and `remove_portal` failed on that portal with a SPARQL
+  parse error. `validate_iri` now rejects the characters a SPARQL or Turtle
+  `IRIREF` excludes and the controls U+007F to U+009F, and accepts every
+  other character, including some that RFC 3987 excludes from IRIs.
+  `add_holon`, `add_portal`, `add_portal_template`, and the other methods
+  that validate an IRI raise `ValueError` for these characters. A portal with
+  such an IRI that another writer stored is returned by discovery with
+  `is_traversable` false, and `find_path` routes around it unless called
+  with `include_blocked=True`. `traverse` and `dry_run` use another open
+  portal between the pair where one exists, and `traverse_portal` and
+  `remove_portal` raise `ValueError` for its IRI.
 - **`remove_holon` keeps a layer graph another holon registers**
   ([#59](https://github.com/zwelz3/holonic/issues/59), R9.20). A graph can be
   registered on several holons, for example one boundary passed by IRI to
@@ -240,6 +375,29 @@ All notable changes to this project will be documented in this file.
   holon's binding. A kept graph loses a `cga:graphRole` value that no
   remaining holon's binding backs. With `metadata_updates="eager"`, the
   metadata of each surviving graph that held a removed portal is refreshed.
+- **`remove_holon` keeps a layer graph only for a registered holon**
+  ([#68](https://github.com/zwelz3/holonic/issues/68), R9.20). The sharing
+  check counted a binding triple of any subject in any graph, so a binding
+  stated in another holon's interior, or in the layer graph itself, kept the
+  graph and its registry typing after every holon that registered it was
+  removed. The check now counts a binding only when the registry types its
+  subject `cga:Holon`, and the `cga:graphRole` check uses the same scope.
+  From a kept layer graph, `remove_holon` deletes every triple whose subject
+  is the removed holon, so a holon recreated under the same IRI no longer
+  inherits its `cga:permitsType` policy. A graph bound with `cga:hasLayer` is
+  now removed with the holon's other layer graphs; it was left behind. The
+  keep-or-delete decision is made for every layer graph before any is
+  deleted, so it no longer depends on the order the holon registered its
+  layers (D-0.9.0-6).
+- **`remove_holon` deletes the class inventory records of a deleted layer
+  graph** ([#74](https://github.com/zwelz3/holonic/issues/74), R9.20). The
+  `cga:ClassInstanceCount` records of a deleted graph stayed in the registry
+  after its other metadata was deleted. `remove_holon` and `remove_layer` now
+  release a layer graph through one helper, which deletes them. Both methods
+  also remove the registry mirror of a portal or portal template declared in a
+  deleted graph unless a graph the call does not delete declares it as
+  discovery reads its kind, so a portal between two other holons written only
+  into the removed holon's boundary no longer stays in the registry.
 - **Capabilities are checked on write and matched per portal declaration**
   ([#72](https://github.com/zwelz3/holonic/issues/72), R4.2, R4.6).
   `add_portal` takes `capabilities`, an iterable of IRIs written as
@@ -263,7 +421,9 @@ All notable changes to this project will be documented in this file.
   `ValueError` and writes nothing for a portal IRI a graph already declares
   with another `cga:sourceHolon` or `cga:targetHolon`, so one portal IRI names
   one source and target. `sparql.PORTAL_CAPABILITIES` replaces
-  `sparql.PORTALS_SERVING_CAPABILITY` (D-0.9.0-10).
+  `sparql.PORTALS_SERVING_CAPABILITY` (D-0.9.0-10). `find_path` reads it on
+  every call, so without a `capability` it issues one SELECT query more
+  than the `PortalInfo.is_traversable` entry states.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
   matched severities by suffix and dropped any result it could not classify,
@@ -291,9 +451,15 @@ All notable changes to this project will be documented in this file.
   `splitRationale`, `mergeRationale` and `splitTarget`, each sitting beside
   documented siblings. Now documented; a term nobody but its author can read is
   dead in a second sense. Guarded by `test_every_term_is_documented`.
-
-### Fixed
-
+- **`docker-compose.fuseki.yml` names an image that exists**
+  ([#73](https://github.com/zwelz3/holonic/issues/73)). Docker Hub has no
+  `apache/jena-fuseki` repository, so `pixi run test-integration` failed at
+  `docker compose up`. The file now runs `stain/jena-fuseki:5.1.0`, which
+  packages the Apache Jena Fuseki 5.1.0 binary distribution, and starts
+  `fuseki-server --mem --update /holonic_itest` in place of the image's
+  entrypoint. The image's entrypoint installs a `shiro.ini` that requires
+  admin credentials for the `/data` and `/update` endpoints. Fuseki's default
+  `shiro.ini` leaves dataset endpoints anonymous.
 - **`docs/SPEC.md` reports zero SHACL warnings** (was 11), maturity 99%,
   Requirement subscore 85/85. Open issues gained accountability metadata: OQ6
   a recommendation and owner (and lost a duplicated `status:` line), OQ10 and

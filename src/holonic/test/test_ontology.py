@@ -532,7 +532,7 @@ class TestPortalTemplateShape:
         )
         conforms, _graph, text = self._registry_report(loaded_ds)
         assert not conforms
-        assert "PortalTemplate must have a constructQuery" in text
+        assert "PortalTemplate must have exactly one constructQuery" in text
         assert "PortalTemplate must have exactly one sourceHolon" in text
 
     @pytest.mark.parametrize(
@@ -580,6 +580,64 @@ class TestPortalTemplateShape:
         self._add_template(loaded_ds)
         _conforms, _graph, text = self._registry_report(loaded_ds)
         assert "Portal must have exactly one targetHolon" not in text
+
+    def _violations_on_template(self, report, component):
+        results = set(report.subjects(SH.sourceConstraintComponent, component))
+        return {
+            result
+            for result in results
+            if report.value(result, SH.focusNode) == URIRef("urn:template:t")
+            and report.value(result, SH.resultSeverity) == SH.Violation
+        }
+
+    def test_template_with_two_queries_is_a_violation(self, loaded_ds):
+        second = "CONSTRUCT { ?s a ?o } WHERE { ?s a ?o }"
+        self._add_template(loaded_ds, extra_ttl=f'<urn:template:t> cga:constructQuery "{second}" .')
+        conforms, report, text = self._registry_report(loaded_ds)
+        assert not conforms
+        assert "PortalTemplate must have exactly one constructQuery" in text
+        assert self._violations_on_template(report, SH.MaxCountConstraintComponent)
+
+    @pytest.mark.parametrize(
+        "portal_type", ["Portal", "TransformPortal", "IconPortal", "SealedPortal"]
+    )
+    def test_template_typed_a_portal_is_a_violation(self, loaded_ds, portal_type):
+        self._add_template(loaded_ds, extra_ttl=f"<urn:template:t> a cga:{portal_type} .")
+        conforms, report, text = self._registry_report(loaded_ds)
+        assert not conforms
+        assert "PortalTemplate must not be typed a portal" in text
+        assert self._violations_on_template(report, SH.NotConstraintComponent)
+
+    @pytest.mark.parametrize(
+        "value",
+        [
+            '"urn:template:t"',
+            "<urn:template:missing>",
+            "[ a <urn:holonic:ontology:PortalTemplate> ]",
+        ],
+    )
+    def test_offering_a_non_template_is_a_violation(self, loaded_ds, value):
+        self._add_template(loaded_ds)
+        loaded_ds.backend.parse_into(
+            loaded_ds.registry_iri,
+            f"<urn:holon:offer> <urn:holonic:ontology:offersTemplate> {value} .",
+            "turtle",
+        )
+        conforms, report, text = self._registry_report(loaded_ds)
+        assert not conforms
+        assert "offersTemplate must name a node typed cga:PortalTemplate" in text
+        results = set(report.subjects(SH.focusNode, URIRef("urn:holon:offer")))
+        assert {report.value(r, SH.resultSeverity) for r in results} == {SH.Violation}
+
+    def test_template_whose_source_is_not_a_holon_is_a_violation(self, loaded_ds):
+        loaded_ds.add_holon("urn:holon:offer", "Offering holon")
+        loaded_ds.add_portal_template(
+            "urn:template:t", "urn:holon:offer", "urn:holon:missing", self.QUERY
+        )
+        conforms, report, text = self._registry_report(loaded_ds)
+        assert not conforms
+        assert "source holon does not exist in the holarchy" in text
+        assert self._violations_on_template(report, SH.SPARQLConstraintComponent)
 
 
 XSD_BOOLEAN = "http://www.w3.org/2001/XMLSchema#boolean"
@@ -639,6 +697,9 @@ class TestTraversalSpecificationVocabulary:
             ("sourceHolon", "domain", "urn:holonic:ontology:TraversalSpecification"),
             ("sourceLayer", "domain", "urn:holonic:ontology:TraversalSpecification"),
             ("servesCapability", "domain", "urn:holonic:ontology:TraversalSpecification"),
+            ("isTraversable", "domain", "urn:holonic:ontology:TraversalSpecification"),
+            ("offersTemplate", "domain", "urn:holonic:ontology:Holon"),
+            ("offersTemplate", "range", "urn:holonic:ontology:PortalTemplate"),
         ],
     )
     def test_axiom(self, loaded_ds, subject, predicate, obj):
@@ -646,6 +707,15 @@ class TestTraversalSpecificationVocabulary:
             ASK {{ GRAPH <{CGA_GRAPH}> {{
                 <urn:holonic:ontology:{subject}>
                     <http://www.w3.org/2000/01/rdf-schema#{predicate}> <{obj}> .
+            }} }}
+        """)
+
+    def test_portal_and_template_are_disjoint(self, loaded_ds):
+        assert loaded_ds.backend.ask(f"""
+            ASK {{ GRAPH <{CGA_GRAPH}> {{
+                <urn:holonic:ontology:Portal>
+                    <http://www.w3.org/2002/07/owl#disjointWith>
+                    <urn:holonic:ontology:PortalTemplate> .
             }} }}
         """)
 
