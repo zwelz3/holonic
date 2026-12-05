@@ -819,7 +819,133 @@ class TestRemoveHolonSharingScope:
 
         outcome = remove_after_registering("urn:g1", "urn:g2")
         assert outcome == remove_after_registering("urn:g2", "urn:g1")
-        assert outcome == (False, True, {f"{CGA}BoundaryRole"})
+        assert outcome == (False, False, set())
+
+
+def binding(holon, predicate, graph_iri):
+    return f"<{holon}> <{CGA}{predicate}> <{graph_iri}> ."
+
+
+def add_chained_layer_bindings_fixture(ds, order=(0, 1, 2)):
+    """H1 binds ``urn:graph:D``, ``urn:graph:K``, and ``urn:graph:J``, registered in ``order``.
+
+    D states H2's ``cga:hasContext`` binding to K, K states H3's
+    ``cga:hasProjection`` binding to J, and no other graph binds K or J.
+    """
+    for name in ("H1", "H2", "H3"):
+        ds.add_holon(f"urn:holon:{name}", name)
+    layers = [
+        lambda: ds.add_interior(
+            "urn:holon:H1",
+            binding("urn:holon:H2", "hasContext", "urn:graph:K"),
+            graph_iri="urn:graph:D",
+        ),
+        lambda: ds.add_context(
+            "urn:holon:H1",
+            binding("urn:holon:H3", "hasProjection", "urn:graph:J"),
+            graph_iri="urn:graph:K",
+        ),
+        lambda: ds.add_projection(
+            "urn:holon:H1", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:graph:J"
+        ),
+    ]
+    for index in order:
+        layers[index]()
+
+
+def add_mutual_layer_bindings_fixture(ds):
+    """H1 binds ``urn:graph:K`` and ``urn:graph:J``, each stating a binding to the other.
+
+    K states H2's ``cga:hasProjection`` binding to J, and J states H3's
+    ``cga:hasContext`` binding to K.
+    """
+    for name in ("H1", "H2", "H3"):
+        ds.add_holon(f"urn:holon:{name}", name)
+    ds.add_context(
+        "urn:holon:H1",
+        binding("urn:holon:H2", "hasProjection", "urn:graph:J"),
+        graph_iri="urn:graph:K",
+    )
+    ds.add_projection(
+        "urn:holon:H1",
+        binding("urn:holon:H3", "hasContext", "urn:graph:K"),
+        graph_iri="urn:graph:J",
+    )
+
+
+class TestRemoveHolonIgnoresBindingsInDeletedLayers:
+    """A binding stated in a layer graph the call deletes keeps no graph (#84)."""
+
+    def test_a_graph_bound_only_in_a_deleted_layer_is_deleted(self, ds):
+        for name in ("H1", "H2"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior(
+            "urn:holon:H1",
+            binding("urn:holon:H2", "hasProjection", "urn:graph:K"),
+            graph_iri="urn:graph:D",
+        )
+        ds.add_projection("urn:holon:H1", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:graph:K")
+        assert ds.get_holon("urn:holon:H2").projection_graphs == ["urn:graph:K"]
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert not ds.backend.graph_exists("urn:graph:K")
+        assert not statements_about(ds, "urn:graph:K", REGISTRY)
+        assert ds.get_holon("urn:holon:H2").projection_graphs == []
+
+    @pytest.mark.parametrize("order", list(itertools.permutations(range(3))))
+    def test_a_chain_of_bindings_through_deleted_layers_keeps_no_graph(self, order):
+        ds = HolonicDataset(RdflibBackend())
+        add_chained_layer_bindings_fixture(ds, order)
+
+        ds.remove_holon("urn:holon:H1")
+
+        for graph_iri in ("urn:graph:D", "urn:graph:K", "urn:graph:J"):
+            assert not ds.backend.graph_exists(graph_iri)
+            assert not statements_about(ds, graph_iri, REGISTRY)
+
+    def test_a_binding_in_a_kept_layer_keeps_the_graph(self, ds):
+        for name in ("H1", "H2", "H3"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_boundary(
+            "urn:holon:H1",
+            binding("urn:holon:H3", "hasProjection", "urn:graph:K"),
+            graph_iri="urn:graph:S",
+        )
+        ds.add_boundary("urn:holon:H2", "", graph_iri="urn:graph:S")
+        ds.add_projection("urn:holon:H1", "<urn:s> <urn:p> <urn:o> .", graph_iri="urn:graph:K")
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert ds.backend.graph_exists("urn:graph:S")
+        assert len(ds.backend.get_graph("urn:graph:K")) == 1
+        assert ds.get_holon("urn:holon:H3").projection_graphs == ["urn:graph:K"]
+
+    def test_graphs_that_bind_each_other_are_kept(self, ds):
+        add_mutual_layer_bindings_fixture(ds)
+
+        ds.remove_holon("urn:holon:H1")
+
+        assert ds.get_holon("urn:holon:H2").projection_graphs == ["urn:graph:J"]
+        assert ds.get_holon("urn:holon:H3").context_graphs == ["urn:graph:K"]
+
+    def test_a_role_bound_only_in_a_deleted_layer_is_dropped(self, ds):
+        for name in ("H1", "H2", "H3"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior("urn:holon:H1", "<urn:x> a <urn:T> .", graph_iri="urn:graph:K")
+        ds.add_boundary("urn:holon:H2", "", graph_iri="urn:graph:K")
+        ds.add_context(
+            "urn:holon:H1",
+            binding("urn:holon:H3", "hasInterior", "urn:graph:K"),
+            graph_iri="urn:graph:D",
+        )
+
+        ds.remove_holon("urn:holon:H1")
+
+        roles = {
+            o for p, o in statements_about(ds, "urn:graph:K", REGISTRY) if p == f"{CGA}graphRole"
+        }
+        assert roles == {f"{CGA}BoundaryRole"}
 
 
 class TestRemoveHolonProvenance:
@@ -855,6 +981,22 @@ class TestRemoveHolonProvenance:
         self._traverse_source_to_target(ds)
         ds.remove_holon("urn:holon:src")
         assert self._activity_graphs(ds) == ["urn:holon:dst/context"]
+
+    def test_a_shared_context_keeps_the_activity_and_loses_the_holons_statements(self, ds):
+        self._traverse_source_to_target(ds)
+        ds.add_holon("urn:holon:peer", "peer")
+        ds.add_context("urn:holon:peer", "", graph_iri="urn:holon:dst/context")
+        assert statements_about(ds, "urn:holon:dst", "urn:holon:dst/context")
+
+        ds.remove_holon("urn:holon:dst")
+
+        assert self._activity_graphs(ds) == ["urn:holon:dst/context"]
+        assert ds.backend.ask("""
+            ASK { GRAPH <urn:holon:dst/context> {
+                ?activity <http://www.w3.org/ns/prov#generated> <urn:holon:dst>
+            } }
+        """)
+        assert not statements_about(ds, "urn:holon:dst", "urn:holon:dst/context")
 
 
 SHARED_BOUNDARY = "urn:graph:shared-boundary"

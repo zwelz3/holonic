@@ -25,11 +25,15 @@ cascading cleanup of the registry entry, all four layer graphs,
 graph-typing triples, metadata records, per-holon rollup, and every
 portal where the holon is source or target. Child holons that
 reference the removed holon via `cga:memberOf` are orphaned but
-preserved. Provenance activities are preserved because provenance
-is immutable history. A layer graph that another holon also
-registers keeps its contents; the removed holon's binding to it is
-deleted, with each `cga:graphRole` value no remaining holon's binding
-backs. Idempotent — returns `False` for a
+preserved. Provenance activities in other holons' graphs are
+preserved because provenance is immutable history. The activities in
+the removed holon's own context graph are deleted with that graph, and
+a context graph another holon shares loses the triples whose subject
+is the removed holon; D-0.4.2-2 records both as exceptions. A layer
+graph that another holon also registers keeps its contents; the
+removed holon's binding to it is deleted, with each `cga:graphRole`
+value no remaining holon's binding backs. A binding stated in a layer
+graph the same call deletes keeps no graph. Idempotent — returns `False` for a
 non-existent IRI.
 
 **Layer removal (0.9.0).** `HolonicDataset.remove_layer(holon_iri,

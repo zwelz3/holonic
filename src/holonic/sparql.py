@@ -96,6 +96,26 @@ ASK {
 }
 """
 
+# ``{graphs}`` is the comma-separated list of the graphs whose bindings are
+# ignored: those a removal deletes.
+LAYER_GRAPH_REGISTERED_OUTSIDE_GRAPHS_TEMPLATE = """
+PREFIX cga: <urn:holonic:ontology:>
+
+ASK {{
+    graph ?g {{
+        ?other ?pred ?graph .
+        FILTER(?pred IN (cga:hasInterior, cga:hasBoundary,
+                          cga:hasProjection, cga:hasContext,
+                          cga:hasLayer))
+        FILTER(?other != ?holon)
+    }}
+    FILTER(?g NOT IN ({graphs}))
+    graph ?registry {{
+        ?other a cga:Holon .
+    }}
+}}
+"""
+
 HOLON_BINDS_LAYER_GRAPH = """
 PREFIX cga: <urn:holonic:ontology:>
 

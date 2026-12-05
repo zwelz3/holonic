@@ -806,18 +806,49 @@ class HolonicDataset:
         self._maybe_refresh(graph_iri)
         return graph_iri
 
-    def _layer_graph_registered_elsewhere(self, holon_iri: str, graph_iri: str) -> bool:
+    def _layer_graph_registered_elsewhere(
+        self, holon_iri: str, graph_iri: str, ignoring: Collection[str] = ()
+    ) -> bool:
         """Return whether a registered holon other than ``holon_iri`` binds ``graph_iri``.
 
         A binding counts only when its subject is typed ``cga:Holon`` in
-        the registry; the binding triple may be stated in any graph.
+        the registry; the binding triple may be stated in any graph
+        except those in ``ignoring``.
         """
+        sparql = Q.LAYER_GRAPH_REGISTERED_ELSEWHERE
+        if ignoring:
+            sparql = Q.LAYER_GRAPH_REGISTERED_OUTSIDE_GRAPHS_TEMPLATE.format(
+                graphs=", ".join(_bind_iri(g, "graph_iri").n3() for g in sorted(ignoring))
+            )
         return self.backend.ask(
-            Q.LAYER_GRAPH_REGISTERED_ELSEWHERE,
+            sparql,
             registry=_bind_iri(self.registry_iri, "registry_iri"),
             holon=_bind_iri(holon_iri, "holon_iri"),
             graph=_bind_iri(graph_iri, "graph_iri"),
         )
+
+    def _layer_graphs_kept_on_removal(self, holon_iri: str, layer_graphs: list[str]) -> set[str]:
+        """Return the layer graphs of ``holon_iri`` that its removal keeps.
+
+        A graph is kept when another registered holon binds it through a
+        binding triple stated in a graph the removal keeps: one outside
+        ``layer_graphs``, or a layer graph this method returns. The
+        result is the largest such set, so graphs that bind one another
+        are kept, and it does not depend on the order of ``layer_graphs``.
+        """
+        kept = {g for g in layer_graphs if self._layer_graph_registered_elsewhere(holon_iri, g)}
+        while True:
+            deleted = set(layer_graphs) - kept
+            if not deleted or not kept:
+                return kept
+            still_kept = {
+                g
+                for g in kept
+                if self._layer_graph_registered_elsewhere(holon_iri, g, ignoring=deleted)
+            }
+            if still_kept == kept:
+                return kept
+            kept = still_kept
 
     def _remove_registry_mirrors_declared_only_in(self, graph_iris: Collection[str]) -> None:
         """Remove the registry mirrors that only the graphs ``graph_iris`` back.
@@ -847,10 +878,10 @@ class HolonicDataset:
     def _release_layer_graph(self, holon_iri: str, graph_iri: str, *, keep: bool) -> _LayerRelease:
         """Remove the holon's layer bindings to a graph, and the graph unless ``keep``.
 
-        ``keep`` is the result of :meth:`_layer_graph_registered_elsewhere`
-        for the graph. A deleted graph loses its registry typing,
-        metadata, and class inventory records; the caller removes the
-        registry mirrors it backs first, with
+        ``keep`` says whether the removal keeps the graph, as
+        :meth:`_layer_graphs_kept_on_removal` decides it. A deleted graph
+        loses its registry typing, metadata, and class inventory records;
+        the caller removes the registry mirrors it backs first, with
         :meth:`_remove_registry_mirrors_declared_only_in`. No graph other
         than the registry and ``graph_iri`` changes. A kept graph loses
         the triples whose subject is ``holon_iri``, which include the
@@ -962,7 +993,8 @@ class HolonicDataset:
           graph, which include every traversal that targeted it
         - Triples whose subject is this holon in each layer graph that
           is kept, such as a ``cga:permitsType`` policy in a shared
-          boundary
+          boundary, or the ``prov:wasDerivedFrom`` triple of a traversal
+          into this holon in a shared context graph
         - Graph-typing triples for the deleted layer graphs
           (``cga:HolonicGraph``, ``cga:graphRole`` -- added by 0.3.4
           eager typing)
@@ -1009,9 +1041,11 @@ class HolonicDataset:
           graph under the predicate of that role.
 
         Another holon registers a graph when a binding triple with that
-        holon as subject is stated in any named graph and the registry
-        types that subject ``cga:Holon``. A binding triple whose subject
-        is not a registered holon keeps no graph.
+        holon as subject is stated in a named graph this call does not
+        delete and the registry types that subject ``cga:Holon``. A
+        binding triple stated in a layer graph this call deletes, or
+        whose subject is not a registered holon, keeps no graph. Layer
+        graphs whose bindings keep one another are all kept.
 
         .. versionchanged:: 0.9.0
            Keeps a layer graph that another holon also registers,
@@ -1106,19 +1140,15 @@ class HolonicDataset:
 
             # 4. Decide keep or delete for every layer graph before deleting
             # any: a binding that keeps one graph may be stated in another.
-            kept_graphs = {
-                graph_iri
-                for graph_iri in layer_graphs
-                if self._layer_graph_registered_elsewhere(iri, graph_iri)
-            }
+            kept_graphs = self._layer_graphs_kept_on_removal(iri, layer_graphs)
             self._remove_registry_mirrors_declared_only_in(
                 [graph_iri for graph_iri in layer_graphs if graph_iri not in kept_graphs]
             )
 
-            # 5. Release the kept layer graphs, then delete the others. The
-            # role rule for a kept graph reads bindings that a deleted graph
-            # may hold.
-            for graph_iri in sorted(layer_graphs, key=lambda g: g not in kept_graphs):
+            # 5. Delete the unkept layer graphs, then release the kept ones,
+            # so the role rule for a kept graph does not read a binding
+            # stated in a deleted graph.
+            for graph_iri in sorted(layer_graphs, key=lambda g: g in kept_graphs):
                 release = self._release_layer_graph(iri, graph_iri, keep=graph_iri in kept_graphs)
                 if release.deleted:
                     stale_graphs.discard(graph_iri)
