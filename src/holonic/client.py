@@ -973,8 +973,8 @@ class HolonicDataset:
         - ``cga:memberOf`` triples where OTHER holons reference this
           holon as parent (those children become root-level; they are
           NOT themselves deleted)
-        - Any portals where this holon is the source or target
-          (delegated to :meth:`remove_portal`)
+        - Any portals named by an IRI where this holon is the source or
+          target (delegated to :meth:`remove_portal`)
         - Any portal templates whose source is this holon, and any IRI
           the registry records it as offering (``cga:offersTemplate``),
           from every graph that holds their triples
