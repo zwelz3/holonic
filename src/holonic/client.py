@@ -1708,7 +1708,9 @@ class HolonicDataset:
             ``cga:servesCapability``.
         extra_ttl :
             Additional Turtle appended to the template block, as for
-            :meth:`add_portal`.
+            :meth:`add_portal`. It is not checked, so a second
+            ``cga:constructQuery`` stated in it is written with the
+            template.
         label :
             Human-readable label. Defaults to ``"<source> -> ?"``.
         graph_iri :
