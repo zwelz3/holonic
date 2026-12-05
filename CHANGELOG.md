@@ -149,12 +149,11 @@ All notable changes to this project will be documented in this file.
   selects every blocked portal of the store otherwise. A blank-node portal,
   a portal whose IRI `validate_iri` rejects, and a repeated row do not
   count toward the ten. `find_path` without `include_blocked` reads
-  `Q.ALL_PORTALS` and one such SELECT over the portals it read, restricted
-  to those serving `capability` when one is given. That is two queries where
-  it read one, and with a `capability` that a portal serves three, with
-  `Q.PORTALS_SERVING_CAPABILITY`, where it read two. It reads no
-  blocked-portal query when none of the portals it counts can be named, so
-  one or two queries. On a store of 400
+  `Q.PORTAL_CAPABILITIES`, `Q.ALL_PORTALS`, and one such SELECT over the
+  portals it read, restricted to those serving `capability` when one is
+  given. That is three queries, where it read one without a `capability` and
+  two with one. It reads no blocked-portal query when none of the portals it
+  counts can be named, so two queries then. On a store of 400
   portals out of one hub, `find_path` takes about 200 ms where it took
   about 520 ms (D-0.9.0-9).
 - **Untargeted-type check in membrane validation**
@@ -345,7 +344,8 @@ All notable changes to this project will be documented in this file.
   spelled the same served the capability, and with `include_blocked=True`
   crossed a blank-node portal when an IRI portal spelled the same served it.
   It now keeps a portal for a `capability` only when the portal is an IRI
-  that `Q.PORTALS_SERVING_CAPABILITY` selects.
+  that declares the capability in a graph stating the source and target of
+  the hop.
   `holon_neighborhood` and `find_portal_templates` returned one of a
   blank-node and an IRI portal or template spelled the same, and now return
   both.
@@ -409,21 +409,24 @@ All notable changes to this project will be documented in this file.
   target of a declaration that serves the capability. It filtered by portal
   IRI, so a portal declared twice with different targets crossed both.
   `PortalInfo.capabilities` lists the capability IRIs each portal declares.
-  `find_portals_from` and `find_portals_to` order portals by IRI and apply
-  `limit` and `offset` to portals. A portal with two types took two places in
-  a page and was returned twice. `find_portal` returns the portal with the
-  smallest IRI between the pair. Of several types, a `PortalInfo` reports the
-  smallest that a named graph states as a subclass of `cga:Portal`, else the
-  smallest other than `cga:Portal`, and `None` for a portal typed only
-  `cga:Portal`. Of several labels or queries it reports the smallest, and
-  `traverse`, `traverse_portal`, and `traverse_template` run the smallest
-  query, where they ran the first the store returned. `add_portal` raises
-  `ValueError` and writes nothing for a portal IRI a graph already declares
-  with another `cga:sourceHolon` or `cga:targetHolon`, so one portal IRI names
-  one source and target. `sparql.PORTAL_CAPABILITIES` replaces
-  `sparql.PORTALS_SERVING_CAPABILITY` (D-0.9.0-10). `find_path` reads it on
-  every call, so without a `capability` it issues one SELECT query more
-  than the `PortalInfo.is_traversable` entry states.
+  `find_portals_from` and `find_portals_to` order portals by IRI, with every
+  blank-node portal after every IRI portal, and apply `limit` and `offset` to
+  portals. A portal with two types took two places in a page and was returned
+  twice. `find_portal` returns the portal with the smallest IRI between the
+  pair, and a blank-node portal only when no IRI portal joins the pair. Of
+  several types, a `PortalInfo` reports the smallest that a named graph
+  states as a subclass of `cga:Portal`, else the smallest other than
+  `cga:Portal`, and `None` for a portal typed only `cga:Portal`. Of several
+  labels or queries it reports the smallest, and `traverse`,
+  `traverse_portal`, and `traverse_template` run the smallest query, where
+  they ran the first the store returned. `add_portal` raises `ValueError` and
+  writes nothing when a graph already declares the portal IRI, or the call's
+  `extra_ttl` states it, with another `cga:sourceHolon` or `cga:targetHolon`,
+  so one portal IRI names one source and target.
+  `sparql.PORTAL_CAPABILITIES` replaces `sparql.PORTALS_SERVING_CAPABILITY`
+  (D-0.9.0-10), and `find_path` reads it on every call. A discovery method,
+  or `find_path`, issues one more SELECT, `sparql.PORTAL_CLASSES_AMONG_TEMPLATE`,
+  when a portal it returns has more than one type other than `cga:Portal`.
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`
   matched severities by suffix and dropped any result it could not classify,

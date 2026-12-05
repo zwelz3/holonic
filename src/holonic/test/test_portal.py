@@ -652,6 +652,32 @@ class TestTraversabilityQueryCount:
         assert mixed.find_path("urn:holon:leaf-0", f"urn:holon:leaf-{n}") is None
         assert counts == {"query": 3, "ask": 0}
 
+    def test_find_path_beside_a_portal_with_two_types(self, mixed, monkeypatch):
+        mixed.add_portal(
+            "urn:portal:unrelated",
+            "urn:holon:sink",
+            "urn:holon:hub",
+            COPY_ALL,
+            extra_ttl="<urn:portal:unrelated> a <http://www.w3.org/2002/07/owl#NamedIndividual> .",
+        )
+        counts = count_backend_reads(mixed, monkeypatch)
+        path = mixed.find_path("urn:holon:leaf-0", "urn:holon:leaf-1")
+        assert [str(p.iri) for p in path] == ["urn:portal:hop-0"]
+        assert counts == {"query": 3, "ask": 0}
+
+    def test_find_path_through_a_portal_with_two_types(self, mixed, monkeypatch):
+        mixed.backend.parse_into(
+            "urn:holon:leaf-0/boundary",
+            "<urn:portal:hop-0> a <http://www.w3.org/2002/07/owl#NamedIndividual> .",
+            "turtle",
+        )
+        counts = count_backend_reads(mixed, monkeypatch)
+        path = mixed.find_path("urn:holon:leaf-0", "urn:holon:leaf-1")
+        assert [(str(p.iri), p.portal_type) for p in path] == [
+            ("urn:portal:hop-0", "urn:holonic:ontology:TransformPortal")
+        ]
+        assert counts == {"query": 4, "ask": 0}
+
     def test_find_path_with_a_capability_no_portal_serves(self, mixed, n, monkeypatch):
         counts = count_backend_reads(mixed, monkeypatch)
         assert mixed.find_path("urn:holon:hub", "urn:holon:leaf-0", capability="urn:cap:c") is None
@@ -1397,6 +1423,57 @@ class TestOnePortalIriOnePair:
             holons.add_portal("urn:portal:p", self.SRC, "urn:holon:b", COPY_ALL)
         assert not self.mentions(holons, "<urn:holon:b>")
 
+    @pytest.mark.parametrize(
+        "extra_ttl",
+        [
+            "<urn:portal:p> cga:targetHolon <urn:holon:b> .",
+            "<urn:portal:p> cga:sourceHolon <urn:holon:b> .",
+            "@prefix p: <urn:portal:> .\np:p cga:targetHolon <urn:holon:b> .",
+        ],
+    )
+    def test_extra_ttl_stating_another_endpoint_is_refused(self, holons, extra_ttl):
+        with pytest.raises(ValueError, match="extra_ttl"):
+            holons.add_portal(
+                "urn:portal:p",
+                self.SRC,
+                "urn:holon:a",
+                COPY_ALL,
+                capabilities=["urn:cap:c"],
+                extra_ttl=extra_ttl,
+            )
+        assert not self.mentions(holons, "?o")
+        assert not holons.backend.graph_exists(f"{self.SRC}/boundary")
+        assert holons.find_path(self.SRC, "urn:holon:b", capability="urn:cap:c") is None
+
+    def test_a_repeated_call_whose_extra_ttl_states_another_target_is_refused(self, holons):
+        holons.add_portal("urn:portal:p", self.SRC, "urn:holon:a", COPY_ALL)
+        with pytest.raises(ValueError, match="extra_ttl"):
+            holons.add_portal(
+                "urn:portal:p",
+                self.SRC,
+                "urn:holon:a",
+                COPY_ALL,
+                label="second",
+                extra_ttl="<urn:portal:p> cga:targetHolon <urn:holon:b> .",
+            )
+        assert not self.mentions(holons, "<urn:holon:b>")
+        assert not self.mentions(holons, '"second"')
+        assert [p.target_iri for p in holons.find_portals_from(self.SRC)] == ["urn:holon:a"]
+
+    def test_extra_ttl_restating_the_endpoints_is_accepted(self, holons):
+        holons.add_portal(
+            "urn:portal:p",
+            self.SRC,
+            "urn:holon:a",
+            COPY_ALL,
+            extra_ttl=(
+                "<urn:portal:p> cga:sourceHolon <urn:holon:src> ;"
+                " cga:targetHolon <urn:holon:a> .\n"
+                "<urn:portal:q> cga:targetHolon <urn:holon:b> ."
+            ),
+        )
+        assert [p.target_iri for p in holons.find_portals_from(self.SRC)] == ["urn:holon:a"]
+
     def test_the_same_pair_again_adds_to_the_declaration(self, holons):
         holons.add_portal(
             "urn:portal:p",
@@ -1471,6 +1548,28 @@ class TestPortalTypeOfDiscoveredPortals:
         )
         assert set(map(tuple, self.portal_types(holons).values())) == {("urn:ext:NeuralPortal",)}
 
+    def test_a_chain_split_across_graphs_is_not_followed(self, holons):
+        subclass_of = "<http://www.w3.org/2000/01/rdf-schema#subClassOf>"
+        holons.backend.parse_into(
+            EXT_ONTOLOGY,
+            f"<urn:ext:NeuralPortal> {subclass_of} <{CGA}TransformPortal> .",
+            "turtle",
+        )
+        assert holons.backend.ask(
+            f"ASK {{ GRAPH ?g {{ <{CGA}TransformPortal> {subclass_of} <{CGA}Portal> }} }}"
+        )
+        holons.add_portal(
+            "urn:portal:p",
+            self.SRC,
+            "urn:holon:a",
+            COPY_ALL,
+            portal_type="urn:ext:NeuralPortal",
+            extra_ttl="<urn:portal:p> a <http://www.w3.org/2002/07/owl#NamedIndividual> .",
+        )
+        assert set(map(tuple, self.portal_types(holons).values())) == {
+            ("http://www.w3.org/2002/07/owl#NamedIndividual",)
+        }
+
     def test_without_a_recognized_class_the_smallest_type_is_reported(self, holons):
         holons.add_portal(
             "urn:portal:p",
@@ -1483,6 +1582,19 @@ class TestPortalTypeOfDiscoveredPortals:
         assert set(map(tuple, self.portal_types(holons).values())) == {
             ("http://www.w3.org/2002/07/owl#NamedIndividual",)
         }
+
+
+@pytest.mark.parametrize("method", ["iter_portals_from", "iter_portals_to"])
+def test_the_facade_states_the_portal_info_rule_for_portal_type(method):
+    from holonic import HolonicDataset
+    from holonic._portals import PortalRegistry
+
+    rule = (
+        "``portal_type``, ``label``, and ``construct_query`` are chosen as "
+        ":class:`~holonic.model.PortalInfo` states."
+    )
+    for owner in (HolonicDataset, PortalRegistry):
+        assert rule in " ".join(getattr(owner, method).__doc__.split())
 
 
 class TestTraversalRunsTheReportedQuery:
@@ -1563,6 +1675,44 @@ class TestDiscoveryOrderDoesNotFollowInsertion:
         for portal in reversed(self.PORTALS):
             ds.add_portal(portal, self.SRC, "urn:holon:a", COPY_ALL)
         assert ds.find_portal(self.SRC, "urn:holon:a").iri == self.PORTALS[0]
+
+
+class TestATemplateTakesNoPlaceInAPage:
+    """A template that carries ``cga:targetHolon`` takes no page slot (holonic#72).
+
+    Its IRI sorts before the portal's, so a page that selected it before
+    excluding it would come back empty.
+    """
+
+    S = "urn:holon:s"
+    T = "urn:holon:t"
+
+    @pytest.fixture
+    def stored(self, ds):
+        for holon in (self.S, self.T):
+            ds.add_holon(holon, holon)
+        ds.add_portal_template(
+            "urn:p:0",
+            self.S,
+            self.S,
+            COPY_ALL,
+            capabilities=["urn:cap:c"],
+            extra_ttl=f"<urn:p:0> cga:targetHolon <{self.T}> .",
+        )
+        ds.add_portal("urn:p:1", self.S, self.T, COPY_ALL, capabilities=["urn:cap:c"])
+        return ds
+
+    def test_find_portals_from(self, stored):
+        assert [p.iri for p in stored.find_portals_from(self.S, limit=1)] == ["urn:p:1"]
+        found = stored.find_portals_from(self.S, limit=1, capability="urn:cap:c")
+        assert [p.iri for p in found] == ["urn:p:1"]
+
+    def test_find_portals_to(self, stored):
+        assert [p.iri for p in stored.find_portals_to(self.T, limit=1)] == ["urn:p:1"]
+
+    def test_find_portal(self, stored):
+        assert stored.find_portal(self.S, self.T).iri == "urn:p:1"
+        assert stored._portals.find_traversable_portal(self.S, self.T).iri == "urn:p:1"
 
 
 class TestCapabilitiesComeFromTheDeclaringGraph:
@@ -2997,6 +3147,68 @@ class TestBlankNodePortal:
         assert delivered_to_t(stored) == {("urn:y", "urn:via", "urn:portal:open")}
 
 
+@pytest.mark.parametrize("rows", ["rdflib", "jena"])
+@pytest.mark.parametrize("identifier", ["zzz", None])
+class TestBlankNodePortalsFollowIris:
+    """Discovery orders blank-node portals after every IRI portal (holonic#72).
+
+    SPARQL ``ORDER BY ?portal`` puts every blank node before every IRI.
+    ``identifier`` is the blank node's identifier, or None for one rdflib
+    generates.
+    """
+
+    S = "urn:holon:s"
+    T = "urn:holon:t"
+
+    @pytest.fixture
+    def stored(self, ds, rows, identifier, monkeypatch):
+        """``urn:portal:a`` and a blank-node portal from ``s`` to ``t``, each serving ``urn:cap:c``.
+
+        Another writer stored the blank-node portal.
+        """
+        for holon in (self.S, self.T):
+            ds.add_holon(holon, holon)
+        ds.add_portal("urn:portal:a", self.S, self.T, COPY_ALL, capabilities=["urn:cap:c"])
+        blank = BNode() if identifier is None else BNode(identifier)
+        registry = ds.backend.dataset.graph(URIRef(ds.registry_iri))
+        for predicate, value in (
+            (RDF.type, URIRef(CGA_PORTAL)),
+            (URIRef(f"{CGA}sourceHolon"), URIRef(self.S)),
+            (URIRef(f"{CGA}targetHolon"), URIRef(self.T)),
+            (URIRef(f"{CGA}servesCapability"), URIRef("urn:cap:c")),
+        ):
+            registry.add((blank, predicate, value))
+        if rows == "jena":
+            jena_rows(ds, monkeypatch)
+        return ds
+
+    @staticmethod
+    def named(found):
+        return [p.iri if p.is_traversable else None for p in found]
+
+    def pages(self, method, *args, **kwargs):
+        return [self.named(method(*args, limit=1, offset=n, **kwargs)) for n in range(3)]
+
+    def test_find_portal_returns_the_iri_portal(self, stored):
+        found = stored.find_portal(self.S, self.T)
+        assert (found.iri, found.is_traversable) == ("urn:portal:a", True)
+        assert stored._portals.find_named_portal(self.S, self.T).iri == "urn:portal:a"
+
+    def test_find_portals_from_lists_the_blank_node_last(self, stored):
+        assert self.named(stored.find_portals_from(self.S)) == ["urn:portal:a", None]
+        assert self.pages(stored.find_portals_from, self.S) == [["urn:portal:a"], [None], []]
+
+    def test_find_portals_from_serving_lists_the_blank_node_last(self, stored):
+        found = stored.find_portals_from(self.S, capability="urn:cap:c")
+        assert self.named(found) == ["urn:portal:a", None]
+        pages = self.pages(stored.find_portals_from, self.S, capability="urn:cap:c")
+        assert pages == [["urn:portal:a"], [None], []]
+
+    def test_find_portals_to_lists_the_blank_node_last(self, stored):
+        assert self.named(stored.find_portals_to(self.T)) == ["urn:portal:a", None]
+        assert self.pages(stored.find_portals_to, self.T) == [["urn:portal:a"], [None], []]
+
+
 def add_open_iri_and_sealed_blank_node_spelled_alike(ds, blank_source, blank_target):
     """An open portal named by the relative IRI ``x1`` from ``a`` to ``b``, and a
     sealed blank-node portal with the identifier ``x1`` between the holons
@@ -3074,6 +3286,28 @@ class TestIriSpelledAsABlankNode:
             "urn:holon:a", "urn:holon:c", capability="urn:cap:c", include_blocked=True
         )
         assert found is None
+
+    @pytest.mark.parametrize("blank_first", [True, False])
+    def test_a_blank_hop_beside_the_iri_takes_none_of_its_capabilities(
+        self, ds, blank_first, monkeypatch
+    ):
+        import holonic._portals
+
+        add_open_iri_and_sealed_blank_node_spelled_alike(ds, "a", "b")
+        serves_capability(ds, URIRef("x1"))
+        fold = holonic._portals._portal_infos
+
+        def ordered(rows, **kwargs):
+            found = fold(rows, **kwargs)
+            return sorted(found, key=lambda p: p.is_traversable == blank_first)
+
+        monkeypatch.setattr(holonic._portals, "_portal_infos", ordered)
+        path = ds.find_path(
+            "urn:holon:a", "urn:holon:b", capability="urn:cap:c", include_blocked=True
+        )
+        assert [(str(p.iri), p.is_traversable, p.capabilities) for p in path] == [
+            ("x1", True, ("urn:cap:c",))
+        ]
 
     @pytest.mark.parametrize("blank_first", [True, False])
     def test_find_traversable_portal_returns_the_iri_portal(self, ds, blank_first, monkeypatch):

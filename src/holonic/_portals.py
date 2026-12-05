@@ -87,17 +87,28 @@ def _capability_iris(capabilities: Iterable[str]) -> list[str]:
     return iris
 
 
-def _refuse_non_iri_capabilities(ttl: str) -> None:
-    """Raise ``ValueError`` if ``ttl`` states ``cga:servesCapability`` with a non-IRI value."""
+def _refuse_non_iri_capabilities(written: Graph) -> None:
+    """Raise ``ValueError`` if ``written`` states ``cga:servesCapability`` with a non-IRI value."""
     from holonic.client import CGA
 
-    for subject, value in (
-        Graph().parse(data=ttl, format="turtle").subject_objects(CGA.servesCapability)
-    ):
+    for subject, value in written.subject_objects(CGA.servesCapability):
         if not isinstance(value, URIRef):
             raise ValueError(
                 f"cga:servesCapability of <{subject}> must be an IRI, not {value.n3()}"
             )
+
+
+def _refuse_another_pair(written: Graph, portal_iri: str, source_iri: str, target_iri: str) -> None:
+    """Raise ``ValueError`` if ``written`` states another source or target of ``portal_iri``."""
+    from holonic.client import CGA
+
+    for predicate, endpoint in ((CGA.sourceHolon, source_iri), (CGA.targetHolon, target_iri)):
+        for value in written.objects(URIRef(portal_iri), predicate):
+            if value != URIRef(endpoint):
+                raise ValueError(
+                    f"extra_ttl states {predicate.n3()} {value.n3()} for {portal_iri}, "
+                    "which add_portal declares between the holons passed"
+                )
 
 
 def _paged(query: str, limit: int | None, offset: int | None) -> str:
@@ -158,17 +169,18 @@ def _portal_infos(
     ``label`` and ``construct_query`` take the smallest, ``portal_type``
     takes :func:`_portal_type` of them and ``portal_classes``, and
     ``capabilities`` holds all ``served`` values, sorted. The list is
-    sorted by portal IRI, then source IRI, then target IRI. A blank-node
-    portal is kept apart from an IRI spelled the same and has
-    ``is_traversable`` False; every other portal has True.
+    sorted by portal IRI, then source IRI, then target IRI, with every
+    blank-node portal after every IRI portal. A blank-node portal is kept
+    apart from an IRI spelled the same and has ``is_traversable`` False;
+    every other portal has True.
     """
-    edges: dict[tuple[str, str, str, bool], dict[str, set[str]]] = {}
+    edges: dict[tuple[bool, str, str, str], dict[str, set[str]]] = {}
     for r in rows:
         edge = (
+            _is_blank(r),
             str(r["portal"]),
             source_iri or str(r["source"]),
             target_iri or str(r["target"]),
-            _is_blank(r),
         )
         values = edges.setdefault(edge, {k: set() for k in ("label", "query", "type", "served")})
         for key, column in (
@@ -190,7 +202,7 @@ def _portal_infos(
             capabilities=tuple(sorted(values["served"])),
             is_traversable=not blank,
         )
-        for (portal, source, target, blank), values in sorted(edges.items())
+        for (blank, portal, source, target), values in sorted(edges.items())
     ]
 
 
@@ -220,6 +232,36 @@ def _nameable(portal: PortalInfo) -> bool:
     from holonic.client import _is_safe_iri
 
     return portal.is_traversable and _is_safe_iri(portal.iri)
+
+
+def _edge(portal: PortalInfo) -> tuple[bool, str, str, str]:
+    """Return the key :func:`_portal_infos` folds ``portal`` under."""
+    return (not portal.is_traversable, portal.iri, portal.source_iri, portal.target_iri)
+
+
+def _shortest_path(
+    portals: Iterable[PortalInfo], source_iri: str, target_iri: str
+) -> list[PortalInfo] | None:
+    """Return the fewest ``portals`` leading from ``source_iri`` to ``target_iri``, or None.
+
+    Of several such paths, the one breadth-first search over ``portals``
+    in the given order reaches first.
+    """
+    adj: dict[str, list[PortalInfo]] = {}
+    for portal in portals:
+        adj.setdefault(portal.source_iri, []).append(portal)
+    queue: deque[tuple[str, list[PortalInfo]]] = deque([(source_iri, [])])
+    visited = {source_iri}
+    while queue:
+        current, path = queue.popleft()
+        for portal in adj.get(current, []):
+            new_path = path + [portal]
+            if portal.target_iri == target_iri:
+                return new_path
+            if portal.target_iri not in visited:
+                visited.add(portal.target_iri)
+                queue.append((portal.target_iri, new_path))
+    return None
 
 
 def _template_info(template_iri: str, row: dict) -> PortalTemplateInfo:
@@ -305,9 +347,9 @@ class PortalRegistry:
             If an IRI is unsafe, any graph types ``portal_iri``
             ``cga:PortalTemplate``, a capability is an rdflib ``Literal``
             or ``BNode``, ``extra_ttl`` states ``cga:servesCapability``
-            with a literal or blank node, or a graph already declares
-            ``portal_iri`` with a ``cga:sourceHolon`` other than
-            ``source_iri`` or a ``cga:targetHolon`` other than
+            with a literal or blank node, or ``extra_ttl`` or a graph
+            already declares ``portal_iri`` with a ``cga:sourceHolon``
+            other than ``source_iri`` or a ``cga:targetHolon`` other than
             ``target_iri``. Nothing is written.
 
         A portal already declared between the same two holons gains the
@@ -390,7 +432,9 @@ class PortalRegistry:
 
         if extra_body.strip():
             ttl += extra_body + "\n"
-        _refuse_non_iri_capabilities(ttl)
+        written = Graph().parse(data=ttl, format="turtle")
+        _refuse_non_iri_capabilities(written)
+        _refuse_another_pair(written, portal_iri, source_iri, target_iri)
         if self._ds.backend.ask(
             Q.DECLARED_WITH_OTHER_ENDPOINTS,
             portal=URIRef(portal_iri),
@@ -467,7 +511,7 @@ class PortalRegistry:
         ttl += " .\n"
         if extra_body.strip():
             ttl += extra_body + "\n"
-        _refuse_non_iri_capabilities(ttl)
+        _refuse_non_iri_capabilities(Graph().parse(data=ttl, format="turtle"))
 
         self._ds.backend.parse_into(graph_iri, ttl, "turtle")
         self._ds.backend.parse_into(
@@ -811,6 +855,26 @@ class PortalRegistry:
             portal_classes=self._portal_classes_among(_types_to_classify(rows)),
         )
 
+    def _with_portal_types(
+        self, path: list[PortalInfo], rows: Iterable[dict[str, Any]]
+    ) -> list[PortalInfo]:
+        """Return ``path`` with each ``portal_type`` that :meth:`_folded` gives it from ``rows``.
+
+        ``path`` holds portals as :func:`_portal_infos` folded them, so
+        ``is_traversable`` is False exactly for a blank node. The portal
+        classes are read only among the types of the portals on ``path``.
+        """
+        on_path = {_edge(p) for p in path}
+        typed = {
+            _edge(p): p.portal_type
+            for p in self._folded(
+                r
+                for r in rows
+                if (_is_blank(r), str(r["portal"]), str(r["source"]), str(r["target"])) in on_path
+            )
+        }
+        return [replace(p, portal_type=typed[_edge(p)]) for p in path]
+
     def _with_traversability(self, portals: list[PortalInfo]) -> list[PortalInfo]:
         """Return the folded ``portals`` with ``is_traversable`` set, in at most one query."""
         traversable = self._traversable(portals)
@@ -827,8 +891,9 @@ class PortalRegistry:
         """Yield portals originating from a holon.
 
         Portals are yielded once per portal and target, ordered by portal
-        IRI and then target IRI. ``limit`` and ``offset`` count those
-        portals, not query rows.
+        IRI and then target IRI, with every blank-node portal after every
+        IRI portal. ``limit`` and ``offset`` count those portals, not
+        query rows.
         ``portal_type``, ``label``, and ``construct_query`` are chosen as
         :class:`~holonic.model.PortalInfo` states.
 
@@ -889,8 +954,9 @@ class PortalRegistry:
         """Yield portals targeting a holon.
 
         Portals are yielded once per portal and source, ordered by portal
-        IRI and then source IRI. ``limit`` and ``offset`` count those
-        portals, not query rows.
+        IRI and then source IRI, with every blank-node portal after every
+        IRI portal. ``limit`` and ``offset`` count those portals, not
+        query rows.
         ``portal_type``, ``label``, and ``construct_query`` are chosen as
         :class:`~holonic.model.PortalInfo` states.
 
@@ -951,7 +1017,10 @@ class PortalRegistry:
         )
 
     def _direct_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
-        """Return the direct portal with the smallest IRI between two holons, or None."""
+        """Return the direct portal with the smallest IRI between two holons, or None.
+
+        A blank-node portal is returned only when no IRI portal joins them.
+        """
         from holonic.client import _bind_iri
 
         rows = self._ds.backend.query(
@@ -1046,8 +1115,9 @@ class PortalRegistry:
         for r in self._ds.backend.query(Q.PORTAL_CAPABILITIES):
             edge = (str(r["portal"]), str(r["source"]), str(r["target"]))
             served.setdefault(edge, set()).add(str(r["capability"]))
+        rows = self._ds.backend.query(Q.ALL_PORTALS)
         portals = []
-        for found in self._folded(self._ds.backend.query(Q.ALL_PORTALS)):
+        for found in _portal_infos(rows):
             capabilities = (
                 served.get((found.iri, found.source_iri, found.target_iri), set())
                 if found.is_traversable
@@ -1058,25 +1128,11 @@ class PortalRegistry:
         if not include_blocked:
             traversable = self._traversable(portals)
             portals = [p for p in portals if p.is_traversable and p.iri in traversable]
-        adj: dict[str, list[PortalInfo]] = {}
-        for portal in portals:
-            adj.setdefault(portal.source_iri, []).append(portal)
-
-        # BFS
-        queue: deque[tuple[str, list[PortalInfo]]] = deque([(source_iri, [])])
-        visited = {source_iri}
-        while queue:
-            current, path = queue.popleft()
-            for portal in adj.get(current, []):
-                new_path = path + [portal]
-                if portal.target_iri == target_iri:
-                    if include_blocked:
-                        return self._with_traversability(new_path)
-                    return new_path
-                if portal.target_iri not in visited:
-                    visited.add(portal.target_iri)
-                    queue.append((portal.target_iri, new_path))
-        return None
+        path = _shortest_path(portals, source_iri, target_iri)
+        if path is None:
+            return None
+        path = self._with_portal_types(path, rows)
+        return self._with_traversability(path) if include_blocked else path
 
 
 __all__ = ["PortalRegistry"]

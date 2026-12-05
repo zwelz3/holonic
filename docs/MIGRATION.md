@@ -11,14 +11,16 @@ introduces. Sections are newest-first.
 
 `find_portals_from()`, `iter_portals_from()`, `find_portals_to()`, and
 `iter_portals_to()` return portals ordered by portal IRI, then by the other
-endpoint's IRI, where they returned store order. They return a portal once
+endpoint's IRI, with every blank-node portal after every IRI portal, where
+they returned store order. They return a portal once
 per endpoint: a portal with two types or two labels was returned once per
 combination and took that many places in a page. `limit` and `offset` now
 count portals. A caller that paged with offsets computed against the
 duplicated rows reads different pages.
 
 `find_portal()` returns the portal with the smallest IRI between the pair,
-where it returned the first the store gave. `traverse()` and `dry_run()` take
+and a blank-node portal only when no IRI portal joins the pair, where it
+returned the first the store gave. `traverse()` and `dry_run()` take
 the open portal with the smallest IRI. Each `PortalInfo` reports one type,
 label, and query: the type a named graph states as a subclass of
 `cga:Portal` (the smallest, if several), else the smallest type other than
@@ -26,7 +28,8 @@ label, and query: the type a named graph states as a subclass of
 methods run the smallest CONSTRUCT query a portal or template states.
 
 `add_portal()` raises `ValueError` and writes nothing when a graph already
-declares the portal IRI with another `cga:sourceHolon` or `cga:targetHolon`.
+declares the portal IRI, or the call's `extra_ttl` states it, with another
+`cga:sourceHolon` or `cga:targetHolon`.
 Calling it again with the same source and target still adds the new
 declaration's triples to the existing ones. To move a portal, call
 `remove_portal()` first, or mint a new IRI for the second pair:

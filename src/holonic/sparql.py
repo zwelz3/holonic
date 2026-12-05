@@ -269,8 +269,9 @@ WHERE {
 # capability, so ORDER BY, LIMIT, and OFFSET go in the subquery, where the
 # "#PAGE" comment marks the place of LIMIT and OFFSET. The outer rows come in
 # no guaranteed order; _portals._portal_infos sorts the portals it folds
-# them into. A ?served value comes from a graph that states the same source
-# and target.
+# them into in the subquery's order, which puts every blank node after every
+# IRI. A ?served value comes from a graph that states the same source and
+# target.
 # ──────────────────────────────────────────────────────────────
 
 FIND_PORTALS_FROM = """
@@ -288,7 +289,7 @@ WHERE {
             }
             FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
         }
-        ORDER BY ?portal ?target
+        ORDER BY isBlank(?portal) ?portal ?target
         #PAGE
     }
     GRAPH ?g {
@@ -319,7 +320,7 @@ WHERE {
             }
             FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
         }
-        ORDER BY ?portal ?target
+        ORDER BY isBlank(?portal) ?portal ?target
         #PAGE
     }
     GRAPH ?g {
@@ -378,7 +379,7 @@ WHERE {
             }
             FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
         }
-        ORDER BY ?portal ?source
+        ORDER BY isBlank(?portal) ?portal ?source
         #PAGE
     }
     GRAPH ?g {
@@ -408,7 +409,7 @@ WHERE {
             }
             FILTER NOT EXISTS { GRAPH ?templateIn { ?portal a cga:PortalTemplate } }
         }
-        ORDER BY ?portal
+        ORDER BY isBlank(?portal) ?portal
         #PAGE
     }
     GRAPH ?g {

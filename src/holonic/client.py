@@ -1829,11 +1829,11 @@ class HolonicDataset:
         """Yield portals originating from a holon.
 
         Portals are yielded once per portal and target, ordered by portal
-        IRI and then target IRI. ``limit`` and ``offset`` count those
-        portals, not query rows.
-        Where a portal has several values, ``portal_type`` is the smallest
-        type IRI other than ``cga:Portal``, and ``label`` and
-        ``construct_query`` are the smallest values.
+        IRI and then target IRI, with every blank-node portal after every
+        IRI portal. ``limit`` and ``offset`` count those portals, not
+        query rows.
+        ``portal_type``, ``label``, and ``construct_query`` are chosen as
+        :class:`~holonic.model.PortalInfo` states.
 
         Parameters
         ----------
@@ -1892,11 +1892,11 @@ class HolonicDataset:
         """Yield portals targeting a holon.
 
         Portals are yielded once per portal and source, ordered by portal
-        IRI and then source IRI. ``limit`` and ``offset`` count those
-        portals, not query rows.
-        Where a portal has several values, ``portal_type`` is the smallest
-        type IRI other than ``cga:Portal``, and ``label`` and
-        ``construct_query`` are the smallest values.
+        IRI and then source IRI, with every blank-node portal after every
+        IRI portal. ``limit`` and ``offset`` count those portals, not
+        query rows.
+        ``portal_type``, ``label``, and ``construct_query`` are chosen as
+        :class:`~holonic.model.PortalInfo` states.
 
         Parameters
         ----------

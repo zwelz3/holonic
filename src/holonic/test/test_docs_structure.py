@@ -226,3 +226,22 @@ def test_spec_constrains_items_have_no_comma_inside_parentheses() -> None:
         "which specl splits into malformed components (write 'path (a), path (b)'):\n  "
         + "\n  ".join(offending)
     )
+
+
+_SPARQL_NAME = re.compile(r"`(?:Q|sparql)\.([A-Z][A-Z_]*)`")
+_REPLACED_SPARQL_NAME = re.compile(r"replaces\s+`(?:Q|sparql)\.([A-Z][A-Z_]*)`")
+
+
+@needs_checkout
+def test_newest_changelog_section_names_removed_sparql_queries_only_as_replaced() -> None:
+    """The newest ``CHANGELOG.md`` section names a removed sparql query only as replaced."""
+    import holonic.sparql as Q
+
+    assert ROOT is not None
+    changelog = (ROOT / "CHANGELOG.md").read_text(encoding="utf-8")
+    newest = re.split(r"^## \[", changelog, flags=re.MULTILINE)[1]
+    stale = [name for name in _SPARQL_NAME.findall(newest) if not hasattr(Q, name)]
+    for name in _REPLACED_SPARQL_NAME.findall(newest):
+        if name in stale:
+            stale.remove(name)
+    assert stale == []
