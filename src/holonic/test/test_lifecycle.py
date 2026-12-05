@@ -12,7 +12,7 @@ Covers:
 import itertools
 
 import pytest
-from rdflib import URIRef
+from rdflib import BNode, URIRef
 
 from holonic import HolonicDataset, RdflibBackend
 
@@ -1396,6 +1396,24 @@ class TestRegistryMirrorRule:
 
         assert not ds.backend.graph_exists("urn:graph:D")
         assert (portal, None, None) not in ds.backend.get_graph(ds.registry_iri)
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    def test_a_blank_node_keeps_its_registry_triples(self, ds, removal):
+        for name in ("H1", "S", "run"):
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_interior("urn:holon:H1", "<urn:z> a <urn:Z> .", graph_iri="urn:graph:D")
+        node = BNode()
+        for graph_iri in ("urn:graph:D", ds.registry_iri):
+            graph = ds.backend.dataset.graph(URIRef(graph_iri))
+            graph.add((node, URIRef(f"{CGA}sourceHolon"), URIRef("urn:holon:S")))
+            graph.add((node, URIRef(f"{CGA}targetHolon"), URIRef("urn:holon:run")))
+
+        self.REMOVALS[removal](ds)
+
+        assert (
+            len(list(ds.backend.dataset.graph(URIRef(ds.registry_iri)).triples((node, None, None))))
+            == 2
+        )
 
     @pytest.mark.parametrize("removal", sorted(REMOVALS))
     def test_a_portal_declared_only_in_the_registry_is_kept(self, ds, removal):

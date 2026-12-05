@@ -813,10 +813,10 @@ class HolonicDataset:
         """Remove the registry mirrors that only the graphs ``graph_iris`` back.
 
         ``graph_iris`` are every graph one removal deletes, read before
-        any of them is deleted. Each portal or portal template that states
-        its ``cga:sourceHolon`` in one of them loses its registry mirror,
-        unless one graph that is neither the registry nor in
-        ``graph_iris`` states what discovery reads for the mirror's kind:
+        any of them is deleted. Each portal or portal template named by an
+        IRI that states its ``cga:sourceHolon`` in one of them loses its
+        registry mirror, unless one graph that is neither the registry nor
+        in ``graph_iris`` states what discovery reads for the mirror's kind:
         the type ``cga:PortalTemplate`` with the ``cga:sourceHolon`` for a
         mirror the registry types ``cga:PortalTemplate``, and otherwise the
         ``cga:sourceHolon`` with the ``cga:targetHolon``, provided no graph
