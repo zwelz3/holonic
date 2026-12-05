@@ -7,6 +7,39 @@ introduces. Sections are newest-first.
 
 ## 0.8.x → 0.9.0
 
+### Portal discovery orders by IRI, and a portal IRI names one pair (#72)
+
+`find_portals_from()`, `iter_portals_from()`, `find_portals_to()`, and
+`iter_portals_to()` return portals ordered by portal IRI, then by the other
+endpoint's IRI, where they returned store order. They return a portal once
+per endpoint: a portal with two types or two labels was returned once per
+combination and took that many places in a page. `limit` and `offset` now
+count portals. A caller that paged with offsets computed against the
+duplicated rows reads different pages.
+
+`find_portal()` returns the portal with the smallest IRI between the pair,
+where it returned the first the store gave. `traverse()` and `dry_run()` take
+the open portal with the smallest IRI. Each `PortalInfo` reports one type,
+label, and query: the type a named graph states as a subclass of
+`cga:Portal` (the smallest, if several), else the smallest type other than
+`cga:Portal`, and `None` for a portal typed only `cga:Portal`. The traversal
+methods run the smallest CONSTRUCT query a portal or template states.
+
+`add_portal()` raises `ValueError` and writes nothing when a graph already
+declares the portal IRI with another `cga:sourceHolon` or `cga:targetHolon`.
+Calling it again with the same source and target still adds the new
+declaration's triples to the existing ones. To move a portal, call
+`remove_portal()` first, or mint a new IRI for the second pair:
+
+```python
+ds.remove_portal("urn:portal:p")
+ds.add_portal("urn:portal:p", "urn:holon:src", "urn:holon:b", query)
+```
+
+A store filled by other writers can still declare one portal IRI between
+several pairs. Capability filters then match each declaration on its own
+pair.
+
 ### Subclasses of sealed and icon portals are honored (#71)
 
 A portal typed with a subclass of `cga:SealedPortal` is now blocked as a

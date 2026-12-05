@@ -143,9 +143,12 @@ class PortalInfo(_DictMixin):
 
     ``capabilities`` holds the IRIs the portal declares with
     ``cga:servesCapability`` in a graph that states this source and
-    target, sorted. Where a portal has several values, ``portal_type`` is
-    the smallest type IRI other than ``cga:Portal``, and ``label`` and
-    ``construct_query`` are the smallest values.
+    target, sorted. ``portal_type`` is the smallest type IRI, other than
+    ``cga:Portal``, that a named graph states as a subclass of
+    ``cga:Portal``; else the smallest type IRI other than ``cga:Portal``;
+    and None for a portal typed only ``cga:Portal``. Where a portal has
+    several labels or queries, ``label`` and ``construct_query`` are the
+    smallest, and traversal runs that query.
 
     .. versionchanged:: 0.9.0
        Added ``is_traversable`` and ``capabilities``.

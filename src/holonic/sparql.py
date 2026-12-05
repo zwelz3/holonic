@@ -257,6 +257,18 @@ WHERE {
 }
 """
 
+DECLARED_WITH_OTHER_ENDPOINTS = """
+PREFIX cga: <urn:holonic:ontology:>
+
+ASK {
+    GRAPH ?g {
+        { ?portal cga:sourceHolon ?declared . FILTER(?declared != ?source) }
+        UNION
+        { ?portal cga:targetHolon ?declared . FILTER(?declared != ?target) }
+    }
+}
+"""
+
 # Each portal declaration with the capabilities stated in its graph: one row
 # per portal, source, target, and capability IRI.
 PORTAL_CAPABILITIES = """
@@ -404,6 +416,20 @@ WHERE {{
 }}
 """
 
+# ``.format()``-templated: ``type_values`` is a space-separated list of IRI
+# terms the caller has validated. A type is selected when one graph states
+# its whole rdfs:subClassOf chain to cga:Portal.
+PORTAL_CLASSES_AMONG_TEMPLATE = """
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?type
+WHERE {{
+    VALUES ?type {{ {type_values} }}
+    GRAPH ?axiomsIn {{ ?type rdfs:subClassOf+ cga:Portal }}
+}}
+"""
+
 # ──────────────────────────────────────────────────────────────
 # Portal templates (bound to a target per traversal)
 # ──────────────────────────────────────────────────────────────
@@ -496,16 +522,17 @@ ASK {
 }
 """
 
+# Every CONSTRUCT query a portal or template states; traversal runs the
+# smallest, the one PortalInfo.construct_query reports.
 GET_PORTAL_QUERY = """
 PREFIX cga: <urn:holonic:ontology:>
 
-SELECT ?query
+SELECT DISTINCT ?query
 WHERE {
     graph ?g {
         ?portal cga:constructQuery ?query .
     }
 }
-LIMIT 1
 """
 
 # ──────────────────────────────────────────────────────────────

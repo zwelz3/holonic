@@ -214,6 +214,50 @@ class TestRdflibBackendBindings:
         )
 
 
+class TestBindingReachesASubquery:
+    """A binding applies to its variable inside a subquery that does not project it.
+
+    Both binding paths are checked: rdflib ``initBindings`` and the
+    textual substitution ``FusekiBackend`` sends.
+    """
+
+    FIRST_SUBJECT = """
+        SELECT ?s WHERE {
+            { SELECT ?s WHERE { GRAPH <urn:g:sub> { ?s <urn:ex:p> ?o } } ORDER BY ?s LIMIT 1 }
+        }
+    """
+    ONE_SUBJECT = """
+        ASK {
+            { SELECT (COUNT(?s) AS ?n) WHERE { GRAPH <urn:g:sub> { ?s <urn:ex:p> ?o } } }
+            FILTER(?n = 1)
+        }
+    """
+
+    @pytest.fixture(params=["init_bindings", "substitution"])
+    def run(self, request):
+        from holonic.backends._bindings import substitute_bindings
+
+        backend = RdflibBackend()
+        backend.parse_into(
+            "urn:g:sub",
+            "<urn:ex:a> <urn:ex:p> <urn:ex:x> . <urn:ex:b> <urn:ex:p> <urn:ex:y> .",
+        )
+
+        def run(method, sparql, **bindings):
+            if request.param == "substitution":
+                return getattr(backend, method)(substitute_bindings(sparql, bindings))
+            return getattr(backend, method)(sparql, **bindings)
+
+        return run
+
+    def test_query(self, run):
+        rows = run("query", self.FIRST_SUBJECT, o=URIRef("urn:ex:y"))
+        assert rows == [{"s": "urn:ex:b"}]
+
+    def test_ask(self, run):
+        assert run("ask", self.ONE_SUBJECT, o=URIRef("urn:ex:y"))
+
+
 class TestPreparedQueryCache:
     """P1: identical template strings parse once (cached algebra)."""
 

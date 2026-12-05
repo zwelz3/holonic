@@ -88,16 +88,18 @@ All notable changes to this project will be documented in this file.
   `cga:PortalTemplate` and states its `cga:sourceHolon`.
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
-  property has domain `cga:Portal` and range `cga:Capability`; a portal may
-  serve several capabilities. `find_path`, `find_portals_from`, and
+  property has domain `cga:TraversalSpecification`, so it applies to a portal
+  and to a portal template, and range `cga:Capability`; a portal may serve
+  several capabilities. `find_path`, `find_portals_from`, and
   `iter_portals_from` take a `capability` IRI and then use only the portals
   serving it. `cga:ServesCapabilityShape` in `cga-shapes.ttl` reports a
   literal value as a Violation and a value not typed `cga:Capability` as a
   Warning (D-0.9.0-4). The portal filters read the triple only from a graph
   that also states the portal's `cga:sourceHolon` and `cga:targetHolon`. The
-  library does not run the shape. It applies when a caller validates the registry
-  against `cga-shapes.ttl`, so a literal value written through
-  `add_portal(extra_ttl=...)` is not rejected at write time.
+  library does not run the shape. `add_portal` and `add_portal_template`
+  refuse a literal or blank-node value when they write it (#72); the shape
+  checks values written by other means when a caller validates the registry
+  against `cga-shapes.ttl`.
 - **`traverse_path` takes `capability` and `unscoped_portals_allowed`**
   ([#70](https://github.com/zwelz3/holonic/issues/70), R9.30). It passes
   `capability` to `find_path`, so it traverses only portals serving that
@@ -251,9 +253,16 @@ All notable changes to this project will be documented in this file.
   `PortalInfo.capabilities` lists the capability IRIs each portal declares.
   `find_portals_from` and `find_portals_to` order portals by IRI and apply
   `limit` and `offset` to portals. A portal with two types took two places in
-  a page and was returned twice. Of several types, labels, or queries, a
-  `PortalInfo` reports the smallest type IRI other than `cga:Portal` and the
-  smallest label and query. `sparql.PORTAL_CAPABILITIES` replaces
+  a page and was returned twice. `find_portal` returns the portal with the
+  smallest IRI between the pair. Of several types, a `PortalInfo` reports the
+  smallest that a named graph states as a subclass of `cga:Portal`, else the
+  smallest other than `cga:Portal`, and `None` for a portal typed only
+  `cga:Portal`. Of several labels or queries it reports the smallest, and
+  `traverse`, `traverse_portal`, and `traverse_template` run the smallest
+  query, where they ran the first the store returned. `add_portal` raises
+  `ValueError` and writes nothing for a portal IRI a graph already declares
+  with another `cga:sourceHolon` or `cga:targetHolon`, so one portal IRI names
+  one source and target. `sparql.PORTAL_CAPABILITIES` replaces
   `sparql.PORTALS_SERVING_CAPABILITY` (D-0.9.0-10).
 - **`fail_on_breach` no longer fails open on an unrecognized SHACL severity**
   ([#30](https://github.com/zwelz3/holonic/issues/30)). `_parse_shacl_report`

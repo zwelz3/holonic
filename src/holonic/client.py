@@ -1364,12 +1364,19 @@ class HolonicDataset:
             If ``capabilities`` is a single string.
         ValueError
             If an IRI is unsafe, a capability is an rdflib ``Literal`` or
-            ``BNode``, or ``extra_ttl`` states ``cga:servesCapability``
-            with a literal or blank node. Nothing is written.
+            ``BNode``, ``extra_ttl`` states ``cga:servesCapability``
+            with a literal or blank node, or a graph already declares
+            ``portal_iri`` with a ``cga:sourceHolon`` other than
+            ``source_iri`` or a ``cga:targetHolon`` other than
+            ``target_iri``. Nothing is written.
+
+        A portal already declared between the same two holons gains the
+        triples of the new declaration beside its existing ones.
 
         .. versionchanged:: 0.9.0
            Added ``capabilities``. Refuses a ``cga:servesCapability``
-           value that is not an IRI.
+           value that is not an IRI, and a portal IRI already declared
+           between other holons.
 
         Examples:
         --------
