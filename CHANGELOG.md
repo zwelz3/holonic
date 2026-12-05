@@ -114,7 +114,7 @@ All notable changes to this project will be documented in this file.
   which reads the sealed and closed conditions of the portals the call
   returns when it returns at most ten, and selects every blocked portal of
   the store otherwise. `find_path` without `include_blocked` reads
-  `Q.ALL_PORTALS` and removes the portals `Q.BLOCKED_PORTALS` selects, two
+  `Q.ALL_PORTALS` and one such SELECT over the portals it read, two
   queries where it read one, and takes about 200 ms where it took about
   520 ms on a store of 400 portals out of one hub (D-0.9.0-9).
 - **Untargeted-type check in membrane validation**
