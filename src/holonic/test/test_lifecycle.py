@@ -1085,6 +1085,16 @@ class TestRemoveHolonWithAVariableNameInALayerGraphIri:
 PROV = "http://www.w3.org/ns/prov#"
 
 
+def substitute_bindings_as_fuseki_does(ds, monkeypatch):
+    """Make ``ds.backend`` write each binding into the query text, as ``FusekiBackend`` does."""
+    run = ds.backend._run
+    monkeypatch.setattr(
+        ds.backend,
+        "_run",
+        lambda sparql, bindings: run(substitute_bindings(sparql, bindings), {}),
+    )
+
+
 def traverse_src_to_dst(ds):
     """Add a copy-everything portal from ``urn:holon:src`` to ``urn:holon:dst`` and traverse it."""
     ds.add_portal(
@@ -1144,12 +1154,7 @@ class TestRemoveHolonProvenance:
     @pytest.fixture(params=["init_bindings", "substitution"])
     def ds(self, request, ds, monkeypatch):
         if request.param == "substitution":
-            run = ds.backend._run
-            monkeypatch.setattr(
-                ds.backend,
-                "_run",
-                lambda sparql, bindings: run(substitute_bindings(sparql, bindings), {}),
-            )
+            substitute_bindings_as_fuseki_does(ds, monkeypatch)
         return ds
 
     def _activity_graphs(self, ds):
@@ -1546,6 +1551,68 @@ class TestRemoveLayer:
 
         assert ds.get_holon("urn:holon:h").interior_graphs == []
         assert ds.backend.graph_exists("urn:graph:g3")
+
+
+class TestRemoveLayerProvenance:
+    """A kept graph keeps the unbinding holon's PROV-O statements, as on ``remove_holon``.
+
+    Each test runs with rdflib ``initBindings`` and with the bindings
+    substituted into the query text, as ``FusekiBackend`` binds them.
+    """
+
+    @pytest.fixture(params=["init_bindings", "substitution"])
+    def ds(self, request, ds, monkeypatch):
+        if request.param == "substitution":
+            substitute_bindings_as_fuseki_does(ds, monkeypatch)
+        return ds
+
+    def test_a_shared_context_still_reports_the_traversal(self, ds):
+        add_traversal_from_src_to_dst_fixture(ds)
+        share_the_context_of_dst(ds)
+        before = ds.collect_audit_trail().traversals
+        assert [(str(t.source_iri), str(t.target_iri)) for t in before] == [
+            ("urn:holon:src", "urn:holon:dst")
+        ]
+
+        assert ds.remove_layer("urn:holon:dst", "urn:holon:dst/context") is False
+
+        assert ds.get_holon("urn:holon:dst").context_graphs == []
+        assert ds.collect_audit_trail().traversals == before
+        assert ds.derivation_chain("urn:holon:dst") == ["urn:holon:src"]
+
+    def test_a_kept_graph_loses_every_other_statement_about_the_holon(self, ds):
+        add_shared_boundary_fixture(ds)
+        ds.backend.update(f"""
+            INSERT DATA {{ GRAPH <{SHARED_BOUNDARY}> {{
+                <urn:holon:v1> <{PROV}wasAttributedTo> <urn:agent:a> ;
+                    a <{PROV}Entity> .
+            }} }}
+        """)
+
+        assert ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY) is False
+
+        assert statements_about(ds, "urn:holon:v1", SHARED_BOUNDARY) == {
+            (f"{PROV}wasAttributedTo", "urn:agent:a")
+        }
+
+    def test_the_next_traversal_injects_and_binds_the_context_again(self, ds):
+        add_traversal_from_src_to_dst_fixture(ds)
+        share_the_context_of_dst(ds)
+        ds.remove_layer("urn:holon:dst", "urn:holon:dst/context")
+        assert statements_about(ds, "urn:holon:dst", "urn:holon:dst/context") == {
+            (f"{PROV}wasDerivedFrom", "urn:holon:src")
+        }
+
+        ds.traverse("urn:holon:src", "urn:holon:dst", validate=False, agent_iri="urn:agent:a")
+
+        traversals = ds.collect_audit_trail().traversals
+        assert len(traversals) == 2
+        assert all("no-op" not in str(t.portal_label) for t in traversals)
+        assert ds.get_holon("urn:holon:dst").context_graphs == ["urn:holon:dst/context"]
+        assert {p for p, _ in statements_about(ds, "urn:holon:dst", "urn:holon:dst/context")} == {
+            f"{PROV}wasDerivedFrom",
+            f"{CGA}lastProjectionHash",
+        }
 
 
 LONE_SOURCE_QUERY = "CONSTRUCT { ?r a <urn:Rec> } WHERE { ?r a <urn:Rec> }"

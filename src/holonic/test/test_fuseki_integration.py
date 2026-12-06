@@ -677,6 +677,37 @@ class TestFusekiRemoveHolonProvenance:
         """)
 
 
+class TestFusekiRemoveLayerProvenance:
+    """A shared context graph keeps the unbinding holon's PROV-O statements on Fuseki."""
+
+    def test_the_audit_trail_keeps_the_traversal_and_the_next_traversal_injects(self, backend):
+        from holonic import HolonicDataset
+        from holonic.test.test_lifecycle import (
+            PROV,
+            add_traversal_from_src_to_dst_fixture,
+            share_the_context_of_dst,
+            statements_about,
+        )
+
+        ds = HolonicDataset(backend)
+        add_traversal_from_src_to_dst_fixture(ds)
+        share_the_context_of_dst(ds)
+        before = ds.collect_audit_trail().traversals
+        assert len(before) == 1
+
+        assert ds.remove_layer("urn:holon:dst", "urn:holon:dst/context") is False
+
+        assert ds.collect_audit_trail().traversals == before
+        assert statements_about(ds, "urn:holon:dst", "urn:holon:dst/context") == {
+            (f"{PROV}wasDerivedFrom", "urn:holon:src")
+        }
+        ds.traverse("urn:holon:src", "urn:holon:dst", validate=False, agent_iri="urn:agent:a")
+        traversals = ds.collect_audit_trail().traversals
+        assert len(traversals) == 2
+        assert all("no-op" not in str(t.portal_label) for t in traversals)
+        assert ds.get_holon("urn:holon:dst").context_graphs == ["urn:holon:dst/context"]
+
+
 class TestFusekiRemoveHolonBindingsInDeletedLayers:
     """A binding stated in a layer graph the call deletes keeps no graph on Fuseki (holonic#84)."""
 

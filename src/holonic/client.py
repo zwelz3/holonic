@@ -882,9 +882,7 @@ class HolonicDataset:
             )
         )
 
-    def _release_layer_graph(
-        self, holon_iri: str, graph_iri: str, *, keep: bool, keep_provenance: bool
-    ) -> _LayerRelease:
+    def _release_layer_graph(self, holon_iri: str, graph_iri: str, *, keep: bool) -> _LayerRelease:
         """Remove the holon's layer bindings to a graph, and the graph unless ``keep``.
 
         ``keep`` says whether the removal keeps the graph, as
@@ -893,11 +891,10 @@ class HolonicDataset:
         the caller removes the registry mirrors it backs first, with
         :meth:`_remove_registry_mirrors_declared_only_in`. No graph other
         than the registry and ``graph_iri`` changes. A kept graph loses
-        the triples whose subject is ``holon_iri``, which include the
-        holon's bindings stated in it, except, with ``keep_provenance``,
-        those whose predicate is in the PROV-O namespace. It also loses
-        each layer-registration ``cga:graphRole`` value no other
-        registered holon backs.
+        the triples whose subject is ``holon_iri`` and whose predicate is
+        not in the PROV-O namespace, which include the holon's bindings
+        stated in it. It also loses each layer-registration
+        ``cga:graphRole`` value no other registered holon backs.
         """
         registry = self.registry_iri
         layer_predicates = ", ".join(
@@ -936,28 +933,15 @@ class HolonicDataset:
                 """
             )
             return _LayerRelease(deleted=True, kept_graph_changed=False)
-        if keep_provenance:
-            statement = {
-                "holon_iri": _bind_iri(holon_iri, "holon_iri"),
-                "graph_iri": _bind_iri(graph_iri, "graph_iri"),
-            }
-            kept_graph_changed = self.backend.ask(
-                Q.HOLON_STATED_OUTSIDE_PROV_IN_GRAPH_TEMPLATE.format(**statement)
-            )
-            deletion = Q.DELETE_HOLON_STATEMENTS_OUTSIDE_PROV_TEMPLATE.format(**statement)
-        else:
-            kept_graph_changed = self.backend.ask(
-                Q.HOLON_STATED_IN_GRAPH,
-                holon=_bind_iri(holon_iri, "holon_iri"),
-                graph=_bind_iri(graph_iri, "graph_iri"),
-            )
-            deletion = f"""
-                DELETE WHERE {{
-                    GRAPH <{graph_iri}> {{ <{holon_iri}> ?p ?o . }}
-                }}
-                """
+        statement = {
+            "holon_iri": _bind_iri(holon_iri, "holon_iri"),
+            "graph_iri": _bind_iri(graph_iri, "graph_iri"),
+        }
+        kept_graph_changed = self.backend.ask(
+            Q.HOLON_STATED_OUTSIDE_PROV_IN_GRAPH_TEMPLATE.format(**statement)
+        )
         if kept_graph_changed:
-            self.backend.update(deletion)
+            self.backend.update(Q.DELETE_HOLON_STATEMENTS_OUTSIDE_PROV_TEMPLATE.format(**statement))
         role_of_predicate = " ".join(
             f"(cga:{predicate} cga:{role})" for predicate, role in self._PREDICATE_ROLE_MAP.items()
         )
@@ -1179,9 +1163,7 @@ class HolonicDataset:
             # so the role rule for a kept graph does not read a binding
             # stated in a deleted graph.
             for graph_iri in sorted(layer_graphs, key=lambda g: g in kept_graphs):
-                release = self._release_layer_graph(
-                    iri, graph_iri, keep=graph_iri in kept_graphs, keep_provenance=True
-                )
+                release = self._release_layer_graph(iri, graph_iri, keep=graph_iri in kept_graphs)
                 if release.deleted:
                     stale_graphs.discard(graph_iri)
                 elif release.kept_graph_changed:
@@ -1249,12 +1231,20 @@ class HolonicDataset:
         the portal ``cga:PortalTemplate``. A remaining graph is one other
         than ``graph_iri``. Its triples in other graphs stay. A graph
         another registered holon binds keeps its contents except the
-        triples whose subject is ``holon_iri``, and loses each
-        ``cga:graphRole`` value that no remaining binding backs. The
-        deleted triples include each binding of ``holon_iri`` stated in
-        that graph, so the holon can lose a layer other than
-        ``graph_iri``; that layer's graph stays. Nothing is recorded in
-        provenance.
+        triples whose subject is ``holon_iri`` and whose predicate is not
+        in the PROV-O namespace (``http://www.w3.org/ns/prov#``), and
+        loses each ``cga:graphRole`` value that no remaining binding
+        backs. The deleted triples include each binding of ``holon_iri``
+        stated in that graph, so the holon can lose a layer other than
+        ``graph_iri``; that layer's graph stays. When ``graph_iri`` is
+        ``<holon_iri>/context``, they also include the holon's
+        ``cga:lastProjectionHash``, so the next traversal into the holon
+        with an ``agent_iri`` injects its projection even when it is
+        unchanged, and binds the graph to the holon again. The kept
+        triples include the ``prov:wasDerivedFrom`` triple of a traversal
+        into the holon recorded in that graph, so
+        :meth:`collect_audit_trail` still reports the traversal. Nothing
+        is recorded in provenance.
 
         Args:
             holon_iri: IRI of the holon that keeps existing.
@@ -1270,7 +1260,7 @@ class HolonicDataset:
                 registry need not type ``holon_iri`` ``cga:Holon``.
 
         When ``metadata_updates="eager"``, the metadata of the registry
-        is refreshed, and that of a kept graph that held statements about
+        is refreshed, and that of a kept graph that lost statements about
         the holon.
 
         .. versionadded:: 0.9.0
@@ -1289,9 +1279,7 @@ class HolonicDataset:
             keep = self._layer_graph_registered_elsewhere(holon_iri, graph_iri)
             if not keep:
                 self._remove_registry_mirrors_declared_only_in([graph_iri])
-            release = self._release_layer_graph(
-                holon_iri, graph_iri, keep=keep, keep_provenance=False
-            )
+            release = self._release_layer_graph(holon_iri, graph_iri, keep=keep)
         finally:
             self._metadata_updates = original_mode
         if self._metadata_updates == "eager":
