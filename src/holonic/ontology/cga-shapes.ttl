@@ -5,6 +5,7 @@
 @prefix xsd:    <http://www.w3.org/2001/XMLSchema#> .
 @prefix prov:   <http://www.w3.org/ns/prov#> .
 @prefix schema: <https://schema.org/> .
+@prefix owl:    <http://www.w3.org/2002/07/owl#> .
 
 # ══════════════════════════════════════════════════════════════
 # SHACL Shapes for the CGA Ontology  v0.4.3
@@ -17,6 +18,15 @@
 #   5. Cross-holon constraints (referential integrity)
 #   6. Pipeline shapes (projection pipeline structure)
 # ══════════════════════════════════════════════════════════════
+
+
+# The prefixes the SPARQL-based targets and constraints below use.
+<urn:holonic:ontology:cga-shapes> a owl:Ontology ;
+    sh:declare [
+        sh:prefix    "cga" ;
+        sh:namespace "urn:holonic:ontology:"^^xsd:anyURI
+    ] ;
+    .
 
 
 # ──────────────────────────────────────────────────────────────
@@ -491,6 +501,7 @@ cga:HolonMergeShape a sh:NodeShape ;
 cga:ArchivedHolonShape a sh:NodeShape ;
     sh:target [
         a sh:SPARQLTarget ;
+        sh:prefixes <urn:holonic:ontology:cga-shapes> ;
         sh:select """
             SELECT ?this WHERE {
                 ?this cga:holonStatus cga:Archived .
@@ -515,6 +526,7 @@ cga:ArchivedHolonShape a sh:NodeShape ;
 cga:PortalTargetExistsShape a sh:NodeShape ;
     sh:targetClass cga:Portal ;
     sh:sparql [
+        sh:prefixes <urn:holonic:ontology:cga-shapes> ;
         sh:message  "Portal target holon does not exist in the holarchy." ;
         sh:severity sh:Violation ;
         sh:select """
@@ -530,6 +542,7 @@ cga:PortalTargetExistsShape a sh:NodeShape ;
 cga:PortalSourceExistsShape a sh:NodeShape ;
     sh:targetClass cga:Portal , cga:PortalTemplate ;
     sh:sparql [
+        sh:prefixes <urn:holonic:ontology:cga-shapes> ;
         sh:message  "Portal or template source holon does not exist in the holarchy." ;
         sh:severity sh:Violation ;
         sh:select """
@@ -545,6 +558,7 @@ cga:PortalSourceExistsShape a sh:NodeShape ;
 cga:PortalNotArchivedShape a sh:NodeShape ;
     sh:targetClass cga:Portal ;
     sh:sparql [
+        sh:prefixes <urn:holonic:ontology:cga-shapes> ;
         sh:message  "Active portal targets an archived holon." ;
         sh:severity sh:Warning ;
         sh:select """
@@ -563,6 +577,7 @@ cga:PortalNotArchivedShape a sh:NodeShape ;
 cga:PortalClassificationShape a sh:NodeShape ;
     sh:targetClass cga:Portal ;
     sh:sparql [
+        sh:prefixes <urn:holonic:ontology:cga-shapes> ;
         sh:message  "Portal crosses a data classification boundary." ;
         sh:severity sh:Warning ;
         sh:select """
@@ -581,6 +596,7 @@ cga:PortalClassificationShape a sh:NodeShape ;
 cga:MemberOfTargetShape a sh:NodeShape ;
     sh:targetClass cga:Holon ;
     sh:sparql [
+        sh:prefixes <urn:holonic:ontology:cga-shapes> ;
         sh:message  "memberOf target is not a holon in the holarchy." ;
         sh:severity sh:Warning ;
         sh:select """
@@ -596,6 +612,7 @@ cga:MemberOfTargetShape a sh:NodeShape ;
 cga:SelfMembershipShape a sh:NodeShape ;
     sh:targetClass cga:Holon ;
     sh:sparql [
+        sh:prefixes <urn:holonic:ontology:cga-shapes> ;
         sh:message  "Holon is a member of itself." ;
         sh:severity sh:Violation ;
         sh:select """
@@ -633,6 +650,7 @@ cga:ProjectionPipelineSpecShape a sh:NodeShape ;
 cga:ProjectionPipelineStepShape a sh:NodeShape ;
     sh:targetClass cga:ProjectionPipelineStep ;
     sh:sparql [
+        sh:prefixes <urn:holonic:ontology:cga-shapes> ;
         sh:message  "ProjectionPipelineStep has neither cga:transformName nor cga:constructQuery. A step with no transform does nothing." ;
         sh:severity sh:Warning ;
         sh:select """

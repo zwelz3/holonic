@@ -2404,6 +2404,10 @@ class HolonicDataset:
         against the target's boundary shapes. Nothing is written to the
         dataset.
 
+        Validation applies SPARQL-based targets and runs no SHACL rules, as
+        :meth:`validate_membrane` does, and ``result.focus_node_counts``
+        counts focus nodes in the merged graph.
+
         Useful for CI/CD validation of CONSTRUCT query changes, mapping
         updates, and interactive development.
 
@@ -2431,6 +2435,9 @@ class HolonicDataset:
             If no direct portal exists, or if every direct portal is
             blocked, a blank node, or named by such an IRI and the one
             ``find_portal`` returns is a blank node or named by such an IRI.
+        ShapeTargetError
+            If the targets of one of the target's boundary shapes cannot be
+            evaluated.
 
         .. versionadded:: 0.6.0
         """
@@ -2440,7 +2447,20 @@ class HolonicDataset:
         """Validate a holon's interior(s) against its boundary shape(s).
 
         Collects all cga:hasInterior graphs as data and all cga:hasBoundary
-        graphs as shapes, then runs pyshacl.
+        graphs as shapes, then runs pyshacl with SHACL Advanced Features, so
+        that shapes with SPARQL-based targets (``sh:target``) apply, and
+        without SHACL rules (``sh:rule``), which are ignored with a logged
+        warning. ``result.untargeted`` lists typed interior nodes no shape
+        targets, and ``result.focus_node_counts`` gives each targeted node
+        shape the number of focus nodes its targets select.
+
+        Raises:
+            ShapeTargetError: When the targets of a boundary shape cannot be
+                evaluated.
+
+        .. versionchanged:: 0.9.0
+           Applies SPARQL-based targets, ignores SHACL rules, and fills
+           ``focus_node_counts``.
         """
         return self._membrane.validate_membrane(holon_iri)
 
