@@ -182,6 +182,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_target_that_fails_to_evaluate_raises
   - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_target_without_this_raises_when_it_selects_no_row
   - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_target_that_calls_a_declared_shacl_function_raises
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_target_type_that_calls_a_declared_shacl_function_raises
   - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_deactivated_shape_selects_nothing_and_is_not_evaluated
 
 - R3.8 `MembraneResult.focus_node_counts` MUST give each boundary node shape that is named by an IRI and declares a target, under the shape's IRI, the number of focus nodes its targets select in the validated data, as R3.7 determines them, and `0` when they select none. A property shape, a shape that is a blank node, and a shape that declares no target MUST NOT have an entry. `validate_membrane()` and `dry_run()` MUST fill it, `dry_run()` over the interior merged with the projection.

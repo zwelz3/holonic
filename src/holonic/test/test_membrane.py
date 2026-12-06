@@ -724,6 +724,15 @@ class TestUntargetedTypes:
             "urn:o:2"
         ]
 
+    def test_a_subclass_of_a_permitted_type_is_exempt(self, ds):
+        interior = """
+            @prefix ex: <urn:ex:> .
+            ex:Sub rdfs:subClassOf ex:Other .
+            <urn:o:1> a ex:Sub .
+            """
+        self._target(ds, interior=interior, policy=self.PERMIT_OTHER)
+        assert ds.validate_membrane("urn:holon:tgt").untargeted == []
+
     def test_fail_on_breach_rejects_an_untargeted_injection(self, ds):
         self._target(ds)
         self._portal_from(ds, "<urn:o:1> a <urn:ex:Other> .")
@@ -1044,6 +1053,28 @@ class TestSparqlTargets:
             """
         self._holon(ds, self.NAMELESS, shapes)
         with pytest.raises(ShapeTargetError, match="SHACL function http://example.org/fn#isItem"):
+            ds.validate_membrane("urn:holon:tgt")
+
+    def test_a_target_type_that_calls_a_declared_shacl_function_raises(self, ds):
+        shapes = """
+            @prefix tt: <http://example.org/target#> .
+            tt:isItem a sh:SPARQLFunction ;
+                sh:parameter [ sh:path tt:node ] ;
+                sh:returnType xsd:boolean ;
+                sh:ask "ASK { $node a <urn:ex:Item> }" .
+            tt:Calls a sh:SPARQLTargetType ;
+                rdfs:subClassOf sh:Target ;
+                sh:select "SELECT ?this WHERE { ?this ?p ?o . FILTER(tt:isItem(?this)) }" ;
+                sh:prefixes <urn:tt:> .
+            <urn:tt:> sh:declare [
+                sh:prefix "tt" ; sh:namespace "http://example.org/target#"^^xsd:anyURI
+            ] .
+            <urn:shapes:Calls> a sh:NodeShape ;
+                sh:target [ a tt:Calls ] ;
+                sh:property [ sh:path <urn:ex:name> ; sh:minCount 1 ] .
+            """
+        self._holon(ds, self.NAMELESS, shapes)
+        with pytest.raises(ShapeTargetError, match="urn:shapes:Calls"):
             ds.validate_membrane("urn:holon:tgt")
 
     def test_a_declared_function_the_target_does_not_call_is_allowed(self, ds):

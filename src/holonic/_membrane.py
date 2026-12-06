@@ -73,8 +73,6 @@ def _without_rules(shapes: Graph) -> Graph:
         "Membrane validation does not run SHACL rules: %d sh:rule value(s) ignored", len(rules)
     )
     active = Graph()
-    for prefix, namespace in shapes.namespaces():
-        active.bind(prefix, namespace, override=True, replace=True)
     for triple in shapes:
         if triple[1] != SH.rule:
             active.add(triple)
