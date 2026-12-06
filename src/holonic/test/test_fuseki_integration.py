@@ -293,6 +293,50 @@ class TestFusekiPortalTraversability:
         ds.traverse("urn:holon:s", "urn:holon:t", validate=False)
         assert delivered_to_t(ds) == {("urn:y", "urn:via", "urn:portal:open")}
 
+    @pytest.mark.parametrize("write", ["parse_into", "update"])
+    @pytest.mark.parametrize("listed", [0, 10**6])
+    def test_a_value_other_than_true_blocks(self, backend, write, listed, monkeypatch):
+        """Jena blocks on each value as rdflib does, including one ``update`` wrote
+        with its lexical form unchanged (D-0.9.0-13).
+        """
+        import holonic._portals
+        from holonic import HolonicDataset
+        from holonic.model import SealedPortalError
+        from holonic.test.test_portal import (
+            TEMPLATE_QUERY,
+            add_valued_portals,
+            traversability_values,
+            write_traversability,
+        )
+
+        monkeypatch.setattr(holonic._portals, "_MAX_LISTED_PORTALS", listed)
+        ds = HolonicDataset(backend)
+        add_valued_portals(ds, write)
+        ds.add_holon("urn:holon:records", "Records")
+        ds.add_interior("urn:holon:records", "<urn:rec:1> a <urn:ex:Record> .")
+        ds.add_holon("urn:holon:review", "Review service")
+        values = traversability_values(write)
+        for name, (term, _) in values.items():
+            template = f"urn:template:{name}"
+            ds.add_portal_template(
+                template, "urn:holon:review", "urn:holon:records", TEMPLATE_QUERY
+            )
+            if term is not None:
+                write_traversability(ds, write, template, term, "urn:holon:review/boundary")
+        expected = {name: traversable for name, (_, traversable) in values.items()}
+
+        found = ds.find_portals_from("urn:holon:src")
+        assert {p.iri.removeprefix("urn:portal:"): p.is_traversable for p in found} == expected
+        for name, traversable in expected.items():
+            if traversable:
+                assert len(ds.traverse_portal(f"urn:portal:{name}")) == 1
+                ds.traverse_template(f"urn:template:{name}", f"urn:holon:{name}", validate=False)
+                continue
+            with pytest.raises(SealedPortalError):
+                ds.traverse_portal(f"urn:portal:{name}")
+            with pytest.raises(SealedPortalError):
+                ds.traverse_template(f"urn:template:{name}", f"urn:holon:{name}", validate=False)
+
 
 class TestFusekiPortalTemplates:
     """Template traversal, its provenance, and rollback hold on Fuseki (holonic#60)."""

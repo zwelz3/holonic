@@ -488,6 +488,7 @@ WHERE {
 BLOCKED_PORTALS = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
 
 SELECT DISTINCT ?portal
 WHERE {
@@ -501,7 +502,12 @@ WHERE {
     }
     UNION
     {
-        GRAPH ?closedIn { ?portal cga:isTraversable ?open . FILTER(?open = false) }
+        GRAPH ?closedIn {
+            ?portal cga:isTraversable ?open .
+            FILTER(!(
+                isLiteral(?open) && datatype(?open) = xsd:boolean && STR(?open) IN ("true", "1")
+            ))
+        }
     }
     FILTER(isIRI(?portal))
 }
@@ -513,6 +519,7 @@ WHERE {
 BLOCKED_AMONG_TEMPLATE = """
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
 
 SELECT DISTINCT ?portal
 WHERE {{
@@ -531,7 +538,10 @@ WHERE {{
     {{
         GRAPH ?closedIn {{
             VALUES ?portal {{ {portal_values} }}
-            ?portal cga:isTraversable ?open . FILTER(?open = false)
+            ?portal cga:isTraversable ?open .
+            FILTER(!(
+                isLiteral(?open) && datatype(?open) = xsd:boolean && STR(?open) IN ("true", "1")
+            ))
         }}
     }}
 }}
@@ -648,8 +658,16 @@ ASK {
 
 IS_CLOSED_PORTAL = """
 PREFIX cga: <urn:holonic:ontology:>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 
-ASK { GRAPH ?g { ?portal cga:isTraversable ?open . FILTER(?open = false) } }
+ASK {
+    GRAPH ?g {
+        ?portal cga:isTraversable ?open .
+        FILTER(!(
+            isLiteral(?open) && datatype(?open) = xsd:boolean && STR(?open) IN ("true", "1")
+        ))
+    }
+}
 """
 
 IS_ICON_PORTAL = """

@@ -22,6 +22,87 @@ with a subclass of `cga:SealedPortal` as a Violation of
 `rdfs:subClassOf` chain. `traverse_template()` already refused such a template.
 Remove the type to make the template traversable.
 
+### `add_portal_template` refuses the registry graph, and `cga:isTraversable` must be a boolean
+
+`add_portal_template(..., graph_iri=...)` raises `ValueError` and writes
+nothing when `graph_iri`, or `<holon_iri>/boundary` when `graph_iri` is
+omitted, is the registry graph's IRI, as `add_portal()` does. Declare the
+template in another graph; `add_portal_template()` still mirrors it into the
+registry.
+
+`add_portal()` and `add_portal_template()` raise `ValueError` and write
+nothing when `extra_ttl` states `cga:isTraversable` with a value that is not
+an `xsd:boolean` with a valid lexical form. `bulk_load()` raises
+`ValueError` at the portal whose `extra_ttl` states such a value and does
+not write it or the items after it; the holons and the earlier portals of
+the call stay written ([#98](https://github.com/zwelz3/holonic/issues/98)
+tracks making `bulk_load()` all or nothing). In
+0.8.x a value of another datatype, such as `"false"`, `"0"`, `0`, or
+`"false"^^xsd:string`, was written and left the portal or template open. An
+ill-typed `xsd:boolean`, such as `"no"^^xsd:boolean`, `"FALSE"^^xsd:boolean`,
+or `" false "^^xsd:boolean`, was written and blocked it: rdflib rewrites
+its lexical form to `false` when it parses `extra_ttl`, on the rdflib and
+the Fuseki backend alike. Each such call now raises `ValueError`, including
+one that used to write a blocked portal or template. Write `false` or
+`true`:
+
+```python
+ds.add_portal_template(
+    "urn:template:t",
+    "urn:holon:service",
+    "urn:holon:records",
+    query,
+    extra_ttl="<urn:template:t> cga:isTraversable false .",
+)
+```
+
+A value already in the store, or written with `parse_into()`, a layer
+writer such as `add_boundary()`, `update()`, or another writer that
+D-0.9.0-13 lists, is not checked on write. Traversal blocks the portal or
+template it marks, as the next section describes, and registry validation
+reports a value of another datatype.
+
+A registry validated against `cga-shapes.ttl` reports a portal template typed
+with a subclass of `cga:IconPortal` as a Violation of
+`cga:PortalTemplateShape` when the validated graph states the
+`rdfs:subClassOf` chain. `traverse_template()` already refused such a template
+with `ValueError`.
+
+### Traversal blocks a portal or template marked with a value other than `true`
+
+Traversal treats a portal or template as open with respect to
+`cga:isTraversable` only when no graph states a value of it, or every value
+is the `xsd:boolean` `true`, written `true` or `"1"^^xsd:boolean`. Any other
+value blocks it: a plain literal such as `"false"` or `"true"`, a number
+such as `0` or `1`, a language-tagged literal, an ill-typed `xsd:boolean`
+such as `"TRUE"^^xsd:boolean` written with `update()`, an IRI, or a blank
+node. In 0.8.x such a value left the portal or template open. `find_path()`
+no longer crosses such a portal, its `PortalInfo.is_traversable` is
+`False`, and `traverse_portal()`, `traverse()`, `traverse_path()`,
+`dry_run()`, and `traverse_template()` raise `SealedPortalError` with
+`declared_not_traversable` set to `True`. The error's message now says that
+the portal declares a `cga:isTraversable` value other than `true`.
+
+This query lists the values that are newly blocking:
+
+```sparql
+PREFIX cga: <urn:holonic:ontology:>
+PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
+
+SELECT ?specification ?value ?graph
+WHERE {
+    GRAPH ?graph { ?specification cga:isTraversable ?value }
+    FILTER(!(isLiteral(?value) && datatype(?value) = xsd:boolean
+             && STR(?value) IN ("true", "1", "false", "0")))
+}
+```
+
+Delete each value, or replace it with `true` or `false`. rdflib rewrites an
+ill-typed `xsd:boolean` it parses from Turtle before the store receives it:
+a case variant of `true`, such as `"TRUE"`, becomes `true`, and every other
+invalid form becomes `false`. A value written with `parse_into()` or a
+layer writer is read as rewritten.
+
 ### Portal discovery orders by IRI, and a portal IRI names one pair (#72)
 
 `find_portals_from()`, `iter_portals_from()`, `find_portals_to()`, and
@@ -92,8 +173,9 @@ ds.add_portal(
 
 Registry validation against `cga-shapes.ttl` now reports a
 `cga:isTraversable` value that is not an `xsd:boolean`, such as `"false"` or
-`0`, as a Violation. Such a value never blocked traversal. Write `false` or
-`true` as an `xsd:boolean`.
+`0`, as a Violation, and traversal blocks a portal or template marked with
+such a value, as "Traversal blocks a portal or template marked with a value
+other than `true`" describes. Write `false` or `true` as an `xsd:boolean`.
 
 `HolonicDataset` loads `cga-shapes.ttl` only into a store that lacks the
 `urn:holonic:ontology:cga-shapes` graph, so a persistent store loaded by an

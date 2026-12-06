@@ -32,6 +32,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from rdflib import BNode, Graph, Literal, URIRef
+from rdflib.namespace import XSD
 
 from holonic import sparql as Q
 
@@ -96,6 +97,28 @@ def _refuse_non_iri_capabilities(written: Graph) -> None:
             raise ValueError(
                 f"cga:servesCapability of <{subject}> must be an IRI, not {value.n3()}"
             )
+
+
+def _refuse_non_boolean_traversability(written: Graph) -> None:
+    """Raise ``ValueError`` if ``written`` states a non-``xsd:boolean`` ``cga:isTraversable``.
+
+    A value is an ``xsd:boolean`` when it is a literal of that datatype
+    whose lexical form is valid for it, as ``sh:datatype`` requires.
+    """
+    from holonic.client import CGA
+
+    for subject, value in written.subject_objects(CGA.isTraversable):
+        if isinstance(value, Literal) and value.datatype == XSD.boolean:
+            if not value.ill_typed:
+                continue
+            # rdflib has already rewritten the ill-typed lexical form.
+            stated = "a literal typed xsd:boolean whose lexical form is not valid for it"
+        else:
+            stated = value.n3()
+        raise ValueError(
+            f"cga:isTraversable of {subject.n3()} must be an xsd:boolean, not {stated}; "
+            "write false or true"
+        )
 
 
 def _stated_endpoints(
@@ -312,6 +335,18 @@ class PortalRegistry:
     def __init__(self, ds: HolonicDataset):
         self._ds = ds
 
+    def _refuse_the_registry(self, graph_iri: str, specification: str) -> None:
+        """Raise ``ValueError`` if ``graph_iri`` names the registry graph.
+
+        ``specification`` names what the caller declares, for the message.
+        """
+        # Either IRI may be an rdflib URIRef or Literal, which never equals a str.
+        if str(graph_iri) == str(self._ds.registry_iri):
+            raise ValueError(
+                f"{graph_iri} is the registry graph, which holds each {specification}'s "
+                f"mirror; declare the {specification} in another graph"
+            )
+
     def _refuse_another_pair(self, endpoints: Iterable[tuple[URIRef, URIRef, URIRef]]) -> None:
         """Raise ``ValueError`` if a graph declares a subject with another endpoint than given.
 
@@ -407,8 +442,10 @@ class PortalRegistry:
             than one ``cga:sourceHolon`` or ``cga:targetHolon`` or one
             that is not an IRI, or a graph already declares a subject IRI
             of ``extra_ttl`` with a ``cga:sourceHolon`` or
-            ``cga:targetHolon`` other than ``extra_ttl`` states. Nothing is
-            written.
+            ``cga:targetHolon`` other than ``extra_ttl`` states, or
+            ``extra_ttl`` states ``cga:isTraversable`` with a value that is
+            not a valid ``xsd:boolean``, such as ``"false"`` or ``0``.
+            Nothing is written.
 
         A portal already declared between the same two holons gains the
         triples of the new declaration beside its existing ones.
@@ -417,8 +454,11 @@ class PortalRegistry:
            Added ``capabilities``. Refuses a ``cga:servesCapability``
            value that is not an IRI, a portal IRI already declared
            between other holons, a second pair that ``extra_ttl`` states
-           for any subject, an IRI declared as a portal template, and
-           the registry graph as ``graph_iri``.
+           for any subject, an IRI declared as a portal template, the
+           registry graph as ``graph_iri`` or as the
+           ``<source_iri>/boundary`` default when ``graph_iri`` is
+           omitted, and a ``cga:isTraversable`` value in ``extra_ttl``
+           that is not an ``xsd:boolean``.
 
         Examples:
         --------
@@ -464,12 +504,7 @@ class PortalRegistry:
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
         graph_iri = graph_iri or f"{source_iri}/boundary"
-        # Either IRI may be an rdflib URIRef or Literal, which never equals a str.
-        if str(graph_iri) == str(self._ds.registry_iri):
-            raise ValueError(
-                f"{graph_iri} is the registry graph, which holds each portal's mirror; "
-                "declare the portal in another graph"
-            )
+        self._refuse_the_registry(graph_iri, "portal")
         if self._ds.backend.ask(Q.IS_PORTAL_TEMPLATE, template=_bind_iri(portal_iri, "portal_iri")):
             raise ValueError(
                 f"{portal_iri} is already declared as a portal template; a portal "
@@ -499,6 +534,7 @@ class PortalRegistry:
             ttl += extra_body + "\n"
         written = Graph().parse(data=ttl, format="turtle")
         _refuse_non_iri_capabilities(written)
+        _refuse_non_boolean_traversability(written)
         endpoints = {CGA.sourceHolon: URIRef(source_iri), CGA.targetHolon: URIRef(target_iri)}
         self._refuse_another_pair(
             [(URIRef(portal_iri), predicate, value) for predicate, value in endpoints.items()]
@@ -538,6 +574,8 @@ class PortalRegistry:
         capability_iris = _capability_iris(capabilities)
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
+        graph_iri = graph_iri or f"{holon_iri}/boundary"
+        self._refuse_the_registry(graph_iri, "portal template")
         if self._ds.backend.ask(
             Q.IS_PORTAL_TEMPLATE, template=_bind_iri(template_iri, "template_iri")
         ):
@@ -550,7 +588,6 @@ class PortalRegistry:
                 f"{template_iri} is already declared as a portal; a portal template "
                 "cannot reuse a portal's IRI"
             )
-        graph_iri = graph_iri or f"{holon_iri}/boundary"
         lbl = label or f"{source_iri} -> ?"
         extra_prefixes, extra_body = _split_prefixes(extra_ttl)
         escaped_query = construct_query.replace("\\", "\\\\").replace('"', '\\"')
@@ -572,6 +609,7 @@ class PortalRegistry:
             ttl += extra_body + "\n"
         written = Graph().parse(data=ttl, format="turtle")
         _refuse_non_iri_capabilities(written)
+        _refuse_non_boolean_traversability(written)
         self._refuse_another_pair(_stated_endpoints(written, template_iri, None))
 
         self._ds.backend.parse_into(graph_iri, ttl, "turtle")
@@ -1083,9 +1121,9 @@ class PortalRegistry:
         """Return False if :meth:`HolonicDataset.traverse_portal` refuses the portal.
 
         It refuses a portal that any graph types ``cga:SealedPortal`` or a
-        subclass of it, or marks ``cga:isTraversable false``. A subclass is
-        recognized when a graph in the store states its ``rdfs:subClassOf``
-        chain.
+        subclass of it, or marks with a ``cga:isTraversable`` value other
+        than ``true``. A subclass is recognized when a graph in the store
+        states its ``rdfs:subClassOf`` chain.
 
         .. versionadded:: 0.9.0
         """
@@ -1143,8 +1181,8 @@ class PortalRegistry:
         """Find a direct portal between two holons that traversal does not refuse.
 
         Returns the one with the smallest IRI, or None if every direct
-        portal between the two holons is sealed, marked
-        ``cga:isTraversable false``, a blank node, or named by an IRI that
+        portal between the two holons is sealed, marked with
+        a ``cga:isTraversable`` value other than ``true``, a blank node, or named by an IRI that
         :func:`holonic.client.validate_iri` rejects, or none exists.
 
         .. versionadded:: 0.9.0
@@ -1175,7 +1213,7 @@ class PortalRegistry:
 
         Returns a list of PortalInfo forming a path, or None if unreachable.
         A path never crosses a portal typed ``cga:SealedPortal`` or a
-        subclass of it, a portal declaring ``cga:isTraversable false``, a
+        subclass of it, a portal declaring a ``cga:isTraversable`` value other than ``true``, a
         portal that is a blank node, or a portal named by an IRI that
         :func:`holonic.client.validate_iri` rejects, unless
         ``include_blocked`` is True. A subclass is recognized when a

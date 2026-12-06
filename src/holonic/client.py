@@ -1637,8 +1637,10 @@ class HolonicDataset:
             than one ``cga:sourceHolon`` or ``cga:targetHolon`` or one
             that is not an IRI, or a graph already declares a subject IRI
             of ``extra_ttl`` with a ``cga:sourceHolon`` or
-            ``cga:targetHolon`` other than ``extra_ttl`` states. Nothing is
-            written.
+            ``cga:targetHolon`` other than ``extra_ttl`` states, or
+            ``extra_ttl`` states ``cga:isTraversable`` with a value that is
+            not a valid ``xsd:boolean``, such as ``"false"`` or ``0``.
+            Nothing is written.
 
         A portal already declared between the same two holons gains the
         triples of the new declaration beside its existing ones.
@@ -1647,8 +1649,11 @@ class HolonicDataset:
            Added ``capabilities``. Refuses a ``cga:servesCapability``
            value that is not an IRI, a portal IRI already declared
            between other holons, a second pair that ``extra_ttl`` states
-           for any subject, an IRI declared as a portal template, and
-           the registry graph as ``graph_iri``.
+           for any subject, an IRI declared as a portal template, the
+           registry graph as ``graph_iri`` or as the
+           ``<source_iri>/boundary`` default when ``graph_iri`` is
+           omitted, and a ``cga:isTraversable`` value in ``extra_ttl``
+           that is not an ``xsd:boolean``.
 
         Examples:
         --------
@@ -1793,14 +1798,17 @@ class HolonicDataset:
             ``cga:servesCapability``.
         extra_ttl :
             Additional Turtle appended to the template block, as for
-            :meth:`add_portal`. What it states about the template is not
-            checked, so a second ``cga:constructQuery`` stated in it is
-            written with the template.
+            :meth:`add_portal`. ``<template> cga:isTraversable false``
+            stated in it suspends the template. Beyond its
+            ``cga:servesCapability`` and ``cga:isTraversable`` values, what
+            it states about the template is not checked, so a second
+            ``cga:constructQuery`` stated in it is written with the
+            template.
         label :
             Human-readable label. Defaults to ``"<source> -> ?"``.
         graph_iri :
-            Explicit graph to write to. Defaults to
-            ``"<holon_iri>/boundary"``.
+            Explicit graph to write to, other than the registry graph's.
+            Defaults to ``"<holon_iri>/boundary"``.
 
         Returns:
         -------
@@ -1813,14 +1821,17 @@ class HolonicDataset:
             If ``capabilities`` is a single string.
         ValueError
             If an IRI is unsafe, ``source_layer`` is neither a prefixed
-            name nor a safe IRI, any graph already types
+            name nor a safe IRI, ``graph_iri`` or its default is the
+            registry graph's IRI, any graph already types
             ``template_iri`` ``cga:PortalTemplate``, any graph states
             ``template_iri`` with ``cga:sourceHolon`` and
             ``cga:targetHolon``, as for a portal, a capability is an
             rdflib ``Literal`` or ``BNode``, ``extra_ttl`` states
-            ``cga:servesCapability`` with a literal or blank node, or
-            ``extra_ttl`` states a second pair for another subject, as
-            :meth:`add_portal` refuses. Nothing is written.
+            ``cga:servesCapability`` with a literal or blank node,
+            ``extra_ttl`` states a second pair for another subject, or
+            ``extra_ttl`` states ``cga:isTraversable`` with a value that is
+            not a valid ``xsd:boolean``, as :meth:`add_portal` refuses.
+            Nothing is written.
 
         .. versionadded:: 0.9.0
         """
@@ -2020,7 +2031,7 @@ class HolonicDataset:
         include_blocked :
             If True, the path may cross a portal typed ``cga:SealedPortal``
             or a subclass of it, or a portal declaring
-            ``cga:isTraversable false``, which :meth:`traverse` refuses. Use
+            a ``cga:isTraversable`` value other than ``true``, which :meth:`traverse` refuses. Use
             it to discover a route rather than to follow one.
         capability :
             If given, every portal on the path is named by an IRI and
@@ -2109,7 +2120,7 @@ class HolonicDataset:
 
         Raises :class:`SealedPortalError` if the portal is typed
         ``cga:SealedPortal`` or a subclass of it, or declares
-        ``cga:isTraversable false`` -- traversal is explicitly blocked
+        a ``cga:isTraversable`` value other than ``true`` -- traversal is explicitly blocked
         regardless of whether the portal carries a CONSTRUCT query. A portal
         typed ``cga:IconPortal`` or a subclass of it returns an empty graph
         and injects nothing. A subclass is recognized when a graph in the
@@ -2190,8 +2201,8 @@ class HolonicDataset:
         traversal activity is recorded.
         Validation still runs when requested.
 
-        A direct portal that is neither sealed nor marked
-        ``cga:isTraversable false`` is chosen over a blocked one.
+        A direct portal that is neither sealed nor marked with
+        a ``cga:isTraversable`` value other than ``true`` is chosen over a blocked one.
 
         Returns:
         -------
@@ -2204,7 +2215,7 @@ class HolonicDataset:
             blank node, or named by an IRI that :func:`validate_iri`
             rejects, and the one ``find_portal`` returns is typed
             ``cga:SealedPortal`` or a subclass of it, or declares
-            ``cga:isTraversable false``.
+            a ``cga:isTraversable`` value other than ``true``.
         ValueError
             If no direct portal exists, or if every direct portal is
             blocked, a blank node, or named by such an IRI and the one
@@ -2241,8 +2252,8 @@ class HolonicDataset:
         declaration, so traversals of one template into different targets
         leave no state behind them but their own target's.
 
-        A template that any graph types ``cga:SealedPortal`` or marks
-        ``cga:isTraversable false`` is not traversed, as for a portal. A
+        A template that any graph types ``cga:SealedPortal`` or marks with
+        a ``cga:isTraversable`` value other than ``true`` is not traversed, as for a portal. A
         template typed ``cga:IconPortal`` is rejected, because a template
         carries a CONSTRUCT query. The target is not required to be a
         registered holon. For an unregistered target IRI the projection is
@@ -2280,8 +2291,8 @@ class HolonicDataset:
         ------
         SealedPortalError
             If any graph types the template ``cga:SealedPortal`` or marks it
-            ``cga:isTraversable false`` (``declared_not_traversable`` is then
-            True). Nothing is injected or recorded.
+            with a ``cga:isTraversable`` value other than ``true``
+            (``declared_not_traversable`` is then True). Nothing is injected or recorded.
         ValueError
             If ``template_iri`` is not a ``cga:PortalTemplate`` with a
             ``cga:sourceHolon``, is typed ``cga:IconPortal``, carries no
@@ -2415,7 +2426,7 @@ class HolonicDataset:
             blank node, or named by an IRI that :func:`validate_iri`
             rejects, and the one ``find_portal`` returns is typed
             ``cga:SealedPortal`` or a subclass of it, or declares
-            ``cga:isTraversable false``.
+            a ``cga:isTraversable`` value other than ``true``.
         ValueError
             If no direct portal exists, or if every direct portal is
             blocked, a blank node, or named by such an IRI and the one
