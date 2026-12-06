@@ -269,6 +269,26 @@ reported at Info unless the holon's boundary declares
 nodes it injected as violations by default. `cga:permitsType` in the boundary
 exempts a class and its subclasses.
 
+**SPARQL-based targets and focus-node counts (0.9.0).** Membrane validation
+runs pyshacl with SHACL Advanced Features, so a boundary shape whose focus
+nodes `sh:target [ a sh:SPARQLTarget ; sh:select "..." ]`, or an instance of
+an `sh:SPARQLTargetType`, selects is applied, and the untargeted-node report
+counts the nodes such a target selects. SHACL rules (`sh:rule`) in a boundary
+do not run; a warning gives their number. `MembraneResult.focus_node_counts`
+maps the IRI of each node shape that declares a target to the number of focus
+nodes its targets select, `0` when they select none:
+
+```python
+result = ds.validate_membrane("urn:holon:model")
+for shape, count in sorted(result.focus_node_counts.items()):
+    print(shape, count)
+```
+
+A shape whose targets cannot be evaluated raises `ShapeTargetError`, which
+names the shape in `shape_iri`: a `sh:select` that does not parse, fails to
+evaluate, or does not project `?this`, or that calls a SHACL function the
+boundary declares (D-0.9.0-14).
+
 **Portal templates (0.9.0).** A `cga:PortalTemplate` names a source
 holon and a CONSTRUCT query and leaves the target unbound.
 `add_portal_template(iri, holon_iri, source_iri, construct_query, *,
@@ -379,6 +399,9 @@ nothing when that portal or template has been removed.
    :members:
 
 .. autoclass:: holonic.MembraneBreachError
+   :members:
+
+.. autoclass:: holonic.ShapeTargetError
    :members:
 
 .. autoclass:: holonic.SurfaceReport

@@ -6,6 +6,23 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **Membrane validation applies SPARQL-based targets and runs no SHACL
+  rules** (R3.4, R3.7, D-0.9.0-14). `validate_membrane`, `validate_all`,
+  `dry_run`, and validation inside `traverse` run pyshacl with SHACL Advanced
+  Features, so a boundary shape whose focus nodes an `sh:SPARQLTarget` or an
+  instance of an `sh:SPARQLTargetType` selects is applied. Before, pyshacl
+  skipped such a shape without an error, and a boundary made of them
+  conformed whatever the interior held (zwelz3/weft#90). `sh:expression`
+  constraints now apply too. The boundary's `sh:rule` triples are left out of
+  the shapes graph pyshacl receives, so no rule infers a triple the shapes are
+  checked against, and a warning gives the number ignored. The untargeted-node
+  report counts the focus nodes SPARQL-based targets select, where a boundary
+  with one skipped the check, and reads every target through pyshacl rather
+  than holonic's own reading of the SHACL Core targets, so a node that only a
+  shape with `sh:deactivated true` targets is now reported. A target whose
+  `sh:select` does not parse, fails to evaluate, does not project `?this`, or
+  calls a SHACL function the boundary declares raises the new
+  `ShapeTargetError`, which names the shape.
 - **Traversal fails closed on a `cga:isTraversable` value other than
   `true`** (R4.5, R4.7, R9.24, D-0.9.0-13). A portal or template is open
   with respect to `cga:isTraversable` only when no graph states a value of
@@ -99,6 +116,13 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **`MembraneResult.focus_node_counts`** (R3.8, D-0.9.0-14). Maps the IRI of
+  each boundary node shape that declares a target to the number of focus
+  nodes its targets select, `0` included, so a shape that selected no node can
+  be told apart from a shape that passed. `validate_membrane` and `dry_run`
+  fill it. `holonic._membrane.target_focus_nodes` returns the focus nodes
+  themselves per shape, and `holonic.ShapeTargetError` is raised when a
+  shape's targets cannot be evaluated.
 - **Portal templates** ([#60](https://github.com/zwelz3/holonic/issues/60),
   R4.7). A `cga:PortalTemplate` names a source holon and a CONSTRUCT query
   and leaves the target unbound. `add_portal_template` writes one to the

@@ -142,12 +142,18 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - acceptance: Given an rdflib-backed HolonicDataset, when the entailment extra is not installed, then every library method produces correct results without a reasoner.
   - verifiedBy: src/holonic/test/ (entire suite runs without owlrl installed)
 
-- R3.4 `validate_membrane(holon_iri)` MUST run pyshacl against the union of the holon's interior graphs using the union of its boundary graphs and MUST return a `MembraneResult` with one of `Intact` / `Weakened` / `Compromised`.
+- R3.4 `validate_membrane(holon_iri)` MUST run pyshacl against the union of the holon's interior graphs using the union of its boundary graphs and MUST return a `MembraneResult` with one of `Intact` / `Weakened` / `Compromised`. pyshacl MUST run with SHACL Advanced Features, so that a shape whose focus nodes a SPARQL-based target selects (`sh:target` with an `sh:SPARQLTarget`, or with an instance of an `sh:SPARQLTargetType`) is applied. Membrane validation MUST NOT run SHACL rules: the `sh:rule` triples of the boundary MUST be left out of the shapes graph pyshacl receives, a warning MUST be logged when the boundary declares one, and the interior MUST NOT be written. `dry_run()` MUST apply the same rule.
   - priority: MUST
   - implementation: verified
-  - constrains: HolonicDataset.validate_membrane, MembraneResult
+  - constrains: HolonicDataset.validate_membrane, HolonicDataset.dry_run, holonic._membrane.run_shacl, MembraneResult
   - acceptance: Given a holon whose interior violates a boundary shape, when validate_membrane is called, then result.health is MembraneHealth.Compromised and result.violations lists the specific SHACL failures.
+  - acceptance: Given a boundary shape whose `sh:SPARQLTarget` selects an interior node that violates the shape, when validate_membrane or dry_run is called, then result.health is MembraneHealth.Compromised.
+  - acceptance: Given that shape with an `sh:rule` that would add the value the node lacks, when validate_membrane is called, then result.health is MembraneHealth.Compromised, a warning names the ignored rule, and the interior graph is unchanged.
   - verifiedBy: src/holonic/test/test_membrane.py::TestMembraneValidation::test_compromised_membrane
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_violation_of_the_shape_compromises_the_membrane
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_dry_run_applies_the_shape_to_the_projection
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_rules_do_not_run
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_run_shacl_leaves_the_shapes_graph_its_rules
 
 - R3.5 Membrane health MUST be recordable in the context graph as `cga:membraneHealth` on a `prov:Activity`.
   - priority: MUST
@@ -164,12 +170,28 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_membrane.py::TestSeverityFailsClosed
   - verifiedBy: src/holonic/test/test_membrane.py::TestConformsAgreesAcrossCallers
 
-- R3.7 Membrane validation MUST report each typed interior node that no boundary shape targets as an `UntargetedNode` in `MembraneResult.untargeted`. Targeting follows SHACL Core (`sh:targetClass` with `rdfs:subClassOf*` in the data graph, implicit class targets, `sh:targetNode`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`); a boundary with a SPARQL-based target skips the check. A class named by `cga:permitsType` in the holon's boundary, and its subclasses, MUST be exempt. The severity MUST be the holon's `cga:untargetedTypeSeverity` when declared, resolved as R3.6 resolves SHACL severities; otherwise Info for `validate_membrane()` and `dry_run()`, and Violation for the nodes `traverse(fail_on_breach=True)` injects.
+- R3.7 Membrane validation MUST report each typed interior node that no boundary shape targets as an `UntargetedNode` in `MembraneResult.untargeted`. A node is targeted when it is a focus node that pyshacl with SHACL Advanced Features selects for some boundary shape: through SHACL Core targets (`sh:targetClass` with `rdfs:subClassOf*` in the data graph, implicit class targets, `sh:targetNode`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`) or through SPARQL-based targets, whose `sh:select` query is evaluated over the interior. A shape with `sh:deactivated true` targets no node, and its targets MUST NOT be evaluated. When the targets of a shape cannot be evaluated, because a `sh:select` does not parse, fails to evaluate, does not project `?this` whether or not it returns a row, or calls a SHACL function that the boundary declares, membrane validation MUST raise `ShapeTargetError` naming the shape, and MUST NOT treat the shape as targeting no node. A class named by `cga:permitsType` in the holon's boundary, and its subclasses, MUST be exempt. The severity MUST be the holon's `cga:untargetedTypeSeverity` when declared, resolved as R3.6 resolves SHACL severities; otherwise Info for `validate_membrane()` and `dry_run()`, and Violation for the nodes `traverse(fail_on_breach=True)` injects.
   - priority: MUST
   - implementation: verified
-  - constrains: holonic._membrane.find_untargeted, holonic._membrane.untargeted_policy, UntargetedNode, MembraneResult
+  - constrains: holonic._membrane.find_untargeted, holonic._membrane.target_focus_nodes, holonic._membrane.untargeted_policy, UntargetedNode, MembraneResult, ShapeTargetError
   - acceptance: Given a portal that injects a node whose type no boundary shape targets, when `traverse()` is called with `fail_on_breach=True`, then `MembraneBreachError` is raised and the target interior is unchanged.
+  - acceptance: Given a boundary whose only shape has an `sh:SPARQLTarget` that selects one of two typed interior nodes, when validate_membrane is called, then result.untargeted lists the other node.
+  - acceptance: Given a boundary shape whose `sh:SPARQLTarget` query does not project `?this` and selects no row, when validate_membrane is called, then `ShapeTargetError` is raised naming the shape.
   - verifiedBy: src/holonic/test/test_membrane.py::TestUntargetedTypes
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_node_the_target_does_not_select_is_untargeted
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_target_that_fails_to_evaluate_raises
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_target_without_this_raises_when_it_selects_no_row
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_target_that_calls_a_declared_shacl_function_raises
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_deactivated_shape_selects_nothing_and_is_not_evaluated
+
+- R3.8 `MembraneResult.focus_node_counts` MUST give each boundary node shape that is named by an IRI and declares a target, under the shape's IRI, the number of focus nodes its targets select in the validated data, as R3.7 determines them, and `0` when they select none. A property shape, a shape that is a blank node, and a shape that declares no target MUST NOT have an entry. `validate_membrane()` and `dry_run()` MUST fill it, `dry_run()` over the interior merged with the projection.
+  - priority: MUST
+  - implementation: verified
+  - constrains: MembraneResult, holonic._membrane.node_shape_counts, HolonicDataset.validate_membrane, HolonicDataset.dry_run
+  - acceptance: Given a boundary with a node shape whose `sh:SPARQLTarget` selects two interior nodes and a node shape whose target selects none, when validate_membrane is called, then result.focus_node_counts gives the first 2 and the second 0, and gives no entry to a property shape or a blank-node shape.
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_counts_give_each_node_shape_its_focus_nodes
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_dry_run_counts_the_merged_interior
+  - verifiedBy: src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_target_type_parameterized_query_selects_focus_nodes
 
 ## R4 Portal and Traversal Semantics
 

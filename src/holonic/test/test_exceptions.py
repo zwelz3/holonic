@@ -10,6 +10,7 @@ from holonic import (
     MembraneBreachError,
     MembraneHealth,
     SealedPortalError,
+    ShapeTargetError,
 )
 from holonic.backends._fuseki_client import FusekiError
 from holonic.model import MembraneResult
@@ -24,6 +25,7 @@ def test_every_library_exception_is_a_holonic_error() -> None:
     for exc in (
         MembraneBreachError,
         SealedPortalError,
+        ShapeTargetError,
         FusekiError,
         TransformNotFoundError,
     ):

@@ -7,6 +7,37 @@ introduces. Sections are newest-first.
 
 ## 0.8.x → 0.9.0
 
+### Shapes with SPARQL-based targets apply, and SHACL rules do not run
+
+Membrane validation now runs pyshacl with SHACL Advanced Features. A boundary
+shape that selects its focus nodes with `sh:target [ a sh:SPARQLTarget ]`, or
+with an instance of an `sh:SPARQLTargetType`, was skipped before, so the
+membrane reported `Intact` whatever the interior held. It is now applied:
+
+- a holon whose interior violates such a shape is reported `Weakened` or
+  `Compromised` by `validate_membrane()`, `validate_all()`, and `dry_run()`;
+- `traverse(..., fail_on_breach=True)` raises `MembraneBreachError` and rolls
+  the injection back where it used to inject;
+- `MembraneResult.untargeted` no longer comes back empty for such a boundary,
+  and lists the typed nodes no target selects, at Info unless the holon
+  declares `cga:untargetedTypeSeverity`;
+- a node that only a shape with `sh:deactivated true` targets is listed in
+  `MembraneResult.untargeted`, because validation checks it against no shape.
+
+`sh:expression` constraints apply as well. To keep a boundary's old outcome
+while its shapes are fixed, deactivate the shape with `sh:deactivated true`.
+
+A target whose `sh:select` does not parse, fails to evaluate, or does not
+project `?this` now raises `holonic.ShapeTargetError` naming the shape, where
+it used to be ignored. So does a target that calls a SHACL function the
+boundary declares, which pyshacl's own validation would apply: inline the
+function's query into the target to validate such a boundary.
+
+The boundary's `sh:rule` triples are ignored, and each validation logs a
+warning that gives their number. A boundary that relied on rule inference to
+supply values its shapes require must materialize them into the interior,
+for example with a projection pipeline, before validation.
+
 ### `add_portal` refuses the registry graph, and a sealed template subclass is reported
 
 `add_portal(..., graph_iri=...)` raises `ValueError` and writes nothing when

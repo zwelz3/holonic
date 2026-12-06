@@ -3,7 +3,17 @@
 import pytest
 from rdflib import Graph
 
-from holonic import MembraneBreachError, MembraneHealth, MembraneResult, ShapeViolation
+from holonic import (
+    MembraneBreachError,
+    MembraneHealth,
+    MembraneResult,
+    ShapeTargetError,
+    ShapeViolation,
+)
+
+_PREFIXES = """@prefix sh: <http://www.w3.org/ns/shacl#> .
+@prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+"""
 
 
 class TestMembraneValidation:
@@ -700,13 +710,19 @@ class TestUntargetedTypes:
         self._target(ds, interior=interior, policy=shape)
         assert ds.validate_membrane("urn:holon:tgt").untargeted == []
 
-    def test_sparql_target_skips_the_check(self, ds):
+    def test_sparql_target_covers_the_nodes_it_selects(self, ds):
         shape = """
             <urn:shapes:S> a sh:NodeShape ;
-                sh:target [ a sh:SPARQLTarget ; sh:select "SELECT ?this WHERE { ?this ?p ?o }" ] .
+                sh:target [
+                    a sh:SPARQLTarget ;
+                    sh:select "SELECT ?this WHERE { ?this <urn:ex:p> ?o }"
+                ] .
             """
-        self._target(ds, interior="<urn:o:1> a <urn:ex:Other> .", policy=shape)
-        assert ds.validate_membrane("urn:holon:tgt").untargeted == []
+        interior = "<urn:o:1> a <urn:ex:Other> ; <urn:ex:p> 1 . <urn:o:2> a <urn:ex:Other> ."
+        self._target(ds, interior=interior, policy=shape)
+        assert [u.focus_node for u in ds.validate_membrane("urn:holon:tgt").untargeted] == [
+            "urn:o:2"
+        ]
 
     def test_fail_on_breach_rejects_an_untargeted_injection(self, ds):
         self._target(ds)
@@ -786,3 +802,277 @@ class TestConformsAgreesAcrossCallers:
         _, dry = ds.dry_run("urn:holon:src", "urn:holon:tgt")
         assert validated.conforms is conforms
         assert dry.conforms is conforms
+
+
+class TestSparqlTargets:
+    """R3.4, R3.7, R3.8 -- shapes whose focus nodes a SPARQL-based target selects.
+
+    Before 0.9.0 pyshacl ran without SHACL Advanced Features, so a shape that
+    selects its focus nodes with ``sh:target [ a sh:SPARQLTarget ]`` was never
+    applied and a boundary made of such shapes conformed whatever the interior
+    held (zwelz3/weft#90).
+    """
+
+    SHAPES = """
+        @prefix ex: <urn:ex:> .
+        @prefix owl: <http://www.w3.org/2002/07/owl#> .
+        <urn:shapes:> a owl:Ontology ;
+            sh:declare [ sh:prefix "ex" ; sh:namespace "urn:ex:"^^xsd:anyURI ] .
+        <urn:shapes:ItemShape> a sh:NodeShape ;
+            sh:target [
+                a sh:SPARQLTarget ;
+                sh:prefixes <urn:shapes:> ;
+                sh:select "SELECT ?this WHERE { ?this a ex:Item }"
+            ] ;
+            sh:property [ sh:path ex:name ; sh:minCount 1 ; sh:severity sh:Violation ] .
+        """
+    NAMELESS = "@prefix ex: <urn:ex:> . <urn:i:1> a ex:Item ."
+    NAMED = '@prefix ex: <urn:ex:> . <urn:i:1> a ex:Item ; ex:name "a" .'
+
+    @staticmethod
+    def _holon(ds, interior: str, shapes: str) -> None:
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", interior, graph_iri="urn:holon:tgt/interior")
+        ds.add_boundary("urn:holon:tgt", shapes)
+
+    @staticmethod
+    def _portal_from(ds, source_ttl: str) -> None:
+        ds.add_holon("urn:holon:src", "Src")
+        ds.add_interior("urn:holon:src", source_ttl)
+        ds.add_portal(
+            "urn:portal:all",
+            "urn:holon:src",
+            "urn:holon:tgt",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+
+    def test_a_violation_of_the_shape_compromises_the_membrane(self, ds):
+        self._holon(ds, self.NAMELESS, self.SHAPES)
+        result = ds.validate_membrane("urn:holon:tgt")
+        assert result.conforms is False
+        assert result.health == MembraneHealth.COMPROMISED
+        assert [v.focus_node for v in result.shape_violations] == ["urn:i:1"]
+
+    def test_a_conforming_interior_is_intact(self, ds):
+        self._holon(ds, self.NAMED, self.SHAPES)
+        result = ds.validate_membrane("urn:holon:tgt")
+        assert result.conforms is True
+        assert result.health == MembraneHealth.INTACT
+        assert result.untargeted == []
+
+    def test_dry_run_applies_the_shape_to_the_projection(self, ds):
+        self._holon(ds, "", self.SHAPES)
+        self._portal_from(ds, self.NAMELESS)
+        _, result = ds.dry_run("urn:holon:src", "urn:holon:tgt")
+        assert result.health == MembraneHealth.COMPROMISED
+        assert result.untargeted == []
+
+    def test_fail_on_breach_rejects_and_rolls_back(self, ds):
+        self._holon(ds, "", self.SHAPES)
+        self._portal_from(ds, self.NAMELESS)
+        with pytest.raises(MembraneBreachError, match="1 violation"):
+            ds.traverse("urn:holon:src", "urn:holon:tgt", validate=True, fail_on_breach=True)
+        assert len(ds.backend.get_graph("urn:holon:tgt/interior")) == 0
+
+    def test_fail_on_breach_accepts_a_conforming_injection(self, ds):
+        self._holon(ds, "", self.SHAPES)
+        self._portal_from(ds, self.NAMED)
+        _, result = ds.traverse(
+            "urn:holon:src", "urn:holon:tgt", validate=True, fail_on_breach=True
+        )
+        assert result.health == MembraneHealth.INTACT
+        assert result.untargeted == []
+
+    def test_a_node_the_target_does_not_select_is_untargeted(self, ds):
+        interior = self.NAMED + " <urn:o:1> a ex:Other ."
+        self._holon(ds, interior, self.SHAPES)
+        result = ds.validate_membrane("urn:holon:tgt")
+        assert [(u.focus_node, u.severity) for u in result.untargeted] == [("urn:o:1", "Info")]
+
+    def test_a_target_type_parameterized_query_selects_focus_nodes(self, ds):
+        shapes = """
+            @prefix ex: <urn:ex:> .
+            @prefix tt: <http://example.org/target#> .
+            tt:TypedTarget a sh:SPARQLTargetType ;
+                rdfs:subClassOf sh:Target ;
+                sh:parameter [ sh:path tt:type ] ;
+                sh:select "SELECT ?this WHERE { ?this a $type }" .
+            <urn:shapes:ItemShape> a sh:NodeShape ;
+                sh:target [ a tt:TypedTarget ; tt:type ex:Item ] ;
+                sh:property [ sh:path ex:name ; sh:minCount 1 ; sh:severity sh:Violation ] .
+            """
+        self._holon(ds, self.NAMELESS + " <urn:o:1> a ex:Other .", shapes)
+        result = ds.validate_membrane("urn:holon:tgt")
+        assert result.health == MembraneHealth.COMPROMISED
+        assert [u.focus_node for u in result.untargeted] == ["urn:o:1"]
+        assert result.focus_node_counts == {"urn:shapes:ItemShape": 1}
+
+    def test_counts_give_each_node_shape_its_focus_nodes(self, ds):
+        shapes = (
+            self.SHAPES
+            + """
+            <urn:shapes:Unmatched> a sh:NodeShape ;
+                sh:target [
+                    a sh:SPARQLTarget ;
+                    sh:select "SELECT ?this WHERE { ?this a <urn:ex:None> }"
+                ] ;
+                sh:property [ sh:path ex:name ; sh:minCount 1 ] .
+            <urn:shapes:ByClass> a sh:NodeShape ; sh:targetClass ex:Item .
+            <urn:shapes:Untargeted> a sh:NodeShape ;
+                sh:or ( [ sh:path ex:name ; sh:minCount 1 ] <urn:shapes:Member> ) .
+            <urn:shapes:Member> a sh:NodeShape .
+            <urn:shapes:PropertyWithTarget> a sh:PropertyShape ;
+                sh:targetClass ex:Item ; sh:path ex:name .
+            [] a sh:NodeShape ; sh:targetClass ex:Item .
+            """
+        )
+        interior = self.NAMED + ' <urn:i:2> a ex:Item ; ex:name "b" .'
+        self._holon(ds, interior, shapes)
+        result = ds.validate_membrane("urn:holon:tgt")
+        assert result.focus_node_counts == {
+            "urn:shapes:ByClass": 2,
+            "urn:shapes:ItemShape": 2,
+            "urn:shapes:Unmatched": 0,
+        }
+
+    def test_dry_run_counts_the_merged_interior(self, ds):
+        self._holon(ds, self.NAMED, self.SHAPES)
+        self._portal_from(ds, '@prefix ex: <urn:ex:> . <urn:i:2> a ex:Item ; ex:name "b" .')
+        _, result = ds.dry_run("urn:holon:src", "urn:holon:tgt")
+        assert result.focus_node_counts == {"urn:shapes:ItemShape": 2}
+
+    def test_counts_are_empty_without_shapes(self, ds):
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", self.NAMED)
+        assert ds.validate_membrane("urn:holon:tgt").focus_node_counts == {}
+
+    def test_a_warning_shape_weakens_the_membrane(self, ds):
+        self._holon(ds, self.NAMELESS, self.SHAPES.replace("sh:Violation", "sh:Warning"))
+        result = ds.validate_membrane("urn:holon:tgt")
+        assert result.health == MembraneHealth.WEAKENED
+        assert len(result.warnings) == 1
+
+    def test_rules_do_not_run(self, ds, caplog):
+        rule = """
+            <urn:shapes:ItemShape> sh:rule [
+                a sh:TripleRule ;
+                sh:subject sh:this ;
+                sh:predicate <urn:ex:name> ;
+                sh:object "inferred"
+            ] .
+            """
+        self._holon(ds, self.NAMELESS, self.SHAPES + rule)
+        with caplog.at_level("WARNING", logger="holonic._membrane"):
+            result = ds.validate_membrane("urn:holon:tgt")
+        assert result.health == MembraneHealth.COMPROMISED
+        assert "1 sh:rule value(s) ignored" in caplog.text
+        assert len(ds.backend.get_graph("urn:holon:tgt/interior")) == 1
+
+    def test_run_shacl_leaves_the_shapes_graph_its_rules(self):
+        from holonic._membrane import SH, run_shacl
+
+        shapes = Graph().parse(
+            data=_PREFIXES
+            + self.SHAPES
+            + "<urn:shapes:ItemShape> sh:rule [ a sh:TripleRule ; sh:subject sh:this ;"
+            + ' sh:predicate <urn:ex:name> ; sh:object "x" ] .',
+            format="turtle",
+        )
+        data = Graph().parse(data=self.NAMELESS, format="turtle")
+        conforms, _, _ = run_shacl(data, shapes)
+        assert conforms is False
+        assert len(data) == 1
+        assert len(list(shapes.objects(None, SH.rule))) == 1
+
+    @pytest.mark.parametrize(
+        "select",
+        [
+            "SELECT ?x WHERE { ?x a <urn:ex:Item> }",
+            "SELECT ?this WHERE { ?this a <urn:ex:Item> ",
+        ],
+        ids=["no-this", "unparseable"],
+    )
+    def test_a_target_that_fails_to_evaluate_raises(self, ds, select):
+        shapes = f"""
+            <urn:shapes:Broken> a sh:NodeShape ;
+                sh:target [ a sh:SPARQLTarget ; sh:select "{select}" ] .
+            """
+        self._holon(ds, self.NAMELESS, self.SHAPES + shapes)
+        self._portal_from(ds, self.NAMED)
+        with pytest.raises(ShapeTargetError, match="urn:shapes:Broken") as raised:
+            ds.validate_membrane("urn:holon:tgt")
+        assert raised.value.shape_iri == "urn:shapes:Broken"
+        assert raised.value.__cause__ is not None
+        with pytest.raises(ShapeTargetError, match="urn:shapes:Broken"):
+            ds.dry_run("urn:holon:src", "urn:holon:tgt")
+
+    def test_a_target_without_this_raises_when_it_selects_no_row(self):
+        from holonic._membrane import find_untargeted
+
+        shapes = Graph().parse(
+            data=_PREFIXES
+            + '<urn:shapes:Broken> a sh:NodeShape ; sh:target [ a sh:SPARQLTarget ; sh:select "'
+            + 'SELECT ?x WHERE { ?x a <urn:ex:None> }" ] .',
+            format="turtle",
+        )
+        data = Graph().parse(data="<urn:o:1> a <urn:ex:Other> .", format="turtle")
+        with pytest.raises(ShapeTargetError, match="urn:shapes:Broken"):
+            find_untargeted(data, shapes, set())
+
+    @pytest.mark.parametrize(
+        "call",
+        ["<http://example.org/fn#isItem>(?this)", "fn:isItem(?this)"],
+        ids=["iri", "prefixed-name"],
+    )
+    def test_a_target_that_calls_a_declared_shacl_function_raises(self, ds, call):
+        shapes = f"""
+            @prefix fn: <http://example.org/fn#> .
+            @prefix owl: <http://www.w3.org/2002/07/owl#> .
+            <urn:fn:> a owl:Ontology ;
+                sh:declare [ sh:prefix "fn" ; sh:namespace "http://example.org/fn#"^^xsd:anyURI ] .
+            fn:isItem a sh:SPARQLFunction ;
+                sh:parameter [ sh:path fn:node ] ;
+                sh:returnType xsd:boolean ;
+                sh:ask "ASK {{ $node a <urn:ex:Item> }}" .
+            <urn:shapes:Calls> a sh:NodeShape ;
+                sh:target [
+                    a sh:SPARQLTarget ;
+                    sh:prefixes <urn:fn:> ;
+                    sh:select "SELECT ?this WHERE {{ ?this ?p ?o . FILTER({call}) }}"
+                ] ;
+                sh:property [ sh:path <urn:ex:name> ; sh:minCount 1 ] .
+            """
+        self._holon(ds, self.NAMELESS, shapes)
+        with pytest.raises(ShapeTargetError, match="SHACL function http://example.org/fn#isItem"):
+            ds.validate_membrane("urn:holon:tgt")
+
+    def test_a_declared_function_the_target_does_not_call_is_allowed(self, ds):
+        shapes = """
+            <http://example.org/fn#concat> a sh:SPARQLFunction ;
+                sh:returnType xsd:string ;
+                sh:select "SELECT ?result WHERE { BIND('x' AS ?result) }" .
+            <urn:shapes:Builtin> a sh:NodeShape ;
+                sh:target [
+                    a sh:SPARQLTarget ;
+                    sh:select "SELECT ?this WHERE { ?this ?p ?o . FILTER(concat('a', 'b') = 'ab') }"
+                ] .
+            """
+        self._holon(ds, self.NAMELESS, self.SHAPES + shapes)
+        result = ds.validate_membrane("urn:holon:tgt")
+        assert result.health == MembraneHealth.COMPROMISED
+        assert result.focus_node_counts == {
+            "urn:shapes:Builtin": 1,
+            "urn:shapes:ItemShape": 1,
+        }
+
+    def test_a_deactivated_shape_selects_nothing_and_is_not_evaluated(self, ds):
+        shapes = """
+            <urn:shapes:Off> a sh:NodeShape ;
+                sh:deactivated true ;
+                sh:target [ a sh:SPARQLTarget ; sh:select "SELECT ?x WHERE { ?x ?p ?o }" ] ;
+                sh:property [ sh:path <urn:ex:name> ; sh:minCount 1 ] .
+            """
+        self._holon(ds, self.NAMELESS + " <urn:o:1> a ex:Other .", self.SHAPES + shapes)
+        result = ds.validate_membrane("urn:holon:tgt")
+        assert result.focus_node_counts == {"urn:shapes:ItemShape": 1}
+        assert [u.focus_node for u in result.untargeted] == ["urn:o:1"]

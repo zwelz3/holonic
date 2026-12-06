@@ -86,12 +86,21 @@ class MembraneResult(_DictMixin):
     warnings: list[str] = field(default_factory=list)
     shape_violations: list[ShapeViolation] = field(default_factory=list)
     infos: list[str] = field(default_factory=list)
-    untargeted: list[UntargetedNode] = field(default_factory=list)
     """SHACL results at ``sh:Info`` severity. They never lower health.
 
     .. versionadded:: 0.9.0
     """
+    untargeted: list[UntargetedNode] = field(default_factory=list)
     """Typed interior nodes that no boundary shape targets.
+
+    .. versionadded:: 0.9.0
+    """
+    focus_node_counts: dict[str, int] = field(default_factory=dict)
+    """The number of focus nodes each boundary node shape's targets select.
+
+    Keyed by the shape's IRI. Every node shape named by an IRI that declares
+    a target has an entry, ``0`` when its targets select no node. A property
+    shape, a blank-node shape, and a shape that declares no target have none.
 
     .. versionadded:: 0.9.0
     """
@@ -288,6 +297,24 @@ class MembraneBreachError(HolonicError):
         if untargeted:
             detail += f", {untargeted} untargeted node(s)"
         super().__init__(f"Membrane COMPROMISED for {result.holon_iri}: {detail}")
+
+
+class ShapeTargetError(HolonicError):
+    """Raised when the targets of a boundary shape cannot be evaluated.
+
+    A SPARQL-based target whose ``sh:select`` does not parse, does not
+    project ``?this``, or fails to evaluate leaves the shape's focus nodes
+    unknown, so membrane validation can neither apply the shape nor say which
+    nodes it leaves untargeted. ``shape_iri`` names the shape (a blank-node
+    label for an unnamed one) and ``__cause__`` holds the error pyshacl or
+    rdflib raised.
+
+    .. versionadded:: 0.9.0
+    """
+
+    def __init__(self, shape_iri: str, cause: BaseException):
+        self.shape_iri = shape_iri
+        super().__init__(f"Cannot evaluate the targets of shape {shape_iri}: {cause!r}")
 
 
 class SealedPortalError(HolonicError, ValueError):
