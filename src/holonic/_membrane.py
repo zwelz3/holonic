@@ -131,7 +131,7 @@ def _target_queries(shape: Any) -> Iterator[str]:
 
     Raises:
         ShapeLoadError: When an ``sh:target`` value has no type that names a
-            target type.
+            SPARQL target type.
         ValueError: When a target is an ``sh:JSTarget``.
     """
     for target in shape.advanced_target().values():
@@ -155,8 +155,13 @@ def _called_functions(query: str, namespaces: Mapping[str, Any]) -> list[URIRef]
     calls: list[URIRef] = []
 
     def collect(node: Any) -> None:
-        if isinstance(node, CompValue) and node.name == "Function":
+        if not isinstance(node, CompValue):
+            return
+        if node.name == "Function":
             calls.append(node.iri)
+        exists_pattern = vars(node).get("graph")
+        if exists_pattern is not None:
+            traverse(exists_pattern, visitPre=collect)
 
     traverse(prepareQuery(query, initNs=dict(namespaces)).algebra, visitPre=collect)
     return calls
@@ -164,6 +169,8 @@ def _called_functions(query: str, namespaces: Mapping[str, Any]) -> list[URIRef]
 
 def _check_targets(shape: Any, functions: set[URIRef], namespaces: Mapping[str, Any]) -> None:
     for query in _target_queries(shape):
+        if not functions:
+            continue
         for iri in _called_functions(query, namespaces):
             if iri in functions:
                 raise ValueError(f"the target calls the SHACL function {iri}")
@@ -174,20 +181,22 @@ def target_focus_nodes(data: Graph, shapes: Graph) -> dict[Node, set[Node]]:
 
     A shape is targeted when it declares ``sh:targetClass``, ``sh:targetNode``,
     ``sh:targetSubjectsOf``, ``sh:targetObjectsOf``, or ``sh:target``, or is
-    itself a class (an implicit class target). Its focus nodes are the nodes
-    pyshacl validates it against with SHACL Advanced Features, which evaluates
-    the ``sh:select`` query of an ``sh:SPARQLTarget`` and of an
-    ``sh:SPARQLTargetType``, with the prefixes their ``sh:prefixes`` declare.
+    itself an ``rdfs:Class`` or an ``owl:Class`` (an implicit class target).
+    Its focus nodes are the nodes pyshacl validates it against with SHACL
+    Advanced Features, which evaluates the ``sh:select`` query of an
+    ``sh:SPARQLTarget`` and of an ``sh:SPARQLTargetType``, with the prefixes
+    their ``sh:prefixes`` declare and those ``data`` binds.
     A shape that declares no target is not a key, and neither is a shape with
     ``sh:deactivated true``, whose targets pyshacl does not evaluate.
 
     Like ``pyshacl.validate``, adds pyshacl's two system triples
     (``owl:Class rdfs:subClassOf rdfs:Class`` and
     ``owl:DatatypeProperty rdfs:subClassOf rdf:Property``) to ``shapes``.
+    Binds no prefix in ``data``.
 
     Raises:
         ShapeTargetError: When the targets of a shape cannot be evaluated: an
-            ``sh:target`` value with no type that names a target type; an
+            ``sh:target`` value with no type that names a SPARQL target type; an
             ``sh:JSTarget``, since SHACL-JS is not enabled; or an
             ``sh:select`` that does not parse, fails to evaluate, does not
             project ``?this`` (whether or not it returns a row), or calls a
@@ -202,8 +211,8 @@ def target_focus_nodes(data: Graph, shapes: Graph) -> dict[Node, set[Node]]:
 
     shapes_graph = ShapesGraph(shapes)
     apply_target_types(gather_target_types(shapes_graph))
-    view = _TargetQueryView(store=data.store, identifier=data.identifier)
-    namespaces = dict(view.namespaces())
+    namespaces = dict(data.namespaces())
+    view = _TargetQueryView(store=data.store, identifier=data.identifier, bind_namespaces="none")
     functions = {
         f
         for kind in (SH.Function, SH.SPARQLFunction, SH.JSFunction)

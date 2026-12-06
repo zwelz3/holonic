@@ -28,20 +28,25 @@ membrane reported `Intact` whatever the interior held. It is now applied:
 
 Deactivating a shape with `sh:deactivated true` does not restore the old
 outcome. Before 0.9.0 a boundary that declared any `sh:target` skipped the
-untargeted check. A deactivated shape targets no node, so the typed nodes
-only it would select are listed in `MembraneResult.untargeted`: at Info from
-`validate_membrane()` and `dry_run()`, and as a cause of `MembraneBreachError`
-from `traverse(..., fail_on_breach=True)`, which counts the nodes it injects
-at Violation. To keep a boundary's old outcome while its shapes are fixed,
-name the types of those nodes with `cga:permitsType` in the holon's boundary
-as well; the named types and their subclasses are exempt from the check.
+untargeted check for every interior node, not only for the nodes its
+SPARQL-based targets selected. The check now covers every typed node that no
+active shape targets: a node only a deactivated shape would select, and a
+node of a type no shape selects. Such nodes are listed in
+`MembraneResult.untargeted` at the holon's `cga:untargetedTypeSeverity` when
+its boundary declares one. Otherwise they are listed at Info by
+`validate_membrane()` and `dry_run()`, and the nodes
+`traverse(..., fail_on_breach=True)` injects count at Violation and raise
+`MembraneBreachError`. To keep a boundary's old outcome while its shapes are
+fixed, name with `cga:permitsType` in the holon's boundary a type of every
+node that `MembraneResult.untargeted` lists; a node with a named type, or
+with a subclass of one, is exempt from the check.
 
 The targets of a shape that cannot be evaluated now raise
 `holonic.ShapeTargetError` naming the shape, where they used to be ignored.
 The causes are:
 
-- an `sh:target` value with no type, or with no type that names a target
-  type;
+- an `sh:target` value with no type, or with no type that names a SPARQL
+  target type, which includes an instance of an `sh:JSTargetType`;
 - an `sh:JSTarget`, because holonic does not enable SHACL-JS;
 - an `sh:select` that does not parse or fails to evaluate;
 - an `sh:select` that does not project `?this`, whether or not it returns a

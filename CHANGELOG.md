@@ -23,7 +23,7 @@ All notable changes to this project will be documented in this file.
   `sh:deactivated true` targets is now reported; `cga:permitsType` exempts
   its type. A shape whose targets cannot be evaluated raises the new
   `ShapeTargetError`, which names the shape: an `sh:target` value with no
-  type or with no type that names a target type, an `sh:JSTarget`, or an
+  type or with no type that names a SPARQL target type, an `sh:JSTarget`, or an
   `sh:select` that does not parse, fails to evaluate, does not project
   `?this`, or calls a SHACL function the boundary declares.
 - **Traversal fails closed on a `cga:isTraversable` value other than

@@ -289,7 +289,7 @@ for shape, count in sorted(result.focus_node_counts.items()):
 
 A shape whose targets cannot be evaluated raises `ShapeTargetError`, which
 names the shape in `shape_iri`: an `sh:target` value with no type or with no
-type that names a target type, an `sh:JSTarget`, or a `sh:select` that does
+type that names a SPARQL target type, an `sh:JSTarget`, or a `sh:select` that does
 not parse, fails to evaluate, does not project `?this`, or calls a SHACL
 function the boundary declares (D-0.9.0-14).
 

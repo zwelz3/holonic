@@ -1,7 +1,7 @@
 """Tests for SHACL membrane validation."""
 
 import pytest
-from rdflib import Graph, URIRef
+from rdflib import RDF, Graph, URIRef
 
 from holonic import (
     MembraneBreachError,
@@ -839,6 +839,9 @@ class TestSparqlTargets:
     NAMED = '@prefix ex: <urn:ex:> . <urn:i:1> a ex:Item ; ex:name "a" .'
     DEACTIVATED = SHAPES.replace("a sh:NodeShape ;", "a sh:NodeShape ; sh:deactivated true ;")
 
+    PERMIT = "<urn:holon:tgt> <urn:holonic:ontology:permitsType> <urn:ex:{}> ."
+    ITEM_AND_OTHER = NAMELESS + " <urn:o:1> a ex:Other ."
+
     @staticmethod
     def _holon(ds, interior: str, shapes: str) -> None:
         ds.add_holon("urn:holon:tgt", "Tgt")
@@ -935,14 +938,16 @@ class TestSparqlTargets:
                 sh:targetClass ex:Item ; sh:path ex:name .
             [] a sh:NodeShape ; sh:targetClass ex:Item .
             ex:Item a <http://www.w3.org/2000/01/rdf-schema#Class>, sh:NodeShape .
+            ex:Other a <http://www.w3.org/2002/07/owl#Class>, sh:NodeShape .
             <urn:shapes:Off> a sh:NodeShape ; sh:deactivated true ; sh:targetClass ex:Item .
             """
         )
-        interior = self.NAMED + ' <urn:i:2> a ex:Item ; ex:name "b" .'
+        interior = self.NAMED + ' <urn:i:2> a ex:Item ; ex:name "b" . <urn:o:1> a ex:Other .'
         self._holon(ds, interior, shapes)
         result = ds.validate_membrane("urn:holon:tgt")
         assert result.focus_node_counts == {
             "urn:ex:Item": 2,
+            "urn:ex:Other": 1,
             "urn:shapes:ByClass": 2,
             "urn:shapes:ItemShape": 2,
             "urn:shapes:Unmatched": 0,
@@ -1055,14 +1060,74 @@ class TestSparqlTargets:
                 sh:property [ sh:path <urn:ex:name> ; sh:minCount 1 ] .
             """
 
-    @pytest.mark.parametrize("kind", ["sh:SPARQLFunction", "sh:Function"])
+    @pytest.mark.parametrize("kind", ["sh:SPARQLFunction", "sh:Function", "sh:JSFunction"])
     @pytest.mark.parametrize(
         "call",
-        ["<http://example.org/fn#isItem>(?this)", "fn:isItem(?this)", "fx:Item(?this)"],
-        ids=["iri", "prefixed-name", "prefix-ending-inside-the-name"],
+        [
+            "<http://example.org/fn#isItem>(?this)",
+            "fn:isItem(?this)",
+            "fx:Item(?this)",
+            "xsd:integer(?o) > 0 && fn:isItem(?this)",
+        ],
+        ids=["iri", "prefixed-name", "prefix-ending-inside-the-name", "after-a-cast"],
     )
     def test_a_target_that_calls_a_declared_shacl_function_raises(self, ds, kind, call):
         shapes = self._function_shapes(kind, f"?this ?p ?o . FILTER({call})")
+        self._holon(ds, self.NAMELESS, shapes)
+        with pytest.raises(ShapeTargetError, match="SHACL function http://example.org/fn#isItem"):
+            ds.validate_membrane("urn:holon:tgt")
+
+    @pytest.mark.parametrize(
+        "where",
+        [
+            "?this ?p ?o FILTER EXISTS { ?this ?q ?r FILTER(fn:isItem(?this)) }",
+            "?this ?p ?o FILTER NOT EXISTS { ?this ?q ?r FILTER(!fn:isItem(?this)) }",
+            "?this ?p ?o FILTER EXISTS { ?this ?q ?r"
+            " FILTER EXISTS { ?this ?s ?t FILTER(fn:isItem(?this)) } }",
+            "?this ?p ?o BIND(EXISTS { ?this ?q ?r FILTER(fn:isItem(?this)) } AS ?b) FILTER(?b)",
+        ],
+        ids=["filter-exists", "filter-not-exists", "nested-exists", "bind-exists"],
+    )
+    def test_a_call_inside_an_exists_pattern_raises(self, ds, where):
+        self._holon(ds, self.NAMELESS, self._function_shapes("sh:SPARQLFunction", where))
+        with pytest.raises(ShapeTargetError, match="SHACL function http://example.org/fn#isItem"):
+            ds.validate_membrane("urn:holon:tgt")
+
+    def test_every_target_query_of_a_shape_is_checked_in_order(self):
+        from holonic._membrane import SH, _check_targets
+
+        class Helper:
+            def __init__(self, select_text):
+                self.select_text = select_text
+
+            def apply_prefixes(self, text):
+                return text
+
+        class Shape:
+            def advanced_target(self):
+                selects = (
+                    "SELECT ?this WHERE { ?this ?p ?o }",
+                    "SELECT ?this WHERE { ?this ?p ?o"
+                    " FILTER(<http://example.org/fn#isItem>(?this)) }",
+                )
+                return {
+                    n: {"type": SH.SPARQLTarget, "qh": Helper(s)} for n, s in enumerate(selects)
+                }
+
+        with pytest.raises(ValueError, match="SHACL function http://example.org/fn#isItem"):
+            _check_targets(Shape(), {URIRef("http://example.org/fn#isItem")}, {})
+
+    def test_a_call_in_any_target_of_a_shape_raises(self, ds):
+        shapes = (
+            self._function_shapes("sh:SPARQLFunction", "?this ?p ?o")
+            + """
+            <urn:shapes:Calls> sh:target [
+                a sh:SPARQLTarget ;
+                sh:prefixes <urn:fn:> ;
+                sh:select "SELECT ?this WHERE { ?this ?p ?o . FILTER(fn:isItem(?this)) }"
+            ] .
+            """
+        )
         self._holon(ds, self.NAMELESS, shapes)
         with pytest.raises(ShapeTargetError, match="SHACL function http://example.org/fn#isItem"):
             ds.validate_membrane("urn:holon:tgt")
@@ -1124,11 +1189,17 @@ class TestSparqlTargets:
         with pytest.raises(ShapeTargetError, match="urn:shapes:Calls"):
             ds.validate_membrane("urn:holon:tgt")
 
-    def test_a_target_may_use_a_prefix_the_data_graph_binds(self):
+    @pytest.mark.parametrize("declares_a_function", [False, True])
+    def test_a_target_may_use_a_prefix_the_data_graph_binds(self, declares_a_function):
         from holonic._membrane import target_focus_nodes
 
+        function = (
+            "<http://example.org/fn#unused> a sh:SPARQLFunction ; sh:returnType xsd:string ; "
+            "sh:select \"SELECT ?result WHERE { BIND('x' AS ?result) }\" . "
+        )
         shapes = Graph().parse(
             data=_PREFIXES
+            + (function if declares_a_function else "")
             + '<urn:shapes:Bound> a sh:NodeShape ; sh:target [ a sh:SPARQLTarget ; sh:select "'
             + 'SELECT ?this WHERE { ?this a bound:Item }" ] .',
             format="turtle",
@@ -1136,6 +1207,21 @@ class TestSparqlTargets:
         data = Graph().parse(data=self.NAMELESS, format="turtle")
         data.bind("bound", "urn:ex:")
         assert target_focus_nodes(data, shapes) == {URIRef("urn:shapes:Bound"): {URIRef("urn:i:1")}}
+
+    def test_target_focus_nodes_binds_no_prefix_in_the_data_graph(self):
+        from holonic._membrane import target_focus_nodes
+
+        shapes = Graph().parse(
+            data=_PREFIXES
+            + '<urn:shapes:Bound> a sh:NodeShape ; sh:target [ a sh:SPARQLTarget ; sh:select "'
+            + 'SELECT ?this WHERE { ?this a <urn:ex:Item> }" ] .',
+            format="turtle",
+        )
+        data = Graph(bind_namespaces="none")
+        data.add((URIRef("urn:i:1"), RDF.type, URIRef("urn:ex:Item")))
+        assert list(data.namespaces()) == []
+        assert target_focus_nodes(data, shapes) == {URIRef("urn:shapes:Bound"): {URIRef("urn:i:1")}}
+        assert list(data.namespaces()) == []
 
     def test_a_declared_function_the_target_does_not_call_is_allowed(self, ds):
         shapes = """
@@ -1174,10 +1260,16 @@ class TestSparqlTargets:
         with pytest.raises(MembraneBreachError, match="0 violation.*1 untargeted node"):
             ds.traverse("urn:holon:src", "urn:holon:tgt", validate=True, fail_on_breach=True)
 
-    def test_a_permitted_type_restores_the_outcome_of_a_deactivated_shape(self, ds):
-        permit = "<urn:holon:tgt> <urn:holonic:ontology:permitsType> <urn:ex:Item> ."
-        self._holon(ds, "", self.DEACTIVATED + permit)
-        self._portal_from(ds, self.NAMELESS)
+    def test_permitting_the_selected_type_leaves_other_types_untargeted(self, ds):
+        self._holon(ds, "", self.DEACTIVATED + self.PERMIT.format("Item"))
+        self._portal_from(ds, self.ITEM_AND_OTHER)
+        with pytest.raises(MembraneBreachError, match="0 violation.*1 untargeted node"):
+            ds.traverse("urn:holon:src", "urn:holon:tgt", validate=True, fail_on_breach=True)
+
+    def test_permitting_every_untargeted_type_restores_the_outcome_of_a_deactivated_shape(self, ds):
+        permits = self.PERMIT.format("Item") + self.PERMIT.format("Other")
+        self._holon(ds, "", self.DEACTIVATED + permits)
+        self._portal_from(ds, self.ITEM_AND_OTHER)
         _, result = ds.traverse(
             "urn:holon:src", "urn:holon:tgt", validate=True, fail_on_breach=True
         )

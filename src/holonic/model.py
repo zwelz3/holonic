@@ -78,20 +78,21 @@ class UntargetedNode(_DictMixin):
 class MembraneResult(_DictMixin):
     """Result of SHACL membrane validation.
 
-    Attributes:
-        infos: SHACL results at ``sh:Info`` severity. They never lower
-            health. Added in 0.9.0.
-        untargeted: Typed interior nodes that no boundary shape targets.
-            Added in 0.9.0.
-        focus_node_counts: The number of focus nodes each boundary node
-            shape's targets select, keyed by the shape's IRI. A node shape
-            named by an IRI has an entry when it has a target: a value of
-            ``sh:targetClass``, ``sh:targetNode``, ``sh:targetSubjectsOf``,
-            ``sh:targetObjectsOf`` or ``sh:target``, or an implicit class
-            target because the shape is also an ``rdfs:Class``. The entry is
-            ``0`` when the targets select no node. A shape with
-            ``sh:deactivated true``, a property shape, a blank-node shape,
-            and a shape without a target have none. Added in 0.9.0.
+    ``infos`` holds the SHACL results at ``sh:Info`` severity, which never
+    lower health. ``untargeted`` holds the typed interior nodes that no
+    boundary shape targets.
+
+    ``focus_node_counts`` gives the number of focus nodes each boundary node
+    shape's targets select, keyed by the shape's IRI. A node shape named by
+    an IRI has an entry when it has a target: a value of ``sh:targetClass``,
+    ``sh:targetNode``, ``sh:targetSubjectsOf``, ``sh:targetObjectsOf`` or
+    ``sh:target``, or an implicit class target because the shape is also an
+    ``rdfs:Class`` or an ``owl:Class``. The entry is ``0`` when the targets
+    select no node. A shape with ``sh:deactivated true``, a property shape,
+    a blank-node shape, and a shape without a target have none.
+
+    .. versionadded:: 0.9.0
+       ``infos``, ``untargeted`` and ``focus_node_counts``.
     """
 
     holon_iri: str
@@ -307,7 +308,8 @@ class ShapeTargetError(HolonicError):
     The causes are:
 
     - an ``sh:target`` value with no type, or with no type that names a
-      target type (pyshacl's ``ShapeLoadError``);
+      SPARQL target type (pyshacl's ``ShapeLoadError``), which includes an
+      ``sh:JSTargetType`` instance;
     - an ``sh:JSTarget``, because SHACL-JS is not enabled;
     - an ``sh:select`` that does not parse or fails to evaluate;
     - an ``sh:select`` that does not project ``?this``, whether or not it
