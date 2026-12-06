@@ -38,12 +38,16 @@ records no activity, and `collect_audit_trail` does not report it.
 context graph of the removed holon that no other holon registers is
 deleted with the activities recorded in it. A context graph another
 holon shares is kept and loses the triples whose subject is the
-removed holon. A traversal into the removed holon recorded there
-therefore keeps its activity's triples and loses its
-`prov:wasDerivedFrom` triple, and `collect_audit_trail` no longer
-reports it, because it reports a traversal only where the activity's
-graph states that triple. D-0.4.2-2 records both deletions as
-exceptions. A layer
+removed holon, except those whose predicate is in the PROV-O
+namespace (`http://www.w3.org/ns/prov#`). A traversal into the
+removed holon recorded there therefore keeps its activity's triples
+and its `prov:wasDerivedFrom` triple, and `collect_audit_trail` still
+reports it. The holon's `cga:lastProjectionHash` is deleted, so the
+first traversal into a holon later added under the same IRI injects.
+That holon inherits the kept `prov:wasDerivedFrom` triples, and
+`derivation_chain` reports the removed holon's sources as its own.
+D-0.4.2-2 records the deletion of the unshared context graph as an
+exception. A layer
 graph that another holon also registers keeps its contents; the
 removed holon's binding to it is deleted, with each `cga:graphRole`
 value no remaining holon's binding backs. A binding stated in a layer
@@ -68,10 +72,18 @@ type `cga:PortalTemplate` with its `cga:sourceHolon`, as
 `cga:sourceHolon` with its `cga:targetHolon`, as `find_portals_from()`
 reads it, while no remaining graph types it `cga:PortalTemplate`. A
 graph another holon binds is kept, with its portals, without the triples
-about the unbinding holon, and the method returns `False`. Those triples
+about the unbinding holon other than those whose predicate is in the
+PROV-O namespace, and the method returns `False`. The deleted triples
 include the holon's bindings stated in the graph, so `get_holon()` can
-lose a layer other than the one unbound. It raises `ValueError` when the
-holon does not bind the graph, and records no provenance.
+lose a layer other than the one unbound. When the graph is
+`<holon>/context`, they also include the holon's `cga:lastProjectionHash`,
+so the next traversal into the holon with an `agent_iri` injects its
+projection even when it is unchanged, and binds the graph to the holon
+again. The holon's PROV-O triples stay, as after
+`remove_holon()`, so `collect_audit_trail` still reports a traversal
+into the holon that a shared context graph records. It raises
+`ValueError` when the holon does not bind the graph, and records no
+provenance.
 
 **Portal lifecycle.** `HolonicDataset.add_portal(iri, source_iri,
 target_iri, construct_query=None, *, portal_type="cga:TransformPortal",
