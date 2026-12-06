@@ -1082,66 +1082,51 @@ class TestRemoveHolonWithAVariableNameInALayerGraphIri:
         assert list(ds.find_portals_to("urn:h:H2")) == []
 
 
-class TestRemoveHolonProvenance:
-    """A traversal activity lives in its target's context graph (#68)."""
+PROV = "http://www.w3.org/ns/prov#"
 
-    def _traverse_source_to_target(self, ds):
-        ds.add_holon("urn:holon:src", "src")
-        ds.add_interior("urn:holon:src", "<urn:x> a <urn:T> .")
-        ds.add_holon("urn:holon:dst", "dst")
-        ds.add_portal(
-            "urn:portal:src-dst",
-            "urn:holon:src",
-            "urn:holon:dst",
-            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
-        )
-        ds.traverse("urn:holon:src", "urn:holon:dst", validate=False, agent_iri="urn:agent:a")
 
-    def _activity_graphs(self, ds):
-        rows = ds.query("""
-            SELECT ?g WHERE { GRAPH ?g {
-                ?activity <http://www.w3.org/ns/prov#used> <urn:holon:src>
-            } }
-        """)
-        return [str(r["g"]) for r in rows]
+def substitute_bindings_as_fuseki_does(ds, monkeypatch):
+    """Make ``ds.backend`` write each binding into the query text, as ``FusekiBackend`` does."""
+    run = ds.backend._run
+    monkeypatch.setattr(
+        ds.backend,
+        "_run",
+        lambda sparql, bindings: run(substitute_bindings(sparql, bindings), {}),
+    )
 
-    def test_an_activity_in_the_removed_holons_context_is_deleted(self, ds):
-        self._traverse_source_to_target(ds)
-        assert self._activity_graphs(ds) == ["urn:holon:dst/context"]
-        ds.remove_holon("urn:holon:dst")
-        assert self._activity_graphs(ds) == []
 
-    def test_an_activity_in_another_holons_context_is_kept(self, ds):
-        self._traverse_source_to_target(ds)
-        ds.remove_holon("urn:holon:src")
-        assert self._activity_graphs(ds) == ["urn:holon:dst/context"]
+@pytest.fixture(params=["init_bindings", "substitution"])
+def eager_ds(request, monkeypatch):
+    """Return a dataset with eager metadata, binding as rdflib and as ``FusekiBackend`` do."""
+    ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+    if request.param == "substitution":
+        substitute_bindings_as_fuseki_does(ds, monkeypatch)
+    return ds
 
-    def test_a_shared_context_keeps_the_activity_and_loses_the_holons_statements(self, ds):
-        self._traverse_source_to_target(ds)
-        ds.add_holon("urn:holon:peer", "peer")
-        ds.add_context("urn:holon:peer", "", graph_iri="urn:holon:dst/context")
-        assert statements_about(ds, "urn:holon:dst", "urn:holon:dst/context")
 
-        ds.remove_holon("urn:holon:dst")
+def traverse_src_to_dst(ds):
+    """Add a copy-everything portal from ``urn:holon:src`` to ``urn:holon:dst`` and traverse it."""
+    ds.add_portal(
+        "urn:portal:src-dst",
+        "urn:holon:src",
+        "urn:holon:dst",
+        "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+    )
+    ds.traverse("urn:holon:src", "urn:holon:dst", validate=False, agent_iri="urn:agent:a")
 
-        assert self._activity_graphs(ds) == ["urn:holon:dst/context"]
-        assert ds.backend.ask("""
-            ASK { GRAPH <urn:holon:dst/context> {
-                ?activity <http://www.w3.org/ns/prov#generated> <urn:holon:dst>
-            } }
-        """)
-        assert not statements_about(ds, "urn:holon:dst", "urn:holon:dst/context")
 
-    def test_a_shared_context_no_longer_reports_the_traversal(self, ds):
-        self._traverse_source_to_target(ds)
-        ds.add_holon("urn:holon:peer", "peer")
-        ds.add_context("urn:holon:peer", "", graph_iri="urn:holon:dst/context")
-        assert len(ds.collect_audit_trail().traversals) == 1
+def add_traversal_from_src_to_dst_fixture(ds):
+    """Record a traversal from ``urn:holon:src`` into ``urn:holon:dst``."""
+    ds.add_holon("urn:holon:src", "src")
+    ds.add_interior("urn:holon:src", "<urn:x> a <urn:T> .")
+    ds.add_holon("urn:holon:dst", "dst")
+    traverse_src_to_dst(ds)
 
-        ds.remove_holon("urn:holon:dst")
 
-        assert self._activity_graphs(ds) == ["urn:holon:dst/context"]
-        assert ds.collect_audit_trail().traversals == []
+def share_the_context_of_dst(ds):
+    """Register ``urn:holon:dst/context`` as a context graph of ``urn:holon:peer`` too."""
+    ds.add_holon("urn:holon:peer", "peer")
+    ds.add_context("urn:holon:peer", "", graph_iri="urn:holon:dst/context")
 
 
 SHARED_BOUNDARY = "urn:graph:shared-boundary"
@@ -1164,6 +1149,152 @@ def add_shared_boundary_fixture(ds):
         holon = ds.add_holon(f"urn:holon:{name}", name)
         ds.add_interior(holon, f"<urn:pump> <urn:flow> {flows} .")
         ds.add_boundary(holon, shapes, graph_iri=SHARED_BOUNDARY)
+
+
+def add_boundary_with_only_provenance_about_v1_fixture(ds):
+    """Register one boundary graph on two holons.
+
+    The only triple whose subject is ``urn:holon:v1`` in the boundary is
+    ``prov:wasAttributedTo``.
+    """
+    ds.add_holon("urn:holon:v1", "v1")
+    ds.add_boundary(
+        "urn:holon:v1",
+        f"<urn:holon:v1> <{PROV}wasAttributedTo> <urn:agent:a> .",
+        graph_iri=SHARED_BOUNDARY,
+    )
+    ds.add_holon("urn:holon:v2", "v2")
+    ds.add_boundary("urn:holon:v2", "<urn:x> a <urn:T> .", graph_iri=SHARED_BOUNDARY)
+
+
+class TestRemoveHolonProvenance:
+    """A traversal activity lives in its target's context graph (#68).
+
+    A context graph that another holon shares keeps the removed holon's
+    PROV-O statements. Each test runs with rdflib ``initBindings`` and
+    with the bindings substituted into the query text, as
+    ``FusekiBackend`` binds them.
+    """
+
+    @pytest.fixture(params=["init_bindings", "substitution"])
+    def ds(self, request, ds, monkeypatch):
+        if request.param == "substitution":
+            substitute_bindings_as_fuseki_does(ds, monkeypatch)
+        return ds
+
+    def _activity_graphs(self, ds):
+        rows = ds.query("""
+            SELECT ?g WHERE { GRAPH ?g {
+                ?activity <http://www.w3.org/ns/prov#used> <urn:holon:src>
+            } }
+        """)
+        return [str(r["g"]) for r in rows]
+
+    def test_an_activity_in_the_removed_holons_context_is_deleted(self, ds):
+        add_traversal_from_src_to_dst_fixture(ds)
+        assert self._activity_graphs(ds) == ["urn:holon:dst/context"]
+        ds.remove_holon("urn:holon:dst")
+        assert self._activity_graphs(ds) == []
+
+    def test_an_activity_in_another_holons_context_is_kept(self, ds):
+        add_traversal_from_src_to_dst_fixture(ds)
+        ds.remove_holon("urn:holon:src")
+        assert self._activity_graphs(ds) == ["urn:holon:dst/context"]
+
+    def test_a_shared_context_keeps_the_activity_and_the_holons_derivation(self, ds):
+        add_traversal_from_src_to_dst_fixture(ds)
+        share_the_context_of_dst(ds)
+        assert {p for p, _ in statements_about(ds, "urn:holon:dst", "urn:holon:dst/context")} == {
+            f"{PROV}wasDerivedFrom",
+            f"{CGA}lastProjectionHash",
+        }
+
+        ds.remove_holon("urn:holon:dst")
+
+        assert self._activity_graphs(ds) == ["urn:holon:dst/context"]
+        assert ds.backend.ask("""
+            ASK { GRAPH <urn:holon:dst/context> {
+                ?activity <http://www.w3.org/ns/prov#generated> <urn:holon:dst>
+            } }
+        """)
+        assert statements_about(ds, "urn:holon:dst", "urn:holon:dst/context") == {
+            (f"{PROV}wasDerivedFrom", "urn:holon:src")
+        }
+
+    def test_a_shared_context_still_reports_the_traversal(self, ds):
+        add_traversal_from_src_to_dst_fixture(ds)
+        share_the_context_of_dst(ds)
+        before = ds.collect_audit_trail().traversals
+        assert [(str(t.source_iri), str(t.target_iri)) for t in before] == [
+            ("urn:holon:src", "urn:holon:dst")
+        ]
+
+        ds.remove_holon("urn:holon:dst")
+
+        assert ds.collect_audit_trail().traversals == before
+
+    def test_a_holon_added_under_the_removed_iri_inherits_its_derivation(self, ds):
+        add_traversal_from_src_to_dst_fixture(ds)
+        share_the_context_of_dst(ds)
+        ds.remove_holon("urn:holon:dst")
+
+        ds.add_holon("urn:holon:dst", "dst again")
+
+        assert ds.derivation_chain("urn:holon:dst") == ["urn:holon:src"]
+
+    def test_the_first_traversal_into_a_holon_added_under_the_removed_iri_injects(self, ds):
+        add_traversal_from_src_to_dst_fixture(ds)
+        share_the_context_of_dst(ds)
+        ds.remove_holon("urn:holon:dst")
+
+        ds.add_holon("urn:holon:dst", "dst again")
+        traverse_src_to_dst(ds)
+
+        interiors = ds.get_holon("urn:holon:dst").interior_graphs
+        assert ds.backend.ask(f"""
+            ASK {{ GRAPH <{interiors[0]}> {{ <urn:x> a <urn:T> }} }}
+        """)
+        assert all("no-op" not in str(t.portal_label) for t in ds.collect_audit_trail().traversals)
+
+    def test_a_kept_boundary_keeps_only_the_holons_provenance(self, ds):
+        add_shared_boundary_fixture(ds)
+        ds.backend.update(f"""
+            INSERT DATA {{ GRAPH <{SHARED_BOUNDARY}> {{
+                <urn:holon:v1> <{PROV}wasAttributedTo> <urn:agent:a> .
+            }} }}
+        """)
+
+        ds.remove_holon("urn:holon:v1")
+
+        assert statements_about(ds, "urn:holon:v1", SHARED_BOUNDARY) == {
+            (f"{PROV}wasAttributedTo", "urn:agent:a")
+        }
+
+    def test_a_prov_entity_type_is_deleted_from_a_kept_boundary(self, ds):
+        add_shared_boundary_fixture(ds)
+        ds.backend.update(f"""
+            INSERT DATA {{ GRAPH <{SHARED_BOUNDARY}> {{
+                <urn:holon:v1> <{PROV}wasAttributedTo> <urn:agent:a> ;
+                    a <{PROV}Entity> .
+            }} }}
+        """)
+
+        ds.remove_holon("urn:holon:v1")
+
+        assert statements_about(ds, "urn:holon:v1", SHARED_BOUNDARY) == {
+            (f"{PROV}wasAttributedTo", "urn:agent:a")
+        }
+
+    def test_a_kept_graph_with_only_the_holons_provenance_is_not_refreshed(self, eager_ds):
+        add_boundary_with_only_provenance_about_v1_fixture(eager_ds)
+        before = eager_ds.get_graph_metadata(SHARED_BOUNDARY)
+
+        eager_ds.remove_holon("urn:holon:v1")
+
+        assert eager_ds.get_graph_metadata(SHARED_BOUNDARY) == before
+        assert statements_about(eager_ds, "urn:holon:v1", SHARED_BOUNDARY) == {
+            (f"{PROV}wasAttributedTo", "urn:agent:a")
+        }
 
 
 def registry_triples_about(ds, subject):
@@ -1471,6 +1602,79 @@ class TestRemoveLayer:
 
         assert ds.get_holon("urn:holon:h").interior_graphs == []
         assert ds.backend.graph_exists("urn:graph:g3")
+
+
+class TestRemoveLayerProvenance:
+    """A kept graph keeps the unbinding holon's PROV-O statements, as on ``remove_holon``.
+
+    Each test runs with rdflib ``initBindings`` and with the bindings
+    substituted into the query text, as ``FusekiBackend`` binds them.
+    """
+
+    @pytest.fixture(params=["init_bindings", "substitution"])
+    def ds(self, request, ds, monkeypatch):
+        if request.param == "substitution":
+            substitute_bindings_as_fuseki_does(ds, monkeypatch)
+        return ds
+
+    def test_a_shared_context_still_reports_the_traversal(self, ds):
+        add_traversal_from_src_to_dst_fixture(ds)
+        share_the_context_of_dst(ds)
+        before = ds.collect_audit_trail().traversals
+        assert [(str(t.source_iri), str(t.target_iri)) for t in before] == [
+            ("urn:holon:src", "urn:holon:dst")
+        ]
+
+        assert ds.remove_layer("urn:holon:dst", "urn:holon:dst/context") is False
+
+        assert ds.get_holon("urn:holon:dst").context_graphs == []
+        assert ds.collect_audit_trail().traversals == before
+        assert ds.derivation_chain("urn:holon:dst") == ["urn:holon:src"]
+
+    def test_a_kept_graph_loses_every_other_statement_about_the_holon(self, ds):
+        add_shared_boundary_fixture(ds)
+        ds.backend.update(f"""
+            INSERT DATA {{ GRAPH <{SHARED_BOUNDARY}> {{
+                <urn:holon:v1> <{PROV}wasAttributedTo> <urn:agent:a> ;
+                    a <{PROV}Entity> .
+            }} }}
+        """)
+
+        assert ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY) is False
+
+        assert statements_about(ds, "urn:holon:v1", SHARED_BOUNDARY) == {
+            (f"{PROV}wasAttributedTo", "urn:agent:a")
+        }
+
+    def test_the_next_traversal_injects_and_binds_the_context_again(self, ds):
+        add_traversal_from_src_to_dst_fixture(ds)
+        share_the_context_of_dst(ds)
+        ds.remove_layer("urn:holon:dst", "urn:holon:dst/context")
+        assert statements_about(ds, "urn:holon:dst", "urn:holon:dst/context") == {
+            (f"{PROV}wasDerivedFrom", "urn:holon:src")
+        }
+
+        ds.traverse("urn:holon:src", "urn:holon:dst", validate=False, agent_iri="urn:agent:a")
+
+        traversals = ds.collect_audit_trail().traversals
+        assert len(traversals) == 2
+        assert all("no-op" not in str(t.portal_label) for t in traversals)
+        assert ds.get_holon("urn:holon:dst").context_graphs == ["urn:holon:dst/context"]
+        assert {p for p, _ in statements_about(ds, "urn:holon:dst", "urn:holon:dst/context")} == {
+            f"{PROV}wasDerivedFrom",
+            f"{CGA}lastProjectionHash",
+        }
+
+    def test_a_kept_graph_with_only_the_holons_provenance_is_not_refreshed(self, eager_ds):
+        add_boundary_with_only_provenance_about_v1_fixture(eager_ds)
+        before = eager_ds.get_graph_metadata(SHARED_BOUNDARY)
+
+        assert eager_ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY) is False
+
+        assert eager_ds.get_graph_metadata(SHARED_BOUNDARY) == before
+        assert statements_about(eager_ds, "urn:holon:v1", SHARED_BOUNDARY) == {
+            (f"{PROV}wasAttributedTo", "urn:agent:a")
+        }
 
 
 LONE_SOURCE_QUERY = "CONSTRUCT { ?r a <urn:Rec> } WHERE { ?r a <urn:Rec> }"

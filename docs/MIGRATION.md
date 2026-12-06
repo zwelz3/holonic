@@ -312,11 +312,17 @@ stated in a layer graph that the same `remove_holon()` call deletes (#84): a
 graph that another holon binds only through such a triple is deleted with its
 typing and metadata, where it was kept and left bound by nothing. Layer graphs
 whose bindings keep one another are kept. From a graph that is kept,
-`remove_holon()` deletes every triple whose subject is the removed holon, so a
-holon recreated under the same IRI does not inherit a `cga:permitsType` or
-`cga:untargetedTypeSeverity` policy from a shared boundary. A graph the holon
-binds with `cga:hasLayer` is removed under the same rules as its other layer
-graphs.
+`remove_holon()` deletes every triple whose subject is the removed holon and
+whose predicate is not in the PROV-O namespace (`http://www.w3.org/ns/prov#`),
+so a holon recreated under the same IRI does not inherit a `cga:permitsType`
+or `cga:untargetedTypeSeverity` policy from a shared boundary. The removed
+holon's PROV-O triples stay, so `collect_audit_trail()` still reports a
+traversal into it that a shared context graph records. A holon recreated under
+the same IRI inherits them: `derivation_chain()` returns the removed holon's
+sources. The new `remove_layer()` applies the same rule to a graph it keeps,
+so a holon that unbinds a shared context graph keeps its traversals in the
+audit trail. A graph the holon binds with `cga:hasLayer` is removed under the
+same rules as its other layer graphs.
 
 ### `find_path` and `traverse` honor sealed, closed, and icon portals (#58)
 

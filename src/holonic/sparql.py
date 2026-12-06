@@ -185,12 +185,30 @@ WHERE {{
 }}
 """
 
-HOLON_STATED_IN_GRAPH = """
-ASK {
-    graph ?graph {
-        ?holon ?p ?o .
-    }
-}
+# The statements remove_holon and remove_layer delete from a layer graph they
+# keep. Both IRIs are written into the text and the queries take no bindings,
+# because FusekiBackend substitutes one binding after another, so a later
+# binding rewrites its variable name inside an IRI an earlier one wrote
+# (holonic#93).
+HOLON_STATED_OUTSIDE_PROV_IN_GRAPH_TEMPLATE = """
+ASK {{
+    graph <{graph_iri}> {{
+        <{holon_iri}> ?p ?o .
+        FILTER(!STRSTARTS(STR(?p), "http://www.w3.org/ns/prov#"))
+    }}
+}}
+"""
+
+DELETE_HOLON_STATEMENTS_OUTSIDE_PROV_TEMPLATE = """
+DELETE {{
+    graph <{graph_iri}> {{ <{holon_iri}> ?p ?o . }}
+}}
+WHERE {{
+    graph <{graph_iri}> {{
+        <{holon_iri}> ?p ?o .
+        FILTER(!STRSTARTS(STR(?p), "http://www.w3.org/ns/prov#"))
+    }}
+}}
 """
 
 # All four layer bindings for every holon in one query (P3: collapses the
