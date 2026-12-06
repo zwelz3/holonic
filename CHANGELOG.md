@@ -119,6 +119,19 @@ All notable changes to this project will be documented in this file.
 
 ### Added
 
+- **`register_layer` binds a graph the store already holds**
+  (zwelz3/weft#101, R9.46, D-0.9.0-15).
+  `HolonicDataset.register_layer(holon_iri, graph_iri, role)` registers a
+  named graph as the holon's `"interior"`, `"boundary"`, `"projection"`, or
+  `"context"` layer. It writes to the registry the binding, `cga:HolonicGraph`
+  typing, and `cga:graphRole` that the layer writer for the role writes, and
+  writes nothing to the graph, so a graph written with `backend.put_graph` or
+  `backend.post_graph` becomes a layer without passing through Turtle. The
+  graph may be empty or absent. A second call with the same arguments leaves
+  the registry's binding and typing triples and the graph unchanged. An
+  unknown role or an invalid IRI raises `ValueError` before any write.
+  `remove_holon` and `remove_layer` release the graph by the rules they apply
+  to a graph a layer writer registers.
 - **`MembraneResult.focus_node_counts`** (R3.8, D-0.9.0-14). Maps the IRI of
   each boundary node shape that has a target, an implicit class target
   included, to the number of focus nodes its targets select, `0` included, so

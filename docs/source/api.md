@@ -54,6 +54,28 @@ value no remaining holon's binding backs. A binding stated in a layer
 graph the same call deletes keeps no graph. Idempotent — returns `False` for a
 non-existent IRI.
 
+**Layer registration (0.9.0).** `HolonicDataset.register_layer(holon_iri,
+graph_iri, role)` registers a named graph as a layer of a holon without
+writing to the graph. `role` is `"interior"`, `"boundary"`,
+`"projection"`, or `"context"`. The registry receives the binding,
+`cga:HolonicGraph` typing, and `cga:graphRole` that `add_interior()`,
+`add_boundary()`, `add_projection()`, or `add_context()` writes for that
+role, and the graph keeps exactly the triples it held. A caller writes the
+content through the backend, with `put_graph()` to replace it or
+`post_graph()` to append to it:
+
+```python
+ds.backend.put_graph("urn:holon:x/interior/model", model_graph)
+ds.register_layer("urn:holon:x", "urn:holon:x/interior/model", "interior")
+```
+
+The graph may be empty or absent from the store; triples written to it
+later are the layer's. Registering the same graph in the same role again
+adds no binding or typing triple, and an unknown role raises
+`ValueError` before any write.
+`remove_holon()` and `remove_layer()` release the graph as they release
+one a layer writer registered (D-0.9.0-15).
+
 **Layer removal (0.9.0).** `HolonicDataset.remove_layer(holon_iri,
 graph_iri)` unbinds one layer graph from a holon that stays. It removes
 the holon's `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`,
