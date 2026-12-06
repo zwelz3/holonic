@@ -312,6 +312,18 @@ class PortalRegistry:
     def __init__(self, ds: HolonicDataset):
         self._ds = ds
 
+    def _refuse_the_registry(self, graph_iri: str, specification: str) -> None:
+        """Raise ``ValueError`` if ``graph_iri`` names the registry graph.
+
+        ``specification`` names what the caller declares, for the message.
+        """
+        # Either IRI may be an rdflib URIRef or Literal, which never equals a str.
+        if str(graph_iri) == str(self._ds.registry_iri):
+            raise ValueError(
+                f"{graph_iri} is the registry graph, which holds each {specification}'s "
+                f"mirror; declare the {specification} in another graph"
+            )
+
     def _refuse_another_pair(self, endpoints: Iterable[tuple[URIRef, URIRef, URIRef]]) -> None:
         """Raise ``ValueError`` if a graph declares a subject with another endpoint than given.
 
@@ -418,7 +430,9 @@ class PortalRegistry:
            value that is not an IRI, a portal IRI already declared
            between other holons, a second pair that ``extra_ttl`` states
            for any subject, an IRI declared as a portal template, and
-           the registry graph as ``graph_iri``.
+           the registry graph as ``graph_iri`` or as the
+           ``<source_iri>/boundary`` default when ``graph_iri`` is
+           omitted.
 
         Examples:
         --------
@@ -464,12 +478,7 @@ class PortalRegistry:
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
         graph_iri = graph_iri or f"{source_iri}/boundary"
-        # Either IRI may be an rdflib URIRef or Literal, which never equals a str.
-        if str(graph_iri) == str(self._ds.registry_iri):
-            raise ValueError(
-                f"{graph_iri} is the registry graph, which holds each portal's mirror; "
-                "declare the portal in another graph"
-            )
+        self._refuse_the_registry(graph_iri, "portal")
         if self._ds.backend.ask(Q.IS_PORTAL_TEMPLATE, template=_bind_iri(portal_iri, "portal_iri")):
             raise ValueError(
                 f"{portal_iri} is already declared as a portal template; a portal "
@@ -538,6 +547,8 @@ class PortalRegistry:
         capability_iris = _capability_iris(capabilities)
         if graph_iri:
             _validate_iri(graph_iri, "graph_iri")
+        graph_iri = graph_iri or f"{holon_iri}/boundary"
+        self._refuse_the_registry(graph_iri, "portal template")
         if self._ds.backend.ask(
             Q.IS_PORTAL_TEMPLATE, template=_bind_iri(template_iri, "template_iri")
         ):
@@ -550,7 +561,6 @@ class PortalRegistry:
                 f"{template_iri} is already declared as a portal; a portal template "
                 "cannot reuse a portal's IRI"
             )
-        graph_iri = graph_iri or f"{holon_iri}/boundary"
         lbl = label or f"{source_iri} -> ?"
         extra_prefixes, extra_body = _split_prefixes(extra_ttl)
         escaped_query = construct_query.replace("\\", "\\\\").replace('"', '\\"')

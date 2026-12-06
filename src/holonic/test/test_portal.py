@@ -2066,11 +2066,22 @@ def all_quads(ds):
     return {tuple(str(r[k]) for k in ("g", "s", "p", "o")) for r in rows}
 
 
-class TestPortalWrittenToTheRegistryGraph:
-    """``add_portal`` refuses the registry as the graph it writes to."""
+DECLARATIONS = {
+    "add_portal": lambda ds, **graph_iri: ds.add_portal(
+        "urn:portal:p", "urn:holon:src", "urn:holon:dst", COPY_ALL, **graph_iri
+    ),
+    "add_portal_template": lambda ds, **graph_iri: ds.add_portal_template(
+        "urn:template:t", "urn:holon:src", "urn:holon:dst", COPY_ALL, **graph_iri
+    ),
+}
+
+
+class TestDeclarationWrittenToTheRegistryGraph:
+    """``add_portal`` and ``add_portal_template`` refuse the registry as the graph they write to."""
 
     REGISTRY = "urn:holarchy:registry"
 
+    @pytest.mark.parametrize("method", DECLARATIONS)
     @pytest.mark.parametrize(
         ("registry_iri", "graph_iri"),
         [
@@ -2081,29 +2092,40 @@ class TestPortalWrittenToTheRegistryGraph:
         ],
         ids=["str", "URIRef", "Literal", "URIRef-registry"],
     )
-    def test_the_registry_as_graph_iri_is_refused(self, registry_iri, graph_iri):
+    def test_the_registry_as_graph_iri_is_refused(
+        self, monkeypatch, method, registry_iri, graph_iri
+    ):
         from holonic import HolonicDataset, RdflibBackend
 
         ds = HolonicDataset(RdflibBackend(), registry_iri=registry_iri)
-        self.assert_add_portal_is_refused(ds, graph_iri=graph_iri)
+        self.assert_declaration_is_refused(monkeypatch, ds, method, graph_iri=graph_iri)
 
-    def test_the_registry_as_the_default_graph_is_refused(self):
+    @pytest.mark.parametrize("method", DECLARATIONS)
+    def test_the_registry_as_the_default_graph_is_refused(self, monkeypatch, method):
         from holonic import HolonicDataset, RdflibBackend
 
         ds = HolonicDataset(RdflibBackend(), registry_iri="urn:holon:src/boundary")
-        self.assert_add_portal_is_refused(ds)
+        self.assert_declaration_is_refused(monkeypatch, ds, method)
 
     @staticmethod
-    def assert_add_portal_is_refused(ds, **graph_iri):
+    def assert_declaration_is_refused(monkeypatch, ds, method, **graph_iri):
         for name in ("src", "dst"):
             ds.add_holon(f"urn:holon:{name}", name)
         before = all_quads(ds)
 
-        with pytest.raises(ValueError, match="registry"):
-            ds.add_portal("urn:portal:p", "urn:holon:src", "urn:holon:dst", COPY_ALL, **graph_iri)
+        def unexpected(*_args, **_kwargs):
+            raise AssertionError("the store was read or written before the refusal")
+
+        with monkeypatch.context() as patched:
+            for operation in ("ask", "query", "update", "parse_into"):
+                patched.setattr(ds.backend, operation, unexpected)
+            with pytest.raises(ValueError, match="is the registry graph"):
+                DECLARATIONS[method](ds, **graph_iri)
 
         assert all_quads(ds) == before
         assert ds.find_portals_from("urn:holon:src") == []
+        assert ds.find_portal_templates() == []
+        assert ds.get_portal_template("urn:template:t") is None
 
 
 def activity_into(ds, target_iri):

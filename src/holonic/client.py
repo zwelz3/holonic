@@ -1634,7 +1634,9 @@ class HolonicDataset:
            value that is not an IRI, a portal IRI already declared
            between other holons, a second pair that ``extra_ttl`` states
            for any subject, an IRI declared as a portal template, and
-           the registry graph as ``graph_iri``.
+           the registry graph as ``graph_iri`` or as the
+           ``<source_iri>/boundary`` default when ``graph_iri`` is
+           omitted.
 
         Examples:
         --------
@@ -1785,8 +1787,8 @@ class HolonicDataset:
         label :
             Human-readable label. Defaults to ``"<source> -> ?"``.
         graph_iri :
-            Explicit graph to write to. Defaults to
-            ``"<holon_iri>/boundary"``.
+            Explicit graph to write to, other than the registry graph's.
+            Defaults to ``"<holon_iri>/boundary"``.
 
         Returns:
         -------
@@ -1799,7 +1801,8 @@ class HolonicDataset:
             If ``capabilities`` is a single string.
         ValueError
             If an IRI is unsafe, ``source_layer`` is neither a prefixed
-            name nor a safe IRI, any graph already types
+            name nor a safe IRI, ``graph_iri`` or its default is the
+            registry graph's IRI, any graph already types
             ``template_iri`` ``cga:PortalTemplate``, any graph states
             ``template_iri`` with ``cga:sourceHolon`` and
             ``cga:targetHolon``, as for a portal, a capability is an

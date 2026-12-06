@@ -173,14 +173,15 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
 
 ## R4 Portal and Traversal Semantics
 
-- R4.1 Portals MUST be first-class RDF entities stored in boundary graphs with `cga:sourceHolon`, `cga:targetHolon`, and (for `cga:TransformPortal`) `cga:constructQuery`. `add_portal` MUST raise `ValueError` and write nothing when `graph_iri` is the registry graph's IRI.
+- R4.1 Portals MUST be first-class RDF entities stored in boundary graphs with `cga:sourceHolon`, `cga:targetHolon`, and (for `cga:TransformPortal`) `cga:constructQuery`. `add_portal` MUST raise `ValueError` and write nothing when the graph it would write the declaration to is the registry graph, whether that graph is `graph_iri` or, when `graph_iri` is omitted, `<source_iri>/boundary`. `add_portal_template` MUST do the same when the graph is `graph_iri` or, when `graph_iri` is omitted, `<holon_iri>/boundary`. Each method MUST compare the string forms of the two IRIs and MUST make the check before it reads the store.
   - priority: MUST
   - implementation: verified
-  - constrains: HolonicDataset.add_portal
+  - constrains: HolonicDataset.add_portal, HolonicDataset.add_portal_template
   - governs: cga:Portal, cga:TransformPortal
-  - acceptance: Given add_portal(iri, source, target, construct_query, label), when the registry is queried, then the portal is found with cga:sourceHolon, cga:targetHolon, and cga:constructQuery as RDF triples. Given `add_portal` called with `graph_iri` set to the registry graph's IRI, then `ValueError` is raised and no graph changes.
+  - acceptance: Given add_portal(iri, source, target, construct_query, label), when the registry is queried, then the portal is found with cga:sourceHolon, cga:targetHolon, and cga:constructQuery as RDF triples. Given `add_portal` or `add_portal_template` called with `graph_iri` set to the registry graph's IRI as a `str`, a `URIRef`, or a `Literal`, or with a registry IRI given as a `URIRef`, then `ValueError` is raised before the store is read, no graph changes, and no portal or template is found. Given a dataset whose registry graph's IRI is the default graph of `add_portal` or `add_portal_template`, when either is called without `graph_iri`, then `ValueError` is raised before the store is read, no graph changes, and no portal or template is found.
   - verifiedBy: src/holonic/test/test_console_methods.py::TestGetPortal::test_returns_construct_query
-  - verifiedBy: src/holonic/test/test_portal.py::TestPortalWrittenToTheRegistryGraph
+  - verifiedBy: src/holonic/test/test_portal.py::TestDeclarationWrittenToTheRegistryGraph::test_the_registry_as_graph_iri_is_refused
+  - verifiedBy: src/holonic/test/test_portal.py::TestDeclarationWrittenToTheRegistryGraph::test_the_registry_as_the_default_graph_is_refused
 
 - R4.2 Portal discovery MUST be SPARQL-driven (`find_portals_from`, `find_portals_to`, `find_portal`, `find_path`). Python-side iteration over cached portal objects is forbidden. `find_portals_from`, `iter_portals_from`, `find_portals_to`, and `iter_portals_to` MUST return one `PortalInfo` per portal and endpoint, ordered by portal IRI with every blank-node portal after every IRI portal, and MUST apply `limit` and `offset` to those portals rather than to query rows. Every method that returns a `PortalInfo` MUST report as `portal_type` the smallest type IRI, other than `cga:Portal`, for which one named graph states an `rdfs:subClassOf` chain to `cga:Portal`; else the smallest type IRI other than `cga:Portal`; and None when `cga:Portal` is the only type. Where a portal has several values, it MUST report as `label` the smallest value, and every such method other than `find_path`, which reports no `construct_query`, MUST report as `construct_query` the smallest value.
   - priority: MUST
