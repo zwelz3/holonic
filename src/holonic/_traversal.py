@@ -790,6 +790,10 @@ class TraversalEngine:
         for the same nodes, so a dry run that lists untargeted nodes at Info
         predicts a breach for a fail-closed traversal.
 
+        Validation applies SPARQL-based targets and runs no SHACL rules, as
+        :meth:`validate_membrane` does, and ``result.focus_node_counts``
+        counts focus nodes in the merged graph.
+
         Useful for CI/CD validation of CONSTRUCT query changes, mapping
         updates, and interactive development.
 
@@ -817,12 +821,17 @@ class TraversalEngine:
             If no direct portal exists, or if every direct portal is
             blocked, a blank node, or named by such an IRI and the one
             ``find_portal`` returns is a blank node or named by such an IRI.
+        ShapeTargetError
+            If the targets of one of the target's boundary shapes cannot be
+            evaluated.
 
         .. versionadded:: 0.6.0
         """
         from holonic._membrane import (
             find_untargeted,
+            node_shape_counts,
             run_shacl,
+            target_focus_nodes,
             untargeted_policy,
             untargeted_severity_label,
         )
@@ -856,6 +865,7 @@ class TraversalEngine:
                 report_text=self._ds._no_shapes_report(missing_boundaries),
             )
 
+        selected = target_focus_nodes(data_graph, shapes_graph)
         conforms, report_graph, report_text = run_shacl(data_graph, shapes_graph)
 
         report = _parse_shacl_report(report_graph)
@@ -866,7 +876,7 @@ class TraversalEngine:
         permitted, declared = untargeted_policy(shapes_graph, _bind_iri(target_iri))
         severity = untargeted_severity_label(declared, "Info")
         candidates = set(projected.subjects(RDF.type, None))
-        found = find_untargeted(data_graph, shapes_graph, permitted, candidates) or []
+        found = find_untargeted(data_graph, shapes_graph, permitted, candidates, selected=selected)
         untargeted = [UntargetedNode(str(n), types, severity) for n, types in found]
         health = _health_from_report(report, untargeted)
 
@@ -880,6 +890,7 @@ class TraversalEngine:
             infos=report.infos,
             shape_violations=report.shape_violations,
             untargeted=untargeted,
+            focus_node_counts=node_shape_counts(selected, shapes_graph),
         )
 
 

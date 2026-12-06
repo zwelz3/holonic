@@ -7,6 +7,60 @@ introduces. Sections are newest-first.
 
 ## 0.8.x → 0.9.0
 
+### Shapes with SPARQL-based targets apply, and SHACL rules do not run
+
+Membrane validation now runs pyshacl with SHACL Advanced Features. A boundary
+shape that selects its focus nodes with `sh:target [ a sh:SPARQLTarget ]`, or
+with an instance of an `sh:SPARQLTargetType`, was skipped before, so the
+membrane reported `Intact` whatever the interior held. It is now applied:
+
+- a holon whose interior violates such a shape is reported `Weakened` or
+  `Compromised` by `validate_membrane()`, `validate_all()`, and `dry_run()`;
+- `traverse(..., fail_on_breach=True)` raises `MembraneBreachError` and rolls
+  the injection back where it used to inject;
+- `MembraneResult.untargeted` no longer comes back empty for such a boundary,
+  and lists the typed nodes no target selects, at Info unless the holon
+  declares `cga:untargetedTypeSeverity`;
+- a node that only a shape with `sh:deactivated true` targets is listed in
+  `MembraneResult.untargeted`, because validation checks it against no shape.
+
+`sh:expression` constraints apply as well.
+
+Deactivating a shape with `sh:deactivated true` does not restore the old
+outcome. Before 0.9.0 a boundary that declared any `sh:target` skipped the
+untargeted check for every interior node, not only for the nodes its
+SPARQL-based targets selected. The check now covers every typed node that no
+active shape targets: a node only a deactivated shape would select, and a
+node of a type no shape selects. Such nodes are listed in
+`MembraneResult.untargeted` at the holon's `cga:untargetedTypeSeverity` when
+its boundary declares one. Otherwise they are listed at Info by
+`validate_membrane()` and `dry_run()`, and the nodes
+`traverse(..., fail_on_breach=True)` injects count at Violation and raise
+`MembraneBreachError`. To keep a boundary's old outcome while its shapes are
+fixed, name with `cga:permitsType` in the holon's boundary a type of every
+node that `MembraneResult.untargeted` lists; a node with a named type, or
+with a subclass of one, is exempt from the check.
+
+The targets of a shape that cannot be evaluated now raise
+`holonic.ShapeTargetError` naming the shape, where they used to be ignored.
+The causes are:
+
+- an `sh:target` value with no type, or with no type that names a SPARQL
+  target type, which includes an instance of an `sh:JSTargetType`;
+- an `sh:JSTarget`, because holonic does not enable SHACL-JS;
+- an `sh:select` that does not parse or fails to evaluate;
+- an `sh:select` that does not project `?this`, whether or not it returns a
+  row;
+- an `sh:select` that calls a SHACL function the boundary declares, which
+  pyshacl's own validation would apply: inline the function's query into the
+  target to validate such a boundary.
+
+The boundary's `sh:rule` triples are ignored, and each validation logs a
+warning that gives their number and names the shapes that declare them. A
+boundary that relied on rule inference to supply values its shapes require
+must materialize them into the interior, for example with a projection
+pipeline, before validation.
+
 ### `add_portal` refuses the registry graph, and a sealed template subclass is reported
 
 `add_portal(..., graph_iri=...)` raises `ValueError` and writes nothing when

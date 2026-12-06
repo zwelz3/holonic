@@ -76,7 +76,24 @@ class UntargetedNode(_DictMixin):
 
 @dataclass
 class MembraneResult(_DictMixin):
-    """Result of SHACL membrane validation."""
+    """Result of SHACL membrane validation.
+
+    ``infos`` holds the SHACL results at ``sh:Info`` severity, which never
+    lower health. ``untargeted`` holds the typed interior nodes that no
+    boundary shape targets.
+
+    ``focus_node_counts`` gives the number of focus nodes each boundary node
+    shape's targets select, keyed by the shape's IRI. A node shape named by
+    an IRI has an entry when it has a target: a value of ``sh:targetClass``,
+    ``sh:targetNode``, ``sh:targetSubjectsOf``, ``sh:targetObjectsOf`` or
+    ``sh:target``, or an implicit class target because the shape is also an
+    ``rdfs:Class`` or an ``owl:Class``. The entry is ``0`` when the targets
+    select no node. A shape with ``sh:deactivated true``, a property shape,
+    a blank-node shape, and a shape without a target have none.
+
+    .. versionadded:: 0.9.0
+       ``infos``, ``untargeted`` and ``focus_node_counts``.
+    """
 
     holon_iri: str
     conforms: bool
@@ -87,14 +104,7 @@ class MembraneResult(_DictMixin):
     shape_violations: list[ShapeViolation] = field(default_factory=list)
     infos: list[str] = field(default_factory=list)
     untargeted: list[UntargetedNode] = field(default_factory=list)
-    """SHACL results at ``sh:Info`` severity. They never lower health.
-
-    .. versionadded:: 0.9.0
-    """
-    """Typed interior nodes that no boundary shape targets.
-
-    .. versionadded:: 0.9.0
-    """
+    focus_node_counts: dict[str, int] = field(default_factory=dict)
 
     def summary(self) -> str:
         """Return a summary of the Holon's Membrane."""
@@ -288,6 +298,35 @@ class MembraneBreachError(HolonicError):
         if untargeted:
             detail += f", {untargeted} untargeted node(s)"
         super().__init__(f"Membrane COMPROMISED for {result.holon_iri}: {detail}")
+
+
+class ShapeTargetError(HolonicError):
+    """Raised when the targets of a boundary shape cannot be evaluated.
+
+    A target whose focus nodes cannot be computed leaves membrane validation
+    unable to apply the shape or to say which nodes it leaves untargeted.
+    The causes are:
+
+    - an ``sh:target`` value with no type, or with no type that names a
+      SPARQL target type (pyshacl's ``ShapeLoadError``), which includes an
+      ``sh:JSTargetType`` instance;
+    - an ``sh:JSTarget``, because SHACL-JS is not enabled;
+    - an ``sh:select`` that does not parse or fails to evaluate;
+    - an ``sh:select`` that does not project ``?this``, whether or not it
+      returns a row;
+    - an ``sh:select`` that calls a SHACL function the boundary declares (a
+      subject typed ``sh:Function``, ``sh:SPARQLFunction``, or
+      ``sh:JSFunction``), which pyshacl registers only while it validates.
+
+    ``shape_iri`` names the shape (a blank-node label for an unnamed one) and
+    ``__cause__`` holds the error pyshacl, rdflib, or holonic raised.
+
+    .. versionadded:: 0.9.0
+    """
+
+    def __init__(self, shape_iri: str, cause: BaseException):
+        self.shape_iri = shape_iri
+        super().__init__(f"Cannot evaluate the targets of shape {shape_iri}: {cause!r}")
 
 
 class SealedPortalError(HolonicError, ValueError):
