@@ -6,6 +6,22 @@ All notable changes to this project will be documented in this file.
 
 ### Changed
 
+- **Traversal fails closed on a `cga:isTraversable` value other than
+  `true`** (R4.5, R4.7, R9.24, D-0.9.0-13). A portal or template is open
+  with respect to `cga:isTraversable` only when no graph states a value of
+  it, or every value is the `xsd:boolean` `true` (`true` or
+  `"1"^^xsd:boolean`). Any other value now blocks it, including a plain
+  literal such as `"false"` or `"true"`, a number, a language-tagged
+  literal, an ill-typed `xsd:boolean`, an IRI, and a blank node, where only
+  the `xsd:boolean` `false` blocked before. `Q.IS_CLOSED_PORTAL`,
+  `Q.BLOCKED_PORTALS`, and `Q.BLOCKED_AMONG_TEMPLATE` decide this from the
+  value's datatype and lexical form, so the rdflib and Fuseki backends agree
+  on a value that `HolonicDataset.update` writes unrewritten. `find_path`,
+  `PortalInfo.is_traversable`, `traverse_portal`, `traverse`,
+  `traverse_path`, `dry_run`, and `traverse_template` follow. The message of
+  `SealedPortalError` for such a portal names a value other than `true`.
+  `cga:IsTraversableShape` still reports a value that is not an
+  `xsd:boolean` at Violation.
 - **`remove_holon`'s deletion of provenance is recorded as an exception**
   (D-0.4.2-2, D-0.9.0-6). D-0.4.2-2 states that provenance is immutable
   history, while `remove_holon` deletes the activities in the removed holon's
@@ -151,8 +167,8 @@ All notable changes to this project will be documented in this file.
   capability, and `unscoped_portals_allowed` to the traversal of each hop.
 - **`PortalInfo.is_traversable`** ([#70](https://github.com/zwelz3/holonic/issues/70),
   R4.5). The field is `False` for a portal that `traverse_portal` refuses
-  because a graph types it `cga:SealedPortal` or marks it
-  `cga:isTraversable false`. `find_path(include_blocked=True)`, `find_portal`,
+  because a graph types it `cga:SealedPortal` or marks it with a
+  `cga:isTraversable` value other than `true`. `find_path(include_blocked=True)`, `find_portal`,
   `find_portals_from`, and `find_portals_to` set it, so a caller sees which
   hops of a discovered route are blocked. It is also `False` for a portal
   that is a blank node or whose IRI `validate_iri` rejects. It defaults to
@@ -262,10 +278,12 @@ All notable changes to this project will be documented in this file.
 - **`add_portal`, `bulk_load`, and `add_portal_template` refuse a
   `cga:isTraversable` value that is not an `xsd:boolean`** (R9.24,
   D-0.9.0-13). A value such as `"false"` or `0` in `extra_ttl` was written,
-  and the portal or template it marked stayed open. Each method now raises
-  `ValueError` and writes nothing. Traversal still reads only the
-  `xsd:boolean` `false` as blocking, and `cga:IsTraversableShape` reports a
-  value of another datatype written by other means.
+  and the portal or template it marked stayed open. An ill-typed
+  `xsd:boolean` such as `"no"^^xsd:boolean` was written as rdflib rewrote
+  it, `false`, and blocked the portal or template. Each method now raises
+  `ValueError` and writes nothing for either. A value written by other
+  means blocks traversal, and `cga:IsTraversableShape` reports a value of
+  another datatype.
 - **`add_portal` refuses the registry as `graph_iri`** (R4.1, D-0.9.0-12).
   A portal declared in the registry could not be told apart from a registry
   mirror, so removing a layer graph that held a copy of its declaration
@@ -279,7 +297,7 @@ All notable changes to this project will be documented in this file.
   reported nothing. The shape now follows the `rdfs:subClassOf` chain that the
   validated graph states. A template marked `cga:isTraversable "false"`, a
   plain literal, by means other than `add_portal_template`, which refuses
-  the value, is still traversed, as a portal is, and
+  the value, is blocked, as a portal is (D-0.9.0-13), and
   `cga:IsTraversableShape` reports it as a Violation.
 - **`pytest -n` collects the suite.** A parametrized test in
   `test_portal.py` took its id from a `BNode()` value, which differs between
@@ -359,8 +377,8 @@ All notable changes to this project will be documented in this file.
   named graph, and require no inference regime on the store. A subclass is
   recognized only when one named graph states its whole chain.
   The new `cga:IsTraversableShape` in `cga-shapes.ttl` reports a
-  `cga:isTraversable` value that is not an `xsd:boolean` as a Violation,
-  because only the boolean `false` blocks a portal (D-0.9.0-7).
+  `cga:isTraversable` value that is not an `xsd:boolean` as a Violation.
+  Traversal blocks a portal marked with such a value (D-0.9.0-13).
 - **`cga:sourceLayer` no longer matches by substring**
   ([#70](https://github.com/zwelz3/holonic/issues/70), R9.35). The scoping
   that `traverse_portal` and `traverse_template` apply tested whether the

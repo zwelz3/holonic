@@ -86,8 +86,8 @@ and writes nothing when `graph_iri`, or `<source_iri>/boundary` when
 `graph_iri` is omitted, is the registry graph's IRI, because the
 registry holds each portal's mirror. It also raises `ValueError` and
 writes nothing when `extra_ttl` states `cga:isTraversable` with a value
-that is not an `xsd:boolean`, such as `"false"` or `0`, which traversal
-would not read as blocking.
+that is not an `xsd:boolean` with a valid lexical form, such as `"false"`,
+`0`, or `"no"^^xsd:boolean`.
 
 **Portal subtype semantics.** See [`ontology.md`](./ontology.md) for
 the per-subtype `cga:constructQuery` expectations enforced by SHACL
@@ -152,7 +152,12 @@ restricts the path as it restricts `find_path()`, and
 
 **Sealed portals.** `SealedPortalError` is raised when traversal is
 attempted on a portal typed `cga:SealedPortal` or a subclass of it, or on a
-portal declaring `cga:isTraversable false`. Use `update_portal(portal_type=
+portal declaring a `cga:isTraversable` value other than the `xsd:boolean`
+`true`, which is `true` or `"1"^^xsd:boolean`. Any other value blocks, such
+as `false`, `"false"`, `"true"`, `1`, an ill-typed `xsd:boolean`, an IRI,
+or a blank node, and a portal with no value is not blocked by it. The
+queries decide this from the value's datatype and lexical form as the store
+holds them, so the rdflib and Fuseki backends agree. Use `update_portal(portal_type=
 "cga:SealedPortal")` to seal a portal without removing it. `find_path()`
 skips both kinds unless called with `include_blocked=True`, and
 `PortalInfo.is_traversable` is `False` for each blocked portal it then
@@ -281,7 +286,8 @@ the removed holon and every template IRI the registry records the
 removed holon as offering, from every graph. A template declared in a layer graph `remove_holon()`
 deletes is treated as `remove_layer()` treats it. `traverse_template()`
 raises `SealedPortalError` for a template typed `cga:SealedPortal` or a
-subclass of it, or marked `cga:isTraversable false`, and `ValueError`
+subclass of it, or marked with a `cga:isTraversable` value other than
+`true`, as for a portal, and `ValueError`
 for one typed `cga:IconPortal` or a subclass of it. Registry validation
 against `cga-shapes.ttl` reports each such type as a Violation of
 `cga:PortalTemplateShape` when the validated graph states the
