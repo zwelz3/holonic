@@ -2128,6 +2128,121 @@ class TestDeclarationWrittenToTheRegistryGraph:
         assert ds.get_portal_template("urn:template:t") is None
 
 
+XSD_BOOLEAN = "<http://www.w3.org/2001/XMLSchema#boolean>"
+
+
+def declare_traversability(ds, path, value, subject=None):
+    """Declare a portal or template from ``records`` stating ``cga:isTraversable value``.
+
+    ``path`` names the API that writes the declaration. The statement's
+    subject is ``subject``, or the declared portal or template.
+    """
+    iri = TEMPLATE if path == "add_portal_template" else "urn:portal:p"
+    extra_ttl = f"<{subject or iri}> cga:isTraversable {value} ."
+    if path == "add_portal":
+        ds.add_portal(
+            iri, "urn:holon:records", "urn:holon:run-1", TEMPLATE_QUERY, extra_ttl=extra_ttl
+        )
+    elif path == "bulk_load":
+        ds.bulk_load(
+            portals=[
+                {
+                    "iri": iri,
+                    "source_iri": "urn:holon:records",
+                    "target_iri": "urn:holon:run-1",
+                    "construct_query": TEMPLATE_QUERY,
+                    "extra_ttl": extra_ttl,
+                }
+            ]
+        )
+    else:
+        ds.add_portal_template(
+            iri, "urn:holon:review", "urn:holon:records", TEMPLATE_QUERY, extra_ttl=extra_ttl
+        )
+
+
+def records_and_runs(ds):
+    """The holons of :func:`add_template_fixture`, without its template."""
+    ds.add_holon("urn:holon:records", "Records")
+    ds.add_interior("urn:holon:records", "<urn:rec:1> a <urn:ex:Record> .")
+    ds.add_holon("urn:holon:review", "Review service")
+    ds.add_holon("urn:holon:run-1", "run-1")
+    return ds
+
+
+class TestTraversabilityIsWrittenAsABoolean:
+    """Every API that writes ``cga:isTraversable`` refuses a value other than an ``xsd:boolean``."""
+
+    PATHS = ["add_portal", "bulk_load", "add_portal_template"]
+
+    @pytest.mark.parametrize("path", PATHS)
+    @pytest.mark.parametrize(
+        "value",
+        [
+            '"false"',
+            '"0"',
+            "0",
+            '"false"^^<http://www.w3.org/2001/XMLSchema#string>',
+            '"false"@en',
+            f'"no"^^{XSD_BOOLEAN}',
+            "<urn:x:false>",
+        ],
+        ids=["string", "string-zero", "integer", "xsd-string", "language", "ill-typed", "iri"],
+    )
+    def test_a_value_that_is_not_a_boolean_is_refused(self, ds, path, value):
+        records_and_runs(ds)
+        before = all_quads(ds)
+
+        with pytest.raises(ValueError, match="must be an xsd:boolean"):
+            declare_traversability(ds, path, value)
+
+        assert all_quads(ds) == before
+        assert ds.find_portals_from("urn:holon:records") == []
+        assert ds.find_portal_templates() == []
+
+    @pytest.mark.parametrize("path", PATHS)
+    def test_a_statement_about_another_subject_is_refused(self, ds, path):
+        records_and_runs(ds)
+        before = all_quads(ds)
+
+        with pytest.raises(ValueError, match="<urn:portal:other>"):
+            declare_traversability(ds, path, '"false"', subject="urn:portal:other")
+
+        assert all_quads(ds) == before
+
+    @pytest.mark.parametrize("path", ["add_portal", "bulk_load"])
+    @pytest.mark.parametrize(
+        ("value", "traversable"),
+        [("false", False), ("true", True), (f'"0"^^{XSD_BOOLEAN}', False)],
+        ids=["false", "true", "zero"],
+    )
+    def test_a_boolean_marks_a_portal(self, ds, path, value, traversable):
+        records_and_runs(ds)
+
+        declare_traversability(ds, path, value)
+
+        (portal,) = ds.find_portals_from("urn:holon:records")
+        assert portal.is_traversable is traversable
+
+    @pytest.mark.parametrize(
+        ("value", "traversable"),
+        [("false", False), ("true", True), (f'"0"^^{XSD_BOOLEAN}', False)],
+        ids=["false", "true", "zero"],
+    )
+    def test_a_boolean_marks_a_template(self, ds, value, traversable):
+        records_and_runs(ds)
+
+        declare_traversability(ds, "add_portal_template", value)
+
+        if traversable:
+            ds.traverse_template(TEMPLATE, "urn:holon:run-1", validate=False)
+            assert graph_triples(ds, "urn:holon:run-1/interior")
+        else:
+            with pytest.raises(SealedPortalError) as raised:
+                ds.traverse_template(TEMPLATE, "urn:holon:run-1", validate=False)
+            assert raised.value.declared_not_traversable is True
+
+
 def activity_into(ds, target_iri):
     rows = ds.backend.query(f"""
         PREFIX prov: <{PROV}>

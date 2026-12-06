@@ -1623,8 +1623,10 @@ class HolonicDataset:
             than one ``cga:sourceHolon`` or ``cga:targetHolon`` or one
             that is not an IRI, or a graph already declares a subject IRI
             of ``extra_ttl`` with a ``cga:sourceHolon`` or
-            ``cga:targetHolon`` other than ``extra_ttl`` states. Nothing is
-            written.
+            ``cga:targetHolon`` other than ``extra_ttl`` states, or
+            ``extra_ttl`` states ``cga:isTraversable`` with a value that is
+            not a valid ``xsd:boolean``, such as ``"false"`` or ``0``.
+            Nothing is written.
 
         A portal already declared between the same two holons gains the
         triples of the new declaration beside its existing ones.
@@ -1633,10 +1635,11 @@ class HolonicDataset:
            Added ``capabilities``. Refuses a ``cga:servesCapability``
            value that is not an IRI, a portal IRI already declared
            between other holons, a second pair that ``extra_ttl`` states
-           for any subject, an IRI declared as a portal template, and
-           the registry graph as ``graph_iri`` or as the
+           for any subject, an IRI declared as a portal template, the
+           registry graph as ``graph_iri`` or as the
            ``<source_iri>/boundary`` default when ``graph_iri`` is
-           omitted.
+           omitted, and a ``cga:isTraversable`` value in ``extra_ttl``
+           that is not an ``xsd:boolean``.
 
         Examples:
         --------
@@ -1781,9 +1784,12 @@ class HolonicDataset:
             ``cga:servesCapability``.
         extra_ttl :
             Additional Turtle appended to the template block, as for
-            :meth:`add_portal`. What it states about the template is not
-            checked, so a second ``cga:constructQuery`` stated in it is
-            written with the template.
+            :meth:`add_portal`. ``<template> cga:isTraversable false``
+            stated in it suspends the template. Beyond its
+            ``cga:servesCapability`` and ``cga:isTraversable`` values, what
+            it states about the template is not checked, so a second
+            ``cga:constructQuery`` stated in it is written with the
+            template.
         label :
             Human-readable label. Defaults to ``"<source> -> ?"``.
         graph_iri :
@@ -1807,9 +1813,11 @@ class HolonicDataset:
             ``template_iri`` with ``cga:sourceHolon`` and
             ``cga:targetHolon``, as for a portal, a capability is an
             rdflib ``Literal`` or ``BNode``, ``extra_ttl`` states
-            ``cga:servesCapability`` with a literal or blank node, or
-            ``extra_ttl`` states a second pair for another subject, as
-            :meth:`add_portal` refuses. Nothing is written.
+            ``cga:servesCapability`` with a literal or blank node,
+            ``extra_ttl`` states a second pair for another subject, or
+            ``extra_ttl`` states ``cga:isTraversable`` with a value that is
+            not a valid ``xsd:boolean``, as :meth:`add_portal` refuses.
+            Nothing is written.
 
         .. versionadded:: 0.9.0
         """

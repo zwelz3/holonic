@@ -32,6 +32,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from rdflib import BNode, Graph, Literal, URIRef
+from rdflib.namespace import XSD
 
 from holonic import sparql as Q
 
@@ -95,6 +96,24 @@ def _refuse_non_iri_capabilities(written: Graph) -> None:
         if not isinstance(value, URIRef):
             raise ValueError(
                 f"cga:servesCapability of <{subject}> must be an IRI, not {value.n3()}"
+            )
+
+
+def _refuse_non_boolean_traversability(written: Graph) -> None:
+    """Raise ``ValueError`` if ``written`` states a non-``xsd:boolean`` ``cga:isTraversable``.
+
+    A value is an ``xsd:boolean`` when it is a literal of that datatype
+    whose lexical form is valid for it, as ``sh:datatype`` requires.
+    """
+    from holonic.client import CGA
+
+    for subject, value in written.subject_objects(CGA.isTraversable):
+        if not (
+            isinstance(value, Literal) and value.datatype == XSD.boolean and not value.ill_typed
+        ):
+            raise ValueError(
+                f"cga:isTraversable of {subject.n3()} must be an xsd:boolean, not "
+                f"{value.n3()}; write false or true"
             )
 
 
@@ -419,8 +438,10 @@ class PortalRegistry:
             than one ``cga:sourceHolon`` or ``cga:targetHolon`` or one
             that is not an IRI, or a graph already declares a subject IRI
             of ``extra_ttl`` with a ``cga:sourceHolon`` or
-            ``cga:targetHolon`` other than ``extra_ttl`` states. Nothing is
-            written.
+            ``cga:targetHolon`` other than ``extra_ttl`` states, or
+            ``extra_ttl`` states ``cga:isTraversable`` with a value that is
+            not a valid ``xsd:boolean``, such as ``"false"`` or ``0``.
+            Nothing is written.
 
         A portal already declared between the same two holons gains the
         triples of the new declaration beside its existing ones.
@@ -429,10 +450,11 @@ class PortalRegistry:
            Added ``capabilities``. Refuses a ``cga:servesCapability``
            value that is not an IRI, a portal IRI already declared
            between other holons, a second pair that ``extra_ttl`` states
-           for any subject, an IRI declared as a portal template, and
-           the registry graph as ``graph_iri`` or as the
+           for any subject, an IRI declared as a portal template, the
+           registry graph as ``graph_iri`` or as the
            ``<source_iri>/boundary`` default when ``graph_iri`` is
-           omitted.
+           omitted, and a ``cga:isTraversable`` value in ``extra_ttl``
+           that is not an ``xsd:boolean``.
 
         Examples:
         --------
@@ -508,6 +530,7 @@ class PortalRegistry:
             ttl += extra_body + "\n"
         written = Graph().parse(data=ttl, format="turtle")
         _refuse_non_iri_capabilities(written)
+        _refuse_non_boolean_traversability(written)
         endpoints = {CGA.sourceHolon: URIRef(source_iri), CGA.targetHolon: URIRef(target_iri)}
         self._refuse_another_pair(
             [(URIRef(portal_iri), predicate, value) for predicate, value in endpoints.items()]
@@ -582,6 +605,7 @@ class PortalRegistry:
             ttl += extra_body + "\n"
         written = Graph().parse(data=ttl, format="turtle")
         _refuse_non_iri_capabilities(written)
+        _refuse_non_boolean_traversability(written)
         self._refuse_another_pair(_stated_endpoints(written, template_iri, None))
 
         self._ds.backend.parse_into(graph_iri, ttl, "turtle")

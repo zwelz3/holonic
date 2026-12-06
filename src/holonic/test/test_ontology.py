@@ -715,18 +715,26 @@ class TestIsTraversableShape:
 
     MESSAGE = "isTraversable must be an xsd:boolean"
 
-    def _registry_report(self, ds, value):
+    def _registry_report(self, ds, value, *, through_add_portal):
+        """Validate the registry after ``cga:isTraversable value`` is stated for a portal.
+
+        ``add_portal`` refuses a value that is not an ``xsd:boolean``, so
+        ``through_add_portal`` False writes the statement around it.
+        """
         import pyshacl
 
         ds.add_holon("urn:holon:a", "A")
         ds.add_holon("urn:holon:b", "B")
+        statement = f"<urn:portal:p> <urn:holonic:ontology:isTraversable> {value} ."
         ds.add_portal(
             "urn:portal:p",
             source_iri="urn:holon:a",
             target_iri="urn:holon:b",
             construct_query="CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
-            extra_ttl=f"<urn:portal:p> cga:isTraversable {value} .",
+            extra_ttl=statement if through_add_portal else None,
         )
+        if not through_add_portal:
+            ds.backend.parse_into(ds.registry_iri, statement, "turtle")
         return pyshacl.validate(
             ds.backend.get_graph(ds.registry_iri),
             shacl_graph=ds.backend.get_graph(CGA_SHAPES_GRAPH),
@@ -736,13 +744,13 @@ class TestIsTraversableShape:
 
     @pytest.mark.parametrize("value", ["true", "false", f'"0"^^<{XSD_BOOLEAN}>'])
     def test_boolean_conforms(self, loaded_ds, value):
-        conforms, _graph, text = self._registry_report(loaded_ds, value)
+        conforms, _graph, text = self._registry_report(loaded_ds, value, through_add_portal=True)
         assert conforms, text
         assert self.MESSAGE not in text
 
     @pytest.mark.parametrize("value", ['"false"', "0", f'"no"^^<{XSD_BOOLEAN}>'])
     def test_non_boolean_is_a_violation(self, loaded_ds, value):
-        conforms, report, text = self._registry_report(loaded_ds, value)
+        conforms, report, text = self._registry_report(loaded_ds, value, through_add_portal=False)
         assert not conforms
         assert self.MESSAGE in text
         results = set(report.subjects(SH.sourceConstraintComponent, SH.DatatypeConstraintComponent))
