@@ -1095,6 +1095,15 @@ def substitute_bindings_as_fuseki_does(ds, monkeypatch):
     )
 
 
+@pytest.fixture(params=["init_bindings", "substitution"])
+def eager_ds(request, monkeypatch):
+    """Return a dataset with eager metadata, binding as rdflib and as ``FusekiBackend`` do."""
+    ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+    if request.param == "substitution":
+        substitute_bindings_as_fuseki_does(ds, monkeypatch)
+    return ds
+
+
 def traverse_src_to_dst(ds):
     """Add a copy-everything portal from ``urn:holon:src`` to ``urn:holon:dst`` and traverse it."""
     ds.add_portal(
@@ -1140,6 +1149,22 @@ def add_shared_boundary_fixture(ds):
         holon = ds.add_holon(f"urn:holon:{name}", name)
         ds.add_interior(holon, f"<urn:pump> <urn:flow> {flows} .")
         ds.add_boundary(holon, shapes, graph_iri=SHARED_BOUNDARY)
+
+
+def add_boundary_with_only_provenance_about_v1_fixture(ds):
+    """Register one boundary graph on two holons.
+
+    The only triple whose subject is ``urn:holon:v1`` in the boundary is
+    ``prov:wasAttributedTo``.
+    """
+    ds.add_holon("urn:holon:v1", "v1")
+    ds.add_boundary(
+        "urn:holon:v1",
+        f"<urn:holon:v1> <{PROV}wasAttributedTo> <urn:agent:a> .",
+        graph_iri=SHARED_BOUNDARY,
+    )
+    ds.add_holon("urn:holon:v2", "v2")
+    ds.add_boundary("urn:holon:v2", "<urn:x> a <urn:T> .", graph_iri=SHARED_BOUNDARY)
 
 
 class TestRemoveHolonProvenance:
@@ -1242,6 +1267,32 @@ class TestRemoveHolonProvenance:
         ds.remove_holon("urn:holon:v1")
 
         assert statements_about(ds, "urn:holon:v1", SHARED_BOUNDARY) == {
+            (f"{PROV}wasAttributedTo", "urn:agent:a")
+        }
+
+    def test_a_prov_entity_type_is_deleted_from_a_kept_boundary(self, ds):
+        add_shared_boundary_fixture(ds)
+        ds.backend.update(f"""
+            INSERT DATA {{ GRAPH <{SHARED_BOUNDARY}> {{
+                <urn:holon:v1> <{PROV}wasAttributedTo> <urn:agent:a> ;
+                    a <{PROV}Entity> .
+            }} }}
+        """)
+
+        ds.remove_holon("urn:holon:v1")
+
+        assert statements_about(ds, "urn:holon:v1", SHARED_BOUNDARY) == {
+            (f"{PROV}wasAttributedTo", "urn:agent:a")
+        }
+
+    def test_a_kept_graph_with_only_the_holons_provenance_is_not_refreshed(self, eager_ds):
+        add_boundary_with_only_provenance_about_v1_fixture(eager_ds)
+        before = eager_ds.get_graph_metadata(SHARED_BOUNDARY)
+
+        eager_ds.remove_holon("urn:holon:v1")
+
+        assert eager_ds.get_graph_metadata(SHARED_BOUNDARY) == before
+        assert statements_about(eager_ds, "urn:holon:v1", SHARED_BOUNDARY) == {
             (f"{PROV}wasAttributedTo", "urn:agent:a")
         }
 
@@ -1612,6 +1663,17 @@ class TestRemoveLayerProvenance:
         assert {p for p, _ in statements_about(ds, "urn:holon:dst", "urn:holon:dst/context")} == {
             f"{PROV}wasDerivedFrom",
             f"{CGA}lastProjectionHash",
+        }
+
+    def test_a_kept_graph_with_only_the_holons_provenance_is_not_refreshed(self, eager_ds):
+        add_boundary_with_only_provenance_about_v1_fixture(eager_ds)
+        before = eager_ds.get_graph_metadata(SHARED_BOUNDARY)
+
+        assert eager_ds.remove_layer("urn:holon:v1", SHARED_BOUNDARY) is False
+
+        assert eager_ds.get_graph_metadata(SHARED_BOUNDARY) == before
+        assert statements_about(eager_ds, "urn:holon:v1", SHARED_BOUNDARY) == {
+            (f"{PROV}wasAttributedTo", "urn:agent:a")
         }
 
 
