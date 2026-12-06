@@ -26,19 +26,17 @@ membrane reported `Intact` whatever the interior held. It is now applied:
 
 `sh:expression` constraints apply as well.
 
-Deactivating a shape with `sh:deactivated true` does not restore the old
-outcome. Before 0.9.0 a boundary that declared any `sh:target` skipped the
-untargeted check for every interior node, not only for the nodes its
-SPARQL-based targets selected. The check now covers every typed node that no
+Deactivating a shape with `sh:deactivated true` does not leave the nodes it
+would select unchecked. The untargeted check covers every typed node that no
 active shape targets: a node only a deactivated shape would select, and a
 node of a type no shape selects. Such nodes are listed in
 `MembraneResult.untargeted` at the holon's `cga:untargetedTypeSeverity` when
 its boundary declares one. Otherwise they are listed at Info by
 `validate_membrane()` and `dry_run()`, and the nodes
 `traverse(..., fail_on_breach=True)` injects count at Violation and raise
-`MembraneBreachError`. To keep a boundary's old outcome while its shapes are
-fixed, name with `cga:permitsType` in the holon's boundary a type of every
-node that `MembraneResult.untargeted` lists; a node with a named type, or
+`MembraneBreachError`. To validate a boundary as 0.8.x did while its shapes
+are fixed, deactivate those shapes and name with `cga:permitsType` in the
+holon's boundary a type of every node that `MembraneResult.untargeted` lists; a node with a named type, or
 with a subclass of one, is exempt from the check.
 
 The targets of a shape that cannot be evaluated now raise
