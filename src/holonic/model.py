@@ -137,8 +137,8 @@ class PortalInfo(_DictMixin):
 
     ``is_traversable`` is False for a portal that
     :meth:`HolonicDataset.traverse_portal` refuses: one that any graph
-    types ``cga:SealedPortal`` or a subclass of it, or marks
-    ``cga:isTraversable false``, or that is a blank node, or whose IRI
+    types ``cga:SealedPortal`` or a subclass of it, or marks with
+    a ``cga:isTraversable`` value other than ``true``, or that is a blank node, or whose IRI
     :func:`holonic.client.validate_iri` rejects.
 
     ``capabilities`` holds the IRIs the portal declares with
@@ -297,8 +297,9 @@ class SealedPortalError(HolonicError, ValueError):
     retained for backward compatibility with code that catches ``ValueError``
     from traverse_portal().
 
-    Also raised for a portal of any type that declares
-    ``cga:isTraversable false``; ``declared_not_traversable`` is then True.
+    Also raised for a portal of any type that declares a
+    ``cga:isTraversable`` value other than the ``xsd:boolean`` true;
+    ``declared_not_traversable`` is then True.
     Raised by ``traverse_template`` with ``template=True``, which names the
     IRI a portal template in the message; ``portal_iri`` then holds the
     template's IRI.
@@ -308,8 +309,9 @@ class SealedPortalError(HolonicError, ValueError):
        Also derives from :class:`HolonicError`; existing ``except ValueError``
        handlers are unaffected.
     .. versionchanged:: 0.9.0
-       Raised for ``cga:isTraversable false`` and for a subclass of
-       ``cga:SealedPortal``. Added ``template``.
+       Raised for a ``cga:isTraversable`` value other than the
+       ``xsd:boolean`` true and for a subclass of ``cga:SealedPortal``.
+       Added ``template``.
     """
 
     def __init__(
@@ -325,8 +327,9 @@ class SealedPortalError(HolonicError, ValueError):
         subject = f"Portal template {portal_iri}" if template else f"Portal {portal_iri}"
         if declared_not_traversable:
             message = (
-                f"{subject} declares cga:isTraversable false -- traversal is "
-                f"blocked. Set cga:isTraversable true to enable traversal."
+                f"{subject} declares a cga:isTraversable value other than true -- "
+                f"traversal is blocked. Remove every cga:isTraversable value other "
+                f"than true to enable traversal."
             )
         elif template:
             message = (

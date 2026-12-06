@@ -223,7 +223,7 @@ class TraversalEngine:
 
         Raises :class:`SealedPortalError` if the portal is typed
         ``cga:SealedPortal`` or a subclass of it, or declares
-        ``cga:isTraversable false`` -- traversal is explicitly blocked
+        a ``cga:isTraversable`` value other than ``true`` -- traversal is explicitly blocked
         regardless of whether the portal carries a CONSTRUCT query. A portal
         typed ``cga:IconPortal`` or a subclass of it returns an empty graph
         and injects nothing. A subclass is recognized when a graph in the
@@ -618,8 +618,8 @@ class TraversalEngine:
         -------
         (projected_graph, membrane_result_or_none)
 
-        A direct portal that is neither sealed nor marked
-        ``cga:isTraversable false`` is chosen over a blocked one.
+        A direct portal that is neither sealed nor marked with
+        a ``cga:isTraversable`` value other than ``true`` is chosen over a blocked one.
 
         Raises:
         ------
@@ -628,7 +628,7 @@ class TraversalEngine:
             blank node, or named by an IRI that
             :func:`holonic.client.validate_iri` rejects, and the one
             ``find_portal`` returns is typed ``cga:SealedPortal`` or a
-            subclass of it, or declares ``cga:isTraversable false``.
+            subclass of it, or declares a ``cga:isTraversable`` value other than ``true``.
         ValueError
             If no direct portal exists, or if every direct portal is
             blocked, a blank node, or named by such an IRI and the one
@@ -812,7 +812,7 @@ class TraversalEngine:
             blank node, or named by an IRI that
             :func:`holonic.client.validate_iri` rejects, and the one
             ``find_portal`` returns is typed ``cga:SealedPortal`` or a
-            subclass of it, or declares ``cga:isTraversable false``.
+            subclass of it, or declares a ``cga:isTraversable`` value other than ``true``.
         ValueError
             If no direct portal exists, or if every direct portal is
             blocked, a blank node, or named by such an IRI and the one

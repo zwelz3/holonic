@@ -108,13 +108,17 @@ def _refuse_non_boolean_traversability(written: Graph) -> None:
     from holonic.client import CGA
 
     for subject, value in written.subject_objects(CGA.isTraversable):
-        if not (
-            isinstance(value, Literal) and value.datatype == XSD.boolean and not value.ill_typed
-        ):
-            raise ValueError(
-                f"cga:isTraversable of {subject.n3()} must be an xsd:boolean, not "
-                f"{value.n3()}; write false or true"
-            )
+        if isinstance(value, Literal) and value.datatype == XSD.boolean:
+            if not value.ill_typed:
+                continue
+            # rdflib has already rewritten the ill-typed lexical form.
+            stated = "a literal typed xsd:boolean whose lexical form is not valid for it"
+        else:
+            stated = value.n3()
+        raise ValueError(
+            f"cga:isTraversable of {subject.n3()} must be an xsd:boolean, not {stated}; "
+            "write false or true"
+        )
 
 
 def _stated_endpoints(
@@ -1117,9 +1121,9 @@ class PortalRegistry:
         """Return False if :meth:`HolonicDataset.traverse_portal` refuses the portal.
 
         It refuses a portal that any graph types ``cga:SealedPortal`` or a
-        subclass of it, or marks ``cga:isTraversable false``. A subclass is
-        recognized when a graph in the store states its ``rdfs:subClassOf``
-        chain.
+        subclass of it, or marks with a ``cga:isTraversable`` value other
+        than ``true``. A subclass is recognized when a graph in the store
+        states its ``rdfs:subClassOf`` chain.
 
         .. versionadded:: 0.9.0
         """
@@ -1177,8 +1181,8 @@ class PortalRegistry:
         """Find a direct portal between two holons that traversal does not refuse.
 
         Returns the one with the smallest IRI, or None if every direct
-        portal between the two holons is sealed, marked
-        ``cga:isTraversable false``, a blank node, or named by an IRI that
+        portal between the two holons is sealed, marked with
+        a ``cga:isTraversable`` value other than ``true``, a blank node, or named by an IRI that
         :func:`holonic.client.validate_iri` rejects, or none exists.
 
         .. versionadded:: 0.9.0
@@ -1209,7 +1213,7 @@ class PortalRegistry:
 
         Returns a list of PortalInfo forming a path, or None if unreachable.
         A path never crosses a portal typed ``cga:SealedPortal`` or a
-        subclass of it, a portal declaring ``cga:isTraversable false``, a
+        subclass of it, a portal declaring a ``cga:isTraversable`` value other than ``true``, a
         portal that is a blank node, or a portal named by an IRI that
         :func:`holonic.client.validate_iri` rejects, unless
         ``include_blocked`` is True. A subclass is recognized when a

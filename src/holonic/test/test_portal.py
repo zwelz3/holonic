@@ -1,7 +1,7 @@
 """Tests for portal discovery, traversal, and path finding."""
 
 import pytest
-from rdflib import RDF, BNode, Literal, URIRef
+from rdflib import RDF, XSD, BNode, Literal, URIRef
 
 from holonic._portals import _portal_infos
 from holonic.model import PortalInfo, SealedPortalError
@@ -2135,10 +2135,10 @@ def declare_traversability(ds, path, value, subject=None):
     """Declare a portal or template from ``records`` stating ``cga:isTraversable value``.
 
     ``path`` names the API that writes the declaration. The statement's
-    subject is ``subject``, or the declared portal or template.
+    subject is the Turtle term ``subject``, or the declared portal or template.
     """
     iri = TEMPLATE if path == "add_portal_template" else "urn:portal:p"
-    extra_ttl = f"<{subject or iri}> cga:isTraversable {value} ."
+    extra_ttl = f"{subject or f'<{iri}>'} cga:isTraversable {value} ."
     if path == "add_portal":
         ds.add_portal(
             iri, "urn:holon:records", "urn:holon:run-1", TEMPLATE_QUERY, extra_ttl=extra_ttl
@@ -2171,7 +2171,12 @@ def records_and_runs(ds):
 
 
 class TestTraversabilityIsWrittenAsABoolean:
-    """Every API that writes ``cga:isTraversable`` refuses a value other than an ``xsd:boolean``."""
+    """Three methods refuse a ``cga:isTraversable`` value other than an ``xsd:boolean``.
+
+    ``add_portal``, ``bulk_load``, and ``add_portal_template`` check the
+    value on write. The other writers, listed in D-0.9.0-13, do not, and
+    ``cga:IsTraversableShape`` reports what they write.
+    """
 
     PATHS = ["add_portal", "bulk_load", "add_portal_template"]
 
@@ -2206,9 +2211,56 @@ class TestTraversabilityIsWrittenAsABoolean:
         before = all_quads(ds)
 
         with pytest.raises(ValueError, match="<urn:portal:other>"):
-            declare_traversability(ds, path, '"false"', subject="urn:portal:other")
+            declare_traversability(ds, path, '"false"', subject="<urn:portal:other>")
 
         assert all_quads(ds) == before
+
+    @pytest.mark.parametrize("path", PATHS)
+    @pytest.mark.parametrize(
+        ("subject", "value"),
+        [
+            ("[]", '"false"'),
+            ("_:closed", f'"no"^^{XSD_BOOLEAN}'),
+            (None, "[ <urn:ex:value> false ]"),
+        ],
+        ids=["anonymous-subject", "labeled-subject", "blank-node-value"],
+    )
+    def test_a_blank_node_subject_or_value_is_refused(self, ds, path, subject, value):
+        records_and_runs(ds)
+        before = all_quads(ds)
+
+        with pytest.raises(ValueError, match="must be an xsd:boolean"):
+            declare_traversability(ds, path, value, subject=subject)
+
+        assert all_quads(ds) == before
+
+    @pytest.mark.parametrize("path", PATHS)
+    @pytest.mark.parametrize(
+        ("value", "stated"),
+        [
+            *[
+                (
+                    f'"{lexical}"^^{XSD_BOOLEAN}',
+                    "a literal typed xsd:boolean whose lexical form is not valid for it",
+                )
+                for lexical in ("yes", "FALSE", "true ")
+            ],
+            ('"0"', '"0"'),
+            ("0", f'"0"^^<{XSD.integer}>'),
+        ],
+        ids=["yes", "upper-case-false", "trailing-space", "string-zero", "integer"],
+    )
+    def test_the_refusal_names_the_value_and_not_a_valid_boolean(self, ds, path, value, stated):
+        records_and_runs(ds)
+        iri = TEMPLATE if path == "add_portal_template" else "urn:portal:p"
+
+        with pytest.raises(ValueError) as raised:
+            declare_traversability(ds, path, value)
+
+        assert str(raised.value) == (
+            f"cga:isTraversable of <{iri}> must be an xsd:boolean, not {stated}; "
+            "write false or true"
+        )
 
     @pytest.mark.parametrize("path", ["add_portal", "bulk_load"])
     @pytest.mark.parametrize(
@@ -2241,6 +2293,192 @@ class TestTraversabilityIsWrittenAsABoolean:
             with pytest.raises(SealedPortalError) as raised:
                 ds.traverse_template(TEMPLATE, "urn:holon:run-1", validate=False)
             assert raised.value.declared_not_traversable is True
+
+
+def traversability_values(write):
+    """Map a name to a ``cga:isTraversable`` term and whether it leaves a specification open.
+
+    ``None`` stands for no value. rdflib rewrites a case variant of
+    ``true`` typed ``xsd:boolean`` to ``true`` when it parses Turtle, so
+    that value is open when ``write`` is ``"parse_into"``.
+    """
+    return {
+        "absent": (None, True),
+        "true": ("true", True),
+        "one": (f'"1"^^{XSD_BOOLEAN}', True),
+        "false": ("false", False),
+        "zero": (f'"0"^^{XSD_BOOLEAN}', False),
+        "string-false": ('"false"', False),
+        "string-true": ('"true"', False),
+        "string-zero": ('"0"', False),
+        "integer-one": ("1", False),
+        "ill-typed-yes": (f'"yes"^^{XSD_BOOLEAN}', False),
+        "ill-typed-trailing-space": (f'"true "^^{XSD_BOOLEAN}', False),
+        "ill-typed-upper-case": (f'"TRUE"^^{XSD_BOOLEAN}', write == "parse_into"),
+        "iri": ("<urn:x:true>", False),
+        "blank-node": ("[ <urn:ex:value> true ]", False),
+        "language": ('"true"@en', False),
+    }
+
+
+def write_traversability(ds, write, subject, term, graph_iri):
+    """State ``<subject> cga:isTraversable term`` in ``graph_iri`` through ``write``.
+
+    ``write`` is ``"parse_into"`` (the backend's Turtle load) or
+    ``"update"`` (``HolonicDataset.update``), neither of which checks it.
+    """
+    statement = f"<{subject}> <{CGA}isTraversable> {term} ."
+    if write == "parse_into":
+        ds.backend.parse_into(graph_iri, statement, "turtle")
+    else:
+        ds.update(f"INSERT DATA {{ GRAPH <{graph_iri}> {{ {statement} }} }}")
+
+
+def add_valued_portals(ds, write):
+    """One open portal from ``src`` to a holon per name of :func:`traversability_values`.
+
+    Each portal but ``absent`` is then marked with its value through
+    ``write`` in the boundary graph that declares it.
+    """
+    ds.add_holon("urn:holon:src", "src")
+    ds.add_interior("urn:holon:src", "<urn:y> a <urn:T> .")
+    for name, (term, _) in traversability_values(write).items():
+        ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_portal(f"urn:portal:{name}", "urn:holon:src", f"urn:holon:{name}", COPY_ALL)
+        if term is not None:
+            write_traversability(ds, write, f"urn:portal:{name}", term, "urn:holon:src/boundary")
+    return ds
+
+
+def jena_rows(ds, monkeypatch):
+    """Make the backend read as ``FusekiBackend`` reads Jena.
+
+    Bindings are substituted into the query text, each row value is the
+    term's lexical form, and each result labels its blank nodes ``b0``,
+    ``b1``, and so on afresh.
+    """
+    from rdflib import BNode
+
+    from holonic.backends._bindings import substitute_bindings
+
+    run = ds.backend._run
+    ask = ds.backend.ask
+
+    def query(sparql, **bindings):
+        result = run(substitute_bindings(sparql, bindings), {})
+        labels: dict = {}
+        rows = []
+        for row in result:
+            values = {}
+            for var in result.vars:
+                value = getattr(row, str(var), None)
+                if isinstance(value, BNode):
+                    value = labels.setdefault(value, f"b{len(labels)}")
+                if value is not None:
+                    values[str(var)] = str(value)
+            rows.append(values)
+        return rows
+
+    def substituted_ask(sparql, **bindings):
+        return ask(substitute_bindings(sparql, bindings))
+
+    monkeypatch.setattr(ds.backend, "query", query)
+    monkeypatch.setattr(ds.backend, "ask", substituted_ask)
+
+
+@pytest.mark.parametrize("binding", ["init-bindings", "substituted"])
+@pytest.mark.parametrize("write", ["parse_into", "update"])
+class TestTraversalFailsClosedOnAValueOtherThanTrue:
+    """A portal or template with a ``cga:isTraversable`` value other than the
+    ``xsd:boolean`` true is blocked (D-0.9.0-13).
+
+    ``substituted`` reads as ``FusekiBackend`` does, with the bindings
+    written into the query text.
+    """
+
+    @pytest.fixture
+    def valued(self, ds, write, binding, monkeypatch):
+        add_valued_portals(ds, write)
+        if binding == "substituted":
+            jena_rows(ds, monkeypatch)
+        return ds
+
+    @staticmethod
+    def expected(write):
+        return {
+            f"urn:portal:{name}": traversable
+            for name, (_, traversable) in traversability_values(write).items()
+        }
+
+    def test_discovery_reports_traversability(self, valued, write, either_read):
+        found = valued.find_portals_from("urn:holon:src")
+        assert {p.iri: p.is_traversable for p in found} == self.expected(write)
+
+    def test_find_path_crosses_only_open_portals(self, valued, write):
+        reached = {
+            portal: valued.find_path("urn:holon:src", portal.replace("portal", "holon")) is not None
+            for portal in self.expected(write)
+        }
+        assert reached == self.expected(write)
+
+    @staticmethod
+    def outcome(traverse):
+        """Return True if ``traverse()`` projects one triple, False if a declaration blocks it."""
+        try:
+            projected = traverse()
+        except SealedPortalError as raised:
+            assert raised.declared_not_traversable is True
+            return False
+        projected = projected[0] if isinstance(projected, tuple) else projected
+        assert len(projected) == 1
+        return True
+
+    def test_traversal_refuses_exactly_the_blocked_portals(self, valued, write):
+        by_portal = {
+            portal: self.outcome(lambda p=portal: valued.traverse_portal(p))
+            for portal in self.expected(write)
+        }
+        by_pair = {
+            portal: self.outcome(
+                lambda p=portal: valued.traverse(
+                    "urn:holon:src", p.replace("portal", "holon"), validate=False
+                )
+            )
+            for portal in self.expected(write)
+        }
+        assert by_portal == self.expected(write)
+        assert by_pair == self.expected(write)
+        for portal, traversable in self.expected(write).items():
+            target = portal.replace("portal", "holon")
+            assert bool(graph_triples(valued, f"{target}/interior")) is traversable
+
+    def test_template_traversal_refuses_exactly_the_blocked_templates(
+        self, ds, write, binding, monkeypatch
+    ):
+        ds.add_holon("urn:holon:records", "Records")
+        ds.add_interior("urn:holon:records", "<urn:rec:1> a <urn:ex:Record> .")
+        ds.add_holon("urn:holon:review", "Review service")
+        values = traversability_values(write)
+        for name, (term, _) in values.items():
+            ds.add_holon(f"urn:holon:run-{name}", name)
+            template = f"urn:template:{name}"
+            ds.add_portal_template(
+                template, "urn:holon:review", "urn:holon:records", TEMPLATE_QUERY
+            )
+            if term is not None:
+                write_traversability(ds, write, template, term, "urn:holon:review/boundary")
+        if binding == "substituted":
+            jena_rows(ds, monkeypatch)
+
+        traversed = {
+            name: self.outcome(
+                lambda n=name: ds.traverse_template(
+                    f"urn:template:{n}", f"urn:holon:run-{n}", validate=False
+                )
+            )
+            for name in values
+        }
+        assert traversed == {name: traversable for name, (_, traversable) in values.items()}
 
 
 def activity_into(ds, target_iri):
@@ -2539,7 +2777,7 @@ class TestPortalTemplates:
         assert graph_triples(ds, "urn:holon:run-1/interior") == set()
         assert graph_triples(ds, "urn:holon:run-1/context") == set()
 
-    def test_a_string_false_does_not_suspend_a_template(self, ds):
+    def test_a_string_false_suspends_a_template(self, ds):
         add_template_fixture(ds)
         ds.backend.parse_into(
             ds.registry_iri,
@@ -2547,9 +2785,11 @@ class TestPortalTemplates:
             "turtle",
         )
 
-        ds.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
+        with pytest.raises(SealedPortalError) as raised:
+            ds.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
 
-        assert graph_triples(ds, "urn:holon:run-1/interior")
+        assert raised.value.declared_not_traversable is True
+        assert graph_triples(ds, "urn:holon:run-1/interior") == set()
         report = registry_shape_results(ds)
         assert (
             URIRef(TEMPLATE),
@@ -2758,7 +2998,7 @@ class TestPortalTemplates:
         "declaration,advice",
         [
             ("a cga:SealedPortal", "Remove the type that makes it a cga:SealedPortal"),
-            ("cga:isTraversable false", "Set cga:isTraversable true"),
+            ("cga:isTraversable false", "Remove every cga:isTraversable value other than true"),
         ],
     )
     def test_blocking_error_names_a_template(self, ds, declaration, advice):
@@ -3490,42 +3730,6 @@ def add_blank_node_portals(ds):
             cga:constructQuery "{COPY_ALL}" .
         """,
     )
-
-
-def jena_rows(ds, monkeypatch):
-    """Make the backend read as ``FusekiBackend`` reads Jena.
-
-    Bindings are substituted into the query text, each row value is the
-    term's lexical form, and each result labels its blank nodes ``b0``,
-    ``b1``, and so on afresh.
-    """
-    from rdflib import BNode
-
-    from holonic.backends._bindings import substitute_bindings
-
-    run = ds.backend._run
-    ask = ds.backend.ask
-
-    def query(sparql, **bindings):
-        result = run(substitute_bindings(sparql, bindings), {})
-        labels: dict = {}
-        rows = []
-        for row in result:
-            values = {}
-            for var in result.vars:
-                value = getattr(row, str(var), None)
-                if isinstance(value, BNode):
-                    value = labels.setdefault(value, f"b{len(labels)}")
-                if value is not None:
-                    values[str(var)] = str(value)
-            rows.append(values)
-        return rows
-
-    def substituted_ask(sparql, **bindings):
-        return ask(substitute_bindings(sparql, bindings))
-
-    monkeypatch.setattr(ds.backend, "query", query)
-    monkeypatch.setattr(ds.backend, "ask", substituted_ask)
 
 
 # ``Q.TRAVERSABLE_PORTALS`` as D-0.9.0-7 shipped it, before
