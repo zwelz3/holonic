@@ -274,9 +274,12 @@ runs pyshacl with SHACL Advanced Features, so a boundary shape whose focus
 nodes `sh:target [ a sh:SPARQLTarget ; sh:select "..." ]`, or an instance of
 an `sh:SPARQLTargetType`, selects is applied, and the untargeted-node report
 counts the nodes such a target selects. SHACL rules (`sh:rule`) in a boundary
-do not run; a warning gives their number. `MembraneResult.focus_node_counts`
-maps the IRI of each node shape that declares a target to the number of focus
-nodes its targets select, `0` when they select none:
+do not run; a warning gives their number and names the shapes that declare
+them. `MembraneResult.focus_node_counts` maps the IRI of each node shape that
+has a target, an implicit class target included, to the number of focus nodes
+its targets select, `0` when they select none. A shape with
+`sh:deactivated true` has no entry, and a node only it would select is
+reported as untargeted:
 
 ```python
 result = ds.validate_membrane("urn:holon:model")
@@ -285,9 +288,10 @@ for shape, count in sorted(result.focus_node_counts.items()):
 ```
 
 A shape whose targets cannot be evaluated raises `ShapeTargetError`, which
-names the shape in `shape_iri`: a `sh:select` that does not parse, fails to
-evaluate, or does not project `?this`, or that calls a SHACL function the
-boundary declares (D-0.9.0-14).
+names the shape in `shape_iri`: an `sh:target` value with no type or with no
+type that names a target type, an `sh:JSTarget`, or a `sh:select` that does
+not parse, fails to evaluate, does not project `?this`, or calls a SHACL
+function the boundary declares (D-0.9.0-14).
 
 **Portal templates (0.9.0).** A `cga:PortalTemplate` names a source
 holon and a CONSTRUCT query and leaves the target unbound.

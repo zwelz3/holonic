@@ -145,6 +145,33 @@ class TestShapesValidateRegistry:
         assert conforms
 
 
+class TestShapesAsBoundary:
+    """The shipped shapes apply in a membrane, SPARQL-based target and constraints included."""
+
+    INTERIOR = """
+        @prefix cga: <urn:holonic:ontology:> .
+        <urn:h:a> a cga:Holon ; cga:holonStatus cga:Archived ; cga:memberOf <urn:h:missing> .
+        <urn:p:1> a cga:Portal ; cga:sourceHolon <urn:h:a> ; cga:targetHolon <urn:h:none> .
+        """
+
+    def test_the_shipped_shapes_validate_an_interior_without_raising(self):
+        ds = HolonicDataset(RdflibBackend())
+        ds.add_holon("urn:holon:reg", "Registry")
+        ds.add_interior("urn:holon:reg", self.INTERIOR)
+        ds.add_boundary(
+            "urn:holon:reg",
+            (Path(__file__).parent.parent / "ontology" / "cga-shapes.ttl").read_text(
+                encoding="utf-8"
+            ),
+        )
+        result = ds.validate_membrane("urn:holon:reg")
+        assert result.focus_node_counts["urn:holonic:ontology:ArchivedHolonShape"] == 1
+        found = {(v.focus_node, v.message) for v in result.shape_violations}
+        assert ("urn:h:a", "Archived holon should declare its successor(s).") in found
+        assert ("urn:h:a", "memberOf target is not a holon in the holarchy.") in found
+        assert ("urn:p:1", "Portal target holon does not exist in the holarchy.") in found
+
+
 class TestPortalSubtypeShapeSemantics:
     """SHACL shapes enforce the per-subtype constructQuery semantics:
 

@@ -15,14 +15,17 @@ All notable changes to this project will be documented in this file.
   conformed whatever the interior held (zwelz3/weft#90). `sh:expression`
   constraints now apply too. The boundary's `sh:rule` triples are left out of
   the shapes graph pyshacl receives, so no rule infers a triple the shapes are
-  checked against, and a warning gives the number ignored. The untargeted-node
-  report counts the focus nodes SPARQL-based targets select, where a boundary
-  with one skipped the check, and reads every target through pyshacl rather
-  than holonic's own reading of the SHACL Core targets, so a node that only a
-  shape with `sh:deactivated true` targets is now reported. A target whose
-  `sh:select` does not parse, fails to evaluate, does not project `?this`, or
-  calls a SHACL function the boundary declares raises the new
-  `ShapeTargetError`, which names the shape.
+  checked against, and a warning gives the number ignored and names the shapes
+  that declare them. The untargeted-node report counts the focus nodes
+  SPARQL-based targets select, where a boundary with one skipped the check,
+  and reads every target through pyshacl rather than holonic's own reading of
+  the SHACL Core targets, so a node that only a shape with
+  `sh:deactivated true` targets is now reported; `cga:permitsType` exempts
+  its type. A shape whose targets cannot be evaluated raises the new
+  `ShapeTargetError`, which names the shape: an `sh:target` value with no
+  type or with no type that names a target type, an `sh:JSTarget`, or an
+  `sh:select` that does not parse, fails to evaluate, does not project
+  `?this`, or calls a SHACL function the boundary declares.
 - **Traversal fails closed on a `cga:isTraversable` value other than
   `true`** (R4.5, R4.7, R9.24, D-0.9.0-13). A portal or template is open
   with respect to `cga:isTraversable` only when no graph states a value of
@@ -117,10 +120,11 @@ All notable changes to this project will be documented in this file.
 ### Added
 
 - **`MembraneResult.focus_node_counts`** (R3.8, D-0.9.0-14). Maps the IRI of
-  each boundary node shape that declares a target to the number of focus
-  nodes its targets select, `0` included, so a shape that selected no node can
-  be told apart from a shape that passed. `validate_membrane` and `dry_run`
-  fill it. `holonic._membrane.target_focus_nodes` returns the focus nodes
+  each boundary node shape that has a target, an implicit class target
+  included, to the number of focus nodes its targets select, `0` included, so
+  a shape that selected no node can be told apart from a shape that passed. A
+  shape with `sh:deactivated true` has no entry. `validate_membrane` and
+  `dry_run` fill it. `holonic._membrane.target_focus_nodes` returns the focus nodes
   themselves per shape, and `holonic.ShapeTargetError` is raised when a
   shape's targets cannot be evaluated.
 - **Portal templates** ([#60](https://github.com/zwelz3/holonic/issues/60),
@@ -294,6 +298,13 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **`cga-shapes.ttl` declares the `cga` prefix its SPARQL queries use**
+  (R3.7, D-0.9.0-14). `cga:ArchivedHolonShape`'s `sh:SPARQLTarget` and the
+  `sh:sparql` constraints of the cross-holon and pipeline shapes used `cga:`
+  without `sh:prefixes`, so with the file as a holon's boundary they raised
+  an unknown-prefix error. The file now declares the prefix with
+  `sh:declare` on `<urn:holonic:ontology:cga-shapes>`, and each query names
+  it.
 - **`add_portal_template` refuses the registry graph**
   ([#95](https://github.com/zwelz3/holonic/issues/95), R4.1, D-0.9.0-13).
   A template declared in the registry could not be told apart from its

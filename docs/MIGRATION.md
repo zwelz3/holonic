@@ -24,19 +24,37 @@ membrane reported `Intact` whatever the interior held. It is now applied:
 - a node that only a shape with `sh:deactivated true` targets is listed in
   `MembraneResult.untargeted`, because validation checks it against no shape.
 
-`sh:expression` constraints apply as well. To keep a boundary's old outcome
-while its shapes are fixed, deactivate the shape with `sh:deactivated true`.
+`sh:expression` constraints apply as well.
 
-A target whose `sh:select` does not parse, fails to evaluate, or does not
-project `?this` now raises `holonic.ShapeTargetError` naming the shape, where
-it used to be ignored. So does a target that calls a SHACL function the
-boundary declares, which pyshacl's own validation would apply: inline the
-function's query into the target to validate such a boundary.
+Deactivating a shape with `sh:deactivated true` does not restore the old
+outcome. Before 0.9.0 a boundary that declared any `sh:target` skipped the
+untargeted check. A deactivated shape targets no node, so the typed nodes
+only it would select are listed in `MembraneResult.untargeted`: at Info from
+`validate_membrane()` and `dry_run()`, and as a cause of `MembraneBreachError`
+from `traverse(..., fail_on_breach=True)`, which counts the nodes it injects
+at Violation. To keep a boundary's old outcome while its shapes are fixed,
+name the types of those nodes with `cga:permitsType` in the holon's boundary
+as well; the named types and their subclasses are exempt from the check.
+
+The targets of a shape that cannot be evaluated now raise
+`holonic.ShapeTargetError` naming the shape, where they used to be ignored.
+The causes are:
+
+- an `sh:target` value with no type, or with no type that names a target
+  type;
+- an `sh:JSTarget`, because holonic does not enable SHACL-JS;
+- an `sh:select` that does not parse or fails to evaluate;
+- an `sh:select` that does not project `?this`, whether or not it returns a
+  row;
+- an `sh:select` that calls a SHACL function the boundary declares, which
+  pyshacl's own validation would apply: inline the function's query into the
+  target to validate such a boundary.
 
 The boundary's `sh:rule` triples are ignored, and each validation logs a
-warning that gives their number. A boundary that relied on rule inference to
-supply values its shapes require must materialize them into the interior,
-for example with a projection pipeline, before validation.
+warning that gives their number and names the shapes that declare them. A
+boundary that relied on rule inference to supply values its shapes require
+must materialize them into the interior, for example with a projection
+pipeline, before validation.
 
 ### `add_portal` refuses the registry graph, and a sealed template subclass is reported
 

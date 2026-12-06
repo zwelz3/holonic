@@ -28,7 +28,6 @@ delegate reaching through the facade into another.
 from __future__ import annotations
 
 import logging
-import re
 from collections.abc import Iterator, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -65,12 +64,15 @@ def no_shapes_report(missing: list[str]) -> str:
 
 
 def _without_rules(shapes: Graph) -> Graph:
-    """Return ``shapes`` without its ``sh:rule`` triples, logging any it drops."""
+    """Return ``shapes`` without its ``sh:rule`` triples, logging the shapes that declare them."""
     rules = set(shapes.objects(None, SH.rule))
     if not rules:
         return shapes
+    owners = sorted({str(shape) for shape in shapes.subjects(SH.rule, None)})
     log.warning(
-        "Membrane validation does not run SHACL rules: %d sh:rule value(s) ignored", len(rules)
+        "Membrane validation does not run SHACL rules: %d sh:rule value(s) ignored, declared by %s",
+        len(rules),
+        ", ".join(owners),
     )
     active = Graph()
     for triple in shapes:
@@ -124,27 +126,47 @@ _TARGET_PREDICATES = (
 )
 
 
-def _target_selects(shapes: Graph, shape: Node) -> Iterator[str]:
-    for target in shapes.objects(shape, SH.target):
-        for owner in (target, *shapes.objects(target, RDF.type)):
-            for select in shapes.objects(owner, SH.select):
-                yield str(select)
+def _target_queries(shape: Any) -> Iterator[str]:
+    """Yield the ``sh:select`` text of each SPARQL-based target of ``shape``, prefixes applied.
+
+    Raises:
+        ShapeLoadError: When an ``sh:target`` value has no type that names a
+            target type.
+        ValueError: When a target is an ``sh:JSTarget``.
+    """
+    for target in shape.advanced_target().values():
+        if "qh" in target:
+            helper = target["qh"]
+        elif "qt" in target:
+            helper = target["qt"].query_helper
+        elif "type" not in target:
+            raise ValueError("SHACL-JS targets are not supported")
+        else:
+            continue
+        yield helper.apply_prefixes(helper.select_text)
 
 
-def _called_function(shapes: Graph, shape: Node) -> URIRef | None:
-    functions = {
-        f
-        for kind in (SH.Function, SH.SPARQLFunction, SH.JSFunction)
-        for f in shapes.subjects(RDF.type, kind)
-        if isinstance(f, URIRef)
-    }
-    for select in _target_selects(shapes, shape):
-        for function in sorted(functions):
-            local = re.split(r"[#/:]", str(function))[-1]
-            prefixed = rf"(?<![\w$?:])(?:[A-Za-z][\w.-]*)?:{re.escape(local)}\s*\("
-            if f"<{function}>" in select or (local and re.search(prefixed, select)):
-                return function
-    return None
+def _called_functions(query: str, namespaces: Mapping[str, Any]) -> list[URIRef]:
+    """Return the IRIs ``query`` calls as functions, in the order the algebra lists them."""
+    from rdflib.plugins.sparql import prepareQuery
+    from rdflib.plugins.sparql.algebra import traverse
+    from rdflib.plugins.sparql.parserutils import CompValue
+
+    calls: list[URIRef] = []
+
+    def collect(node: Any) -> None:
+        if isinstance(node, CompValue) and node.name == "Function":
+            calls.append(node.iri)
+
+    traverse(prepareQuery(query, initNs=dict(namespaces)).algebra, visitPre=collect)
+    return calls
+
+
+def _check_targets(shape: Any, functions: set[URIRef], namespaces: Mapping[str, Any]) -> None:
+    for query in _target_queries(shape):
+        for iri in _called_functions(query, namespaces):
+            if iri in functions:
+                raise ValueError(f"the target calls the SHACL function {iri}")
 
 
 def target_focus_nodes(data: Graph, shapes: Graph) -> dict[Node, set[Node]]:
@@ -164,10 +186,12 @@ def target_focus_nodes(data: Graph, shapes: Graph) -> dict[Node, set[Node]]:
     ``owl:DatatypeProperty rdfs:subClassOf rdf:Property``) to ``shapes``.
 
     Raises:
-        ShapeTargetError: When the targets of a shape cannot be evaluated: a
-            ``sh:select`` that does not parse, fails to evaluate, or does not
-            project ``?this``, whether or not it returns a row, or that calls
-            a SHACL function ``shapes`` declares (a subject typed
+        ShapeTargetError: When the targets of a shape cannot be evaluated: an
+            ``sh:target`` value with no type that names a target type; an
+            ``sh:JSTarget``, since SHACL-JS is not enabled; or an
+            ``sh:select`` that does not parse, fails to evaluate, does not
+            project ``?this`` (whether or not it returns a row), or calls a
+            SHACL function ``shapes`` declares (a subject typed
             ``sh:Function``, ``sh:SPARQLFunction``, or ``sh:JSFunction``),
             which pyshacl registers only while it validates.
 
@@ -179,17 +203,21 @@ def target_focus_nodes(data: Graph, shapes: Graph) -> dict[Node, set[Node]]:
     shapes_graph = ShapesGraph(shapes)
     apply_target_types(gather_target_types(shapes_graph))
     view = _TargetQueryView(store=data.store, identifier=data.identifier)
+    namespaces = dict(view.namespaces())
+    functions = {
+        f
+        for kind in (SH.Function, SH.SPARQLFunction, SH.JSFunction)
+        for f in shapes.subjects(RDF.type, kind)
+        if isinstance(f, URIRef)
+    }
     selected: dict[Node, set[Node]] = {}
     for shape in shapes_graph.shapes:
         declares = any((shape.node, p, None) in shapes for p in _TARGET_PREDICATES)
         if shape.deactivated or not (declares or shape.implicit_class_targets()):
             continue
-        function = _called_function(shapes, shape.node)
-        if function is not None:
-            cause = ValueError(f"the target calls the SHACL function {function}")
-            raise ShapeTargetError(str(shape.node), cause) from cause
         shape.set_advanced(True)
         try:
+            _check_targets(shape, functions, namespaces)
             selected[shape.node] = set(shape.focus_nodes(view))
         except Exception as exc:
             raise ShapeTargetError(str(shape.node), exc) from exc
