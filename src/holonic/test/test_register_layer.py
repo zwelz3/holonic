@@ -1,7 +1,7 @@
 """Tests for ``HolonicDataset.register_layer`` (zwelz3/weft#101)."""
 
 import pytest
-from rdflib import Graph, Literal, URIRef
+from rdflib import RDF, Graph, Literal, URIRef
 
 from holonic import HolonicDataset, RdflibBackend
 from holonic.model import SealedPortalError
@@ -38,6 +38,17 @@ def all_quads(ds):
 def layer_graphs(ds, holon_iri, role):
     """Return the graphs ``get_holon`` lists for ``holon_iri`` in ``role``."""
     return getattr(ds.get_holon(holon_iri), f"{role}_graphs")
+
+
+def layer_binding_typing_and_content(ds):
+    """Return ``urn:holon:h``'s bindings of ``LAYER``, its typing, and its triples."""
+    bindings = {pair for pair in registry_triples_about(ds, "urn:holon:h") if pair[1] == LAYER}
+    typing = {
+        pair
+        for pair in registry_triples_about(ds, LAYER)
+        if pair[0] in (str(RDF.type), f"{CGA}graphRole")
+    }
+    return bindings, typing, set(ds.backend.get_graph(LAYER))
 
 
 def add_shared_boundary_written_with_put_graph_fixture(ds):
@@ -122,6 +133,16 @@ class TestRegisterLayer:
 
         assert all_quads(quiet) == before
 
+    def test_a_second_eager_registration_keeps_the_binding_typing_and_graph(self, ds):
+        ds.add_holon("urn:holon:h", "h")
+        ds.backend.put_graph(LAYER, graph_of("<urn:a> <urn:p> 1 ."))
+        ds.register_layer("urn:holon:h", LAYER, "interior")
+        before = layer_binding_typing_and_content(ds)
+
+        assert ds.register_layer("urn:holon:h", LAYER, "interior") == LAYER
+
+        assert layer_binding_typing_and_content(ds) == before
+
     def test_put_graph_then_register_replaces_the_layer_content(self, ds):
         ds.add_holon("urn:holon:h", "h")
         for value in (1, 2):
@@ -145,7 +166,18 @@ class TestRegisterLayer:
         assert not registry_triples_about(ds, LAYER)
 
     @pytest.mark.parametrize(
-        "role", ["layer", "Interior", "hasInterior", "cga:InteriorRole", f"{CGA}InteriorRole", ""]
+        "role",
+        [
+            "layer",
+            "Interior",
+            "hasInterior",
+            "cga:InteriorRole",
+            f"{CGA}InteriorRole",
+            "",
+            None,
+            1,
+            ["interior"],
+        ],
     )
     def test_an_unknown_role_is_refused_and_nothing_is_written(self, ds, role):
         ds.add_holon("urn:holon:h", "h")

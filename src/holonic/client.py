@@ -486,18 +486,10 @@ class HolonicDataset:
     }
 
     _ROLE_PREDICATE_MAP: dict[str, str] = {
-        "interior": "hasInterior",
-        "boundary": "hasBoundary",
-        "projection": "hasProjection",
-        "context": "hasContext",
+        predicate.removeprefix("has").lower(): predicate for predicate in _PREDICATE_ROLE_MAP
     }
 
-    _LAYER_PRED_SUFFIXES = (
-        "hasInterior",
-        "hasBoundary",
-        "hasProjection",
-        "hasContext",
-    )
+    _LAYER_PRED_SUFFIXES = tuple(_PREDICATE_ROLE_MAP)
 
     # ══════════════════════════════════════════════════════════
     # Ontology loading
@@ -856,7 +848,7 @@ class HolonicDataset:
         """
         _validate_iri(holon_iri, "holon_iri")
         _validate_iri(graph_iri, "graph_iri")
-        predicate = self._ROLE_PREDICATE_MAP.get(role)
+        predicate = self._ROLE_PREDICATE_MAP.get(role) if isinstance(role, str) else None
         if predicate is None:
             roles = ", ".join(map(repr, self._ROLE_PREDICATE_MAP))
             raise ValueError(f"role must be one of {roles}, got {role!r}")

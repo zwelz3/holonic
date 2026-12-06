@@ -860,10 +860,13 @@ class TestFusekiRegisterLayer:
 
         ds = HolonicDataset(backend)
         ds.add_holon("urn:holon:h", "h")
+        registry_before = set(ds.backend.get_graph(ds.registry_iri))
 
         with pytest.raises(ValueError, match="role must be one of"):
             ds.register_layer("urn:holon:h", LAYER, "layer")
 
+        assert set(ds.backend.get_graph(ds.registry_iri)) == registry_before
+        assert not ds.backend.graph_exists(LAYER)
         assert not ds.backend.ask(f"ASK {{ GRAPH ?g {{ ?s ?p <{LAYER}> }} }}")
 
 
