@@ -882,7 +882,9 @@ class HolonicDataset:
             )
         )
 
-    def _release_layer_graph(self, holon_iri: str, graph_iri: str, *, keep: bool) -> _LayerRelease:
+    def _release_layer_graph(
+        self, holon_iri: str, graph_iri: str, *, keep: bool, keep_provenance: bool
+    ) -> _LayerRelease:
         """Remove the holon's layer bindings to a graph, and the graph unless ``keep``.
 
         ``keep`` says whether the removal keeps the graph, as
@@ -892,8 +894,10 @@ class HolonicDataset:
         :meth:`_remove_registry_mirrors_declared_only_in`. No graph other
         than the registry and ``graph_iri`` changes. A kept graph loses
         the triples whose subject is ``holon_iri``, which include the
-        holon's bindings stated in it, and each layer-registration
-        ``cga:graphRole`` value no other registered holon backs.
+        holon's bindings stated in it, except, with ``keep_provenance``,
+        those whose predicate is in the PROV-O namespace. It also loses
+        each layer-registration ``cga:graphRole`` value no other
+        registered holon backs.
         """
         registry = self.registry_iri
         layer_predicates = ", ".join(
@@ -932,19 +936,28 @@ class HolonicDataset:
                 """
             )
             return _LayerRelease(deleted=True, kept_graph_changed=False)
-        kept_graph_changed = self.backend.ask(
-            Q.HOLON_STATED_IN_GRAPH,
-            holon=_bind_iri(holon_iri, "holon_iri"),
-            graph=_bind_iri(graph_iri, "graph_iri"),
-        )
-        if kept_graph_changed:
-            self.backend.update(
-                f"""
+        if keep_provenance:
+            statement = {
+                "holon_iri": _bind_iri(holon_iri, "holon_iri"),
+                "graph_iri": _bind_iri(graph_iri, "graph_iri"),
+            }
+            kept_graph_changed = self.backend.ask(
+                Q.HOLON_STATED_OUTSIDE_PROV_IN_GRAPH_TEMPLATE.format(**statement)
+            )
+            deletion = Q.DELETE_HOLON_STATEMENTS_OUTSIDE_PROV_TEMPLATE.format(**statement)
+        else:
+            kept_graph_changed = self.backend.ask(
+                Q.HOLON_STATED_IN_GRAPH,
+                holon=_bind_iri(holon_iri, "holon_iri"),
+                graph=_bind_iri(graph_iri, "graph_iri"),
+            )
+            deletion = f"""
                 DELETE WHERE {{
                     GRAPH <{graph_iri}> {{ <{holon_iri}> ?p ?o . }}
                 }}
                 """
-            )
+        if kept_graph_changed:
+            self.backend.update(deletion)
         role_of_predicate = " ".join(
             f"(cga:{predicate} cga:{role})" for predicate, role in self._PREDICATE_ROLE_MAP.items()
         )
@@ -999,10 +1012,11 @@ class HolonicDataset:
         - Provenance activities stored in the holon's own context
           graph, which include every traversal that targeted it
         - Triples whose subject is this holon in each layer graph that
-          is kept, such as a ``cga:permitsType`` policy in a shared
-          boundary, or the ``prov:wasDerivedFrom`` triple of a traversal
-          into this holon in a shared context graph, without which
-          ``collect_audit_trail`` no longer reports that traversal
+          is kept, except those whose predicate is in the PROV-O
+          namespace (``http://www.w3.org/ns/prov#``), such as a
+          ``cga:permitsType`` policy in a shared boundary, or the
+          ``cga:lastProjectionHash`` of a traversal into this holon in a
+          shared context graph
         - Graph-typing triples for the deleted layer graphs
           (``cga:HolonicGraph``, ``cga:graphRole`` -- added by 0.3.4
           eager typing)
@@ -1047,6 +1061,13 @@ class HolonicDataset:
           ``cga:graphRole`` value written by layer registration is
           removed from the kept graph when no other holon binds the
           graph under the predicate of that role.
+        - In a layer graph that is kept, the triples whose subject is
+          this holon and whose predicate is in the PROV-O namespace, such
+          as the ``prov:wasDerivedFrom`` triple of a traversal into this
+          holon in a shared context graph, so ``collect_audit_trail``
+          still reports that traversal. A holon later added under this
+          IRI inherits them, and :meth:`derivation_chain` reports this
+          holon's sources as its own.
 
         Another holon registers a graph when a binding triple with that
         holon as subject is stated in a named graph this call does not
@@ -1057,14 +1078,15 @@ class HolonicDataset:
 
         .. versionchanged:: 0.9.0
            Keeps a layer graph that another holon also registers,
-           removes this holon's statements from it, and collects
-           ``cga:hasLayer`` bindings. Removes each template IRI the
-           registry records the holon as offering.
+           removes this holon's statements other than its PROV-O
+           statements from it, and collects ``cga:hasLayer`` bindings.
+           Removes each template IRI the registry records the holon as
+           offering.
 
         When ``metadata_updates="eager"``, metadata refresh fires once
         after the full removal: for the registry, for each graph that
         held a removed portal and still exists, and for each kept layer
-        graph that held statements about this holon. The metadata of a
+        graph that lost statements about this holon. The metadata of a
         graph that held a removed portal or template is deleted instead
         when the removal leaves the graph with no triples and no
         registered holon binds it as a layer.
@@ -1157,7 +1179,9 @@ class HolonicDataset:
             # so the role rule for a kept graph does not read a binding
             # stated in a deleted graph.
             for graph_iri in sorted(layer_graphs, key=lambda g: g in kept_graphs):
-                release = self._release_layer_graph(iri, graph_iri, keep=graph_iri in kept_graphs)
+                release = self._release_layer_graph(
+                    iri, graph_iri, keep=graph_iri in kept_graphs, keep_provenance=True
+                )
                 if release.deleted:
                     stale_graphs.discard(graph_iri)
                 elif release.kept_graph_changed:
@@ -1265,7 +1289,9 @@ class HolonicDataset:
             keep = self._layer_graph_registered_elsewhere(holon_iri, graph_iri)
             if not keep:
                 self._remove_registry_mirrors_declared_only_in([graph_iri])
-            release = self._release_layer_graph(holon_iri, graph_iri, keep=keep)
+            release = self._release_layer_graph(
+                holon_iri, graph_iri, keep=keep, keep_provenance=False
+            )
         finally:
             self._metadata_updates = original_mode
         if self._metadata_updates == "eager":

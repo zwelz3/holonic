@@ -193,6 +193,31 @@ ASK {
 }
 """
 
+# The statements remove_holon deletes from a layer graph it keeps. Both IRIs
+# are written into the text and the queries take no bindings, because
+# FusekiBackend substitutes one binding after another, so a later binding
+# rewrites its variable name inside an IRI an earlier one wrote (holonic#93).
+HOLON_STATED_OUTSIDE_PROV_IN_GRAPH_TEMPLATE = """
+ASK {{
+    graph <{graph_iri}> {{
+        <{holon_iri}> ?p ?o .
+        FILTER(!STRSTARTS(STR(?p), "http://www.w3.org/ns/prov#"))
+    }}
+}}
+"""
+
+DELETE_HOLON_STATEMENTS_OUTSIDE_PROV_TEMPLATE = """
+DELETE {{
+    graph <{graph_iri}> {{ <{holon_iri}> ?p ?o . }}
+}}
+WHERE {{
+    graph <{graph_iri}> {{
+        <{holon_iri}> ?p ?o .
+        FILTER(!STRSTARTS(STR(?p), "http://www.w3.org/ns/prov#"))
+    }}
+}}
+"""
+
 # All four layer bindings for every holon in one query (P3: collapses the
 # per-holon 4-query fan-out in iter_holons into a single scan; callers group
 # ?graph by ?holon + ?pred in Python). Constant template — no store-derived
