@@ -281,7 +281,10 @@ All notable changes to this project will be documented in this file.
   and the portal or template it marked stayed open. An ill-typed
   `xsd:boolean` such as `"no"^^xsd:boolean` was written as rdflib rewrote
   it, `false`, and blocked the portal or template. Each method now raises
-  `ValueError` and writes nothing for either. A value written by other
+  `ValueError` for either. `add_portal` and `add_portal_template` write
+  nothing; `bulk_load` does not write the refused portal or the items after
+  it, and leaves the holons and earlier portals of the call written
+  ([#98](https://github.com/zwelz3/holonic/issues/98)). A value written by other
   means blocks traversal, and `cga:IsTraversableShape` reports a value of
   another datatype.
 - **`add_portal` refuses the registry as `graph_iri`** (R4.1, D-0.9.0-12).

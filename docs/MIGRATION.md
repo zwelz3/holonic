@@ -30,9 +30,13 @@ omitted, is the registry graph's IRI, as `add_portal()` does. Declare the
 template in another graph; `add_portal_template()` still mirrors it into the
 registry.
 
-`add_portal()`, `bulk_load()`, and `add_portal_template()` raise
-`ValueError` and write nothing when `extra_ttl` states `cga:isTraversable`
-with a value that is not an `xsd:boolean` with a valid lexical form. In
+`add_portal()` and `add_portal_template()` raise `ValueError` and write
+nothing when `extra_ttl` states `cga:isTraversable` with a value that is not
+an `xsd:boolean` with a valid lexical form. `bulk_load()` raises
+`ValueError` at the portal whose `extra_ttl` states such a value and does
+not write it or the items after it; the holons and the earlier portals of
+the call stay written ([#98](https://github.com/zwelz3/holonic/issues/98)
+tracks making `bulk_load()` all or nothing). In
 0.8.x a value of another datatype, such as `"false"`, `"0"`, `0`, or
 `"false"^^xsd:string`, was written and left the portal or template open. An
 ill-typed `xsd:boolean`, such as `"no"^^xsd:boolean`, `"FALSE"^^xsd:boolean`,

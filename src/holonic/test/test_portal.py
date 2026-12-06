@@ -2174,8 +2174,10 @@ class TestTraversabilityIsWrittenAsABoolean:
     """Three methods refuse a ``cga:isTraversable`` value other than an ``xsd:boolean``.
 
     ``add_portal``, ``bulk_load``, and ``add_portal_template`` check the
-    value on write. The other writers, listed in D-0.9.0-13, do not, and
-    ``cga:IsTraversableShape`` reports what they write.
+    value on write. The other writers, listed in D-0.9.0-13, do not.
+    ``cga:IsTraversableShape`` reports a value of another datatype that
+    they write, but not an ill-typed ``xsd:boolean`` written with
+    ``HolonicDataset.update`` on the rdflib backend.
     """
 
     PATHS = ["add_portal", "bulk_load", "add_portal_template"]
@@ -2262,6 +2264,38 @@ class TestTraversabilityIsWrittenAsABoolean:
             "write false or true"
         )
 
+    def test_bulk_load_keeps_what_it_wrote_before_a_refused_portal(self, ds):
+        """holonic#98 tracks making ``bulk_load`` all or nothing."""
+        portal = {
+            "source_iri": "urn:holon:a",
+            "target_iri": "urn:holon:b",
+            "construct_query": TEMPLATE_QUERY,
+        }
+        before = all_quads(ds)
+
+        with pytest.raises(ValueError, match="must be an xsd:boolean"):
+            ds.bulk_load(
+                holons=[
+                    {"iri": "urn:holon:a", "label": "A"},
+                    {"iri": "urn:holon:b", "label": "B"},
+                ],
+                portals=[
+                    {**portal, "iri": "urn:portal:written"},
+                    {
+                        **portal,
+                        "iri": "urn:portal:refused",
+                        "extra_ttl": '<urn:portal:refused> cga:isTraversable "false" .',
+                    },
+                    {**portal, "iri": "urn:portal:after"},
+                ],
+            )
+
+        assert all_quads(ds) != before
+        assert {h.iri for h in ds.list_holons()} >= {"urn:holon:a", "urn:holon:b"}
+        assert [p.iri for p in ds.find_portals_from("urn:holon:a")] == ["urn:portal:written"]
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:refused> ?p ?o } }")
+        assert not ds.backend.ask("ASK { GRAPH ?g { <urn:portal:after> ?p ?o } }")
+
     @pytest.mark.parametrize("path", ["add_portal", "bulk_load"])
     @pytest.mark.parametrize(
         ("value", "traversable"),
@@ -2315,6 +2349,7 @@ def traversability_values(write):
         "ill-typed-yes": (f'"yes"^^{XSD_BOOLEAN}', False),
         "ill-typed-trailing-space": (f'"true "^^{XSD_BOOLEAN}', False),
         "ill-typed-upper-case": (f'"TRUE"^^{XSD_BOOLEAN}', write == "parse_into"),
+        "ill-typed-leading-zero": (f'"01"^^{XSD_BOOLEAN}', False),
         "iri": ("<urn:x:true>", False),
         "blank-node": ("[ <urn:ex:value> true ]", False),
         "language": ('"true"@en', False),
