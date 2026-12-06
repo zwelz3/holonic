@@ -72,10 +72,18 @@ type `cga:PortalTemplate` with its `cga:sourceHolon`, as
 `cga:sourceHolon` with its `cga:targetHolon`, as `find_portals_from()`
 reads it, while no remaining graph types it `cga:PortalTemplate`. A
 graph another holon binds is kept, with its portals, without the triples
-about the unbinding holon, and the method returns `False`. Those triples
+about the unbinding holon other than those whose predicate is in the
+PROV-O namespace, and the method returns `False`. The deleted triples
 include the holon's bindings stated in the graph, so `get_holon()` can
-lose a layer other than the one unbound. It raises `ValueError` when the
-holon does not bind the graph, and records no provenance.
+lose a layer other than the one unbound. When the graph is
+`<holon>/context`, they also include the holon's `cga:lastProjectionHash`,
+so the next traversal into the holon with an `agent_iri` injects its
+projection even when it is unchanged, and binds the graph to the holon
+again. The holon's PROV-O triples stay, as after
+`remove_holon()`, so `collect_audit_trail` still reports a traversal
+into the holon that a shared context graph records. It raises
+`ValueError` when the holon does not bind the graph, and records no
+provenance.
 
 **Portal lifecycle.** `HolonicDataset.add_portal(iri, source_iri,
 target_iri, construct_query=None, *, portal_type="cga:TransformPortal",

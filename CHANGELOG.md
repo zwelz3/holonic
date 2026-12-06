@@ -19,7 +19,8 @@ All notable changes to this project will be documented in this file.
   `prov:wasDerivedFrom` triples, and `derivation_chain` reports the removed
   holon's sources as its own. The activities in the removed holon's own
   context graph are still deleted with it when no other holon registers it,
-  which D-0.4.2-2 records as an exception. `remove_layer` is unchanged.
+  which D-0.4.2-2 records as an exception. The new `remove_layer` applies the
+  same rule to a graph it keeps.
 - **A traversal activity names the portal or template it followed**
   ([#60](https://github.com/zwelz3/holonic/issues/60), R5.5). The activity
   `traverse`, `traverse_template`, and `record_traversal` write gains
@@ -129,10 +130,14 @@ All notable changes to this project will be documented in this file.
   that states its `cga:sourceHolon` with a `cga:targetHolon`, when no remaining
   graph types the IRI `cga:PortalTemplate`. The portal's triples in other graphs
   stay. A graph that another registered holon binds keeps its contents except
-  the triples whose subject is the holon, and loses each `cga:graphRole` value
-  that no remaining binding backs. Those triples include the holon's bindings
-  stated in the graph, so the holon can lose a layer other than the one unbound.
-  The method then returns `False`. It raises `ValueError` when the registry
+  the triples whose subject is the holon and whose predicate is not in the
+  PROV-O namespace, and loses each `cga:graphRole` value that no remaining
+  binding backs. Those triples include the holon's bindings stated in the
+  graph, so the holon can lose a layer other than the one unbound, and, in
+  `<holon>/context`, its `cga:lastProjectionHash`, so the next traversal into
+  the holon injects. The holon's PROV-O triples stay, so `collect_audit_trail` still reports a
+  traversal into the holon that a shared context graph records, as after
+  `remove_holon`. The method then returns `False`. It raises `ValueError` when the registry
   holds no layer binding from the holon to the graph, and records nothing in
   provenance (D-0.9.0-11).
 - **`cga:servesCapability` links a portal to the capability it serves**

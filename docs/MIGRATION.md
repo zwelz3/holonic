@@ -237,9 +237,10 @@ or `cga:untargetedTypeSeverity` policy from a shared boundary. The removed
 holon's PROV-O triples stay, so `collect_audit_trail()` still reports a
 traversal into it that a shared context graph records. A holon recreated under
 the same IRI inherits them: `derivation_chain()` returns the removed holon's
-sources. A graph the holon
-binds with `cga:hasLayer` is removed under the same rules as its other layer
-graphs.
+sources. The new `remove_layer()` applies the same rule to a graph it keeps,
+so a holon that unbinds a shared context graph keeps its traversals in the
+audit trail. A graph the holon binds with `cga:hasLayer` is removed under the
+same rules as its other layer graphs.
 
 ### `find_path` and `traverse` honor sealed, closed, and icon portals (#58)
 
