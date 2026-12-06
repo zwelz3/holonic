@@ -486,7 +486,15 @@ class TestPortalTemplateShape:
 
     MESSAGE = "PortalTemplate sourceLayer must be at most one of"
 
-    SEALED_SUBCLASS_MESSAGE = "PortalTemplate must not be typed a subclass of cga:SealedPortal"
+    SUBCLASS_MESSAGE = (
+        "PortalTemplate must not be typed a subclass of cga:SealedPortal or cga:IconPortal"
+    )
+
+    SUBCLASS_AXIOMS = {
+        "direct": "<urn:ext:Kind> rdfs:subClassOf cga:{superclass} .",
+        "two-level": "<urn:ext:Kind> rdfs:subClassOf <urn:ext:Middle> . "
+        "<urn:ext:Middle> rdfs:subClassOf cga:{superclass} .",
+    }
 
     def _registry_report(self, ds):
         import pyshacl
@@ -610,21 +618,43 @@ class TestPortalTemplateShape:
         assert "PortalTemplate must not be typed a portal" in text
         assert self._violations_on_template(report, SH.NotConstraintComponent)
 
-    @pytest.mark.parametrize(
-        "axioms",
-        [
-            "<urn:ext:Locked> rdfs:subClassOf cga:SealedPortal .",
-            "<urn:ext:Locked> rdfs:subClassOf <urn:ext:Closed> . "
-            "<urn:ext:Closed> rdfs:subClassOf cga:SealedPortal .",
-        ],
-        ids=["direct", "two-level"],
-    )
-    def test_template_typed_a_sealed_subclass_is_a_violation(self, loaded_ds, axioms):
-        self._add_template(loaded_ds, extra_ttl=f"<urn:template:t> a <urn:ext:Locked> . {axioms}")
+    def _add_template_of_a_subclass(self, ds, superclass, chain):
+        axioms = self.SUBCLASS_AXIOMS[chain].format(superclass=superclass)
+        self._add_template(ds, extra_ttl=f"<urn:template:t> a <urn:ext:Kind> . {axioms}")
+
+    def _template_shape_results(self, ds, report):
+        """Return the results of ``cga:PortalTemplateShape``'s properties on the template."""
+        properties = set(
+            ds.backend.get_graph(CGA_SHAPES_GRAPH).objects(
+                URIRef("urn:holonic:ontology:PortalTemplateShape"), SH.property
+            )
+        )
+        assert properties
+        return {
+            result
+            for result in report.subjects(SH.focusNode, URIRef("urn:template:t"))
+            if report.value(result, SH.sourceShape) in properties
+        }
+
+    @pytest.mark.parametrize("chain", SUBCLASS_AXIOMS)
+    @pytest.mark.parametrize("superclass", ["SealedPortal", "IconPortal"])
+    def test_template_typed_a_refused_subclass_is_a_violation(self, loaded_ds, superclass, chain):
+        self._add_template_of_a_subclass(loaded_ds, superclass, chain)
         conforms, report, text = self._registry_report(loaded_ds)
         assert not conforms
-        assert self.SEALED_SUBCLASS_MESSAGE in text
-        assert self._violations_on_template(report, SH.NotConstraintComponent)
+        assert self.SUBCLASS_MESSAGE in text
+        results = self._template_shape_results(loaded_ds, report)
+        assert results
+        assert results <= self._violations_on_template(report, SH.NotConstraintComponent)
+
+    @pytest.mark.parametrize("chain", SUBCLASS_AXIOMS)
+    @pytest.mark.parametrize("superclass", ["Portal", "TransformPortal"])
+    def test_template_typed_a_traversable_portal_subclass_is_not_reported(
+        self, loaded_ds, superclass, chain
+    ):
+        self._add_template_of_a_subclass(loaded_ds, superclass, chain)
+        _conforms, report, _text = self._registry_report(loaded_ds)
+        assert self._template_shape_results(loaded_ds, report) == set()
 
     def test_sealed_subclass_axiom_outside_the_validated_graph_is_not_read(self, loaded_ds):
         self._add_template(loaded_ds, extra_ttl="<urn:template:t> a <urn:ext:Locked> .")
@@ -637,10 +667,12 @@ class TestPortalTemplateShape:
         conforms, _report, text = self._registry_report(loaded_ds)
         assert conforms, text
 
-    def test_template_typed_sealed_portal_is_reported_once(self, loaded_ds):
-        self._add_template(loaded_ds, extra_ttl="<urn:template:t> a cga:SealedPortal .")
+    @pytest.mark.parametrize("portal_type", ["SealedPortal", "IconPortal"])
+    def test_template_typed_a_refused_class_is_reported_once(self, loaded_ds, portal_type):
+        self._add_template(loaded_ds, extra_ttl=f"<urn:template:t> a cga:{portal_type} .")
         _conforms, report, text = self._registry_report(loaded_ds)
-        assert self.SEALED_SUBCLASS_MESSAGE not in text
+        assert "PortalTemplate must not be typed a portal" in text
+        assert self.SUBCLASS_MESSAGE not in text
         assert len(self._violations_on_template(report, SH.NotConstraintComponent)) == 1
 
     @pytest.mark.parametrize(
