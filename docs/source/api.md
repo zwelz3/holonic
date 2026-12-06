@@ -81,7 +81,13 @@ extra_ttl=None, ...)` supports all portal subtypes. Pass
 predicates carried by downstream subclasses.
 `HolonicDataset.remove_portal(portal_iri)` deletes the portal's
 triples from every graph containing them while preserving the
-boundary graph and sibling portals.
+boundary graph and sibling portals. `add_portal()` raises `ValueError`
+and writes nothing when `graph_iri`, or `<source_iri>/boundary` when
+`graph_iri` is omitted, is the registry graph's IRI, because the
+registry holds each portal's mirror. It also raises `ValueError` and
+writes nothing when `extra_ttl` states `cga:isTraversable` with a value
+that is not an `xsd:boolean`, such as `"false"` or `0`, which traversal
+would not read as blocking.
 
 **Portal subtype semantics.** See [`ontology.md`](./ontology.md) for
 the per-subtype `cga:constructQuery` expectations enforced by SHACL
@@ -265,14 +271,21 @@ returns `False` for one. `add_portal_template()` raises `ValueError` for
 an IRI already declared as a template or a portal, `add_portal()` raises
 `ValueError` for an IRI already declared as a template, and
 `add_portal_template()` records
-`<holon_iri> cga:offersTemplate <template>` in the registry.
+`<holon_iri> cga:offersTemplate <template>` in the registry. Like
+`add_portal()`, it raises `ValueError` and writes nothing when
+`graph_iri`, or `<holon_iri>/boundary` when `graph_iri` is omitted, is
+the registry graph's IRI, or when `extra_ttl` states `cga:isTraversable`
+with a value that is not an `xsd:boolean`.
 `remove_holon()` removes a template named by an IRI whose source is
 the removed holon and every template IRI the registry records the
 removed holon as offering, from every graph. A template declared in a layer graph `remove_holon()`
 deletes is treated as `remove_layer()` treats it. `traverse_template()`
 raises `SealedPortalError` for a template typed `cga:SealedPortal` or a
 subclass of it, or marked `cga:isTraversable false`, and `ValueError`
-for one typed `cga:IconPortal` or a subclass of it.
+for one typed `cga:IconPortal` or a subclass of it. Registry validation
+against `cga-shapes.ttl` reports each such type as a Violation of
+`cga:PortalTemplateShape` when the validated graph states the
+`rdfs:subClassOf` chain.
 
 **Portal capabilities (0.9.0).** `add_portal(..., capabilities=[...])`
 and `add_portal_template(..., capabilities=[...])` write each IRI as

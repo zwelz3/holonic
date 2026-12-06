@@ -22,6 +22,40 @@ with a subclass of `cga:SealedPortal` as a Violation of
 `rdfs:subClassOf` chain. `traverse_template()` already refused such a template.
 Remove the type to make the template traversable.
 
+### `add_portal_template` refuses the registry graph, and `cga:isTraversable` must be a boolean
+
+`add_portal_template(..., graph_iri=...)` raises `ValueError` and writes
+nothing when `graph_iri`, or `<holon_iri>/boundary` when `graph_iri` is
+omitted, is the registry graph's IRI, as `add_portal()` does. Declare the
+template in another graph; `add_portal_template()` still mirrors it into the
+registry.
+
+`add_portal()`, `bulk_load()`, and `add_portal_template()` raise
+`ValueError` and write nothing when `extra_ttl` states `cga:isTraversable`
+with a value that is not an `xsd:boolean`, such as `"false"`, `"0"`, `0`, or
+`"false"^^xsd:string`. Such a value never blocked traversal. Write `false`
+or `true`:
+
+```python
+ds.add_portal_template(
+    "urn:template:t",
+    "urn:holon:service",
+    "urn:holon:records",
+    query,
+    extra_ttl="<urn:template:t> cga:isTraversable false .",
+)
+```
+
+A value already in the store, or written with `parse_into()` or a layer
+writer such as `add_boundary()`, is not checked. Traversal still treats it
+as open, and registry validation reports it.
+
+A registry validated against `cga-shapes.ttl` reports a portal template typed
+with a subclass of `cga:IconPortal` as a Violation of
+`cga:PortalTemplateShape` when the validated graph states the
+`rdfs:subClassOf` chain. `traverse_template()` already refused such a template
+with `ValueError`.
+
 ### Portal discovery orders by IRI, and a portal IRI names one pair (#72)
 
 `find_portals_from()`, `iter_portals_from()`, `find_portals_to()`, and
