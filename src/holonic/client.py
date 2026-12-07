@@ -485,12 +485,11 @@ class HolonicDataset:
         "hasContext": "ContextRole",
     }
 
-    _LAYER_PRED_SUFFIXES = (
-        "hasInterior",
-        "hasBoundary",
-        "hasProjection",
-        "hasContext",
-    )
+    _ROLE_PREDICATE_MAP: dict[str, str] = {
+        predicate.removeprefix("has").lower(): predicate for predicate in _PREDICATE_ROLE_MAP
+    }
+
+    _LAYER_PRED_SUFFIXES = tuple(_PREDICATE_ROLE_MAP)
 
     # ══════════════════════════════════════════════════════════
     # Ontology loading
@@ -803,6 +802,57 @@ class HolonicDataset:
         ttl = _KNOWN_PREFIX_STR + ttl
         self.backend.parse_into(graph_iri, ttl, "turtle")
         self._register_layer(holon_iri, graph_iri, "hasContext")
+        self._maybe_refresh(graph_iri)
+        return graph_iri
+
+    def register_layer(self, holon_iri: str, graph_iri: str, role: str) -> str:
+        """Register a named graph as one of a holon's layers without writing to it.
+
+        Writes to the registry the triples that :meth:`add_interior`,
+        :meth:`add_boundary`, :meth:`add_projection`, and
+        :meth:`add_context` write for the role: the binding
+        ``<holon_iri> cga:hasInterior <graph_iri>`` (or ``cga:hasBoundary``,
+        ``cga:hasProjection``, ``cga:hasContext``), ``<graph_iri> a
+        cga:HolonicGraph``, and ``<graph_iri> cga:graphRole`` with the role's
+        ``cga:LayerRole`` individual. Writes nothing to ``graph_iri``, so the
+        graph holds the same triples after the call as before. A caller
+        writes the content through the backend, with ``put_graph`` to replace
+        it or ``post_graph`` to append to it, before or after the call.
+
+        The graph may be empty or absent from the store. It is registered
+        either way, and the triples written to it later are the layer's. A
+        second call with the same arguments adds no binding or typing triple.
+        A holon may bind one graph in several roles, and several holons may
+        bind one graph. :meth:`remove_holon` and :meth:`remove_layer` release
+        a graph registered by this method as they release one registered by
+        an ``add_*`` method. The registry need not type ``holon_iri``
+        ``cga:Holon``, as for the ``add_*`` methods.
+
+        Args:
+            holon_iri: IRI of the holon.
+            graph_iri: IRI of the named graph to register.
+            role: ``"interior"``, ``"boundary"``, ``"projection"``, or
+                ``"context"``.
+
+        Returns:
+            ``graph_iri``.
+
+        Raises:
+            ValueError: If either IRI is invalid or ``role`` is not one of
+                the four roles. Nothing is written.
+
+        When ``metadata_updates="eager"``, the metadata of ``graph_iri`` is
+        refreshed.
+
+        .. versionadded:: 0.9.0
+        """
+        _validate_iri(holon_iri, "holon_iri")
+        _validate_iri(graph_iri, "graph_iri")
+        predicate = self._ROLE_PREDICATE_MAP.get(role) if isinstance(role, str) else None
+        if predicate is None:
+            roles = ", ".join(map(repr, self._ROLE_PREDICATE_MAP))
+            raise ValueError(f"role must be one of {roles}, got {role!r}")
+        self._register_layer(holon_iri, graph_iri, predicate)
         self._maybe_refresh(graph_iri)
         return graph_iri
 

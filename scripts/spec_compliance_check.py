@@ -713,6 +713,23 @@ check("R9.45", shared_kept and unshared_deleted and holon_kept and unbound_raise
       "remove_layer keeps a shared graph, deletes an unshared one, keeps the holon, raises for an unbound graph",
       f"shared_kept={shared_kept}, unshared_deleted={unshared_deleted}, holon_kept={holon_kept}, unbound_raises={unbound_raises}")
 
+# R9.46: register_layer binds a graph the store holds without writing to it
+ds_rg = HolonicDataset()
+ds_rg.add_holon("urn:h:rg", "rg")
+ds_rg.backend.put_graph("urn:g:rg", rdflib.Graph().parse(data="<urn:a> <urn:p> 1 .", format="turtle"))
+rg_before = set(ds_rg.backend.get_graph("urn:g:rg"))
+rg_returned = ds_rg.register_layer("urn:h:rg", "urn:g:rg", "boundary") == "urn:g:rg"
+rg_unchanged = set(ds_rg.backend.get_graph("urn:g:rg")) == rg_before
+rg_bound = ds_rg.get_holon("urn:h:rg").boundary_graphs == ["urn:g:rg"]
+try:
+    ds_rg.register_layer("urn:h:rg", "urn:g:rg", "layer")
+    rg_role_raises = False
+except ValueError:
+    rg_role_raises = True
+check("R9.46", rg_returned and rg_unchanged and rg_bound and rg_role_raises,
+      "register_layer binds an existing graph in its role, leaves its triples unchanged, refuses an unknown role",
+      f"returned={rg_returned}, unchanged={rg_unchanged}, bound={rg_bound}, role_raises={rg_role_raises}")
+
 # R9.22: add_portal extensibility + discovery subtype support
 ds_ap = HolonicDataset()
 ds_ap.add_holon("urn:h:ap-s", "S")
