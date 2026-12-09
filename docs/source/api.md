@@ -165,7 +165,9 @@ the projection together with the target's interiors before it writes
 the projection, and writes it only when the membrane is not COMPROMISED
 (D-0.9.0-18). If COMPROMISED, `MembraneBreachError` is raised; if
 validation raises, the exception propagates. Either way nothing is
-written to the target interior, blank-node triples included. The
+written to the target interior, blank-node triples included; a target
+with no registered interior still gets `<target>/interior` bound in the
+registry. The
 `on_validation` hooks run before the write. The projection hash is
 written only after validation passes, so a refused traversal never
 suppresses a later retry.
@@ -326,7 +328,8 @@ source_layer=None, capabilities=(), ...)` writes it to the boundary
 graph of `holon_iri`, the holon that offers it, and mirrors it into the
 registry. `traverse_template(iri, target_iri, ...)` takes the same
 keywords as `traverse()`: it runs the query against the source, injects
-into the target, validates, writes nothing on breach, and records an
+into the target, validates, writes nothing to the target interior on
+breach, and records an
 activity that names the template. Nothing is written to the source
 holon's graphs, so concurrent traversals into per-run target holons
 leave no portals behind. `find_portal_templates(capability=)` and

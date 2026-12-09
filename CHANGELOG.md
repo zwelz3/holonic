@@ -329,8 +329,8 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- **A traversal with `fail_on_breach=True` writes nothing when validation
-  fails or raises** ([#101](https://github.com/zwelz3/holonic/issues/101),
+- **A traversal with `fail_on_breach=True` writes nothing to the target
+  interior when validation fails or raises** ([#101](https://github.com/zwelz3/holonic/issues/101),
   [#118](https://github.com/zwelz3/holonic/issues/118), R9.28, D-0.9.0-18).
   `traverse` and `traverse_template` wrote the projection into the target
   interior and then validated. On a breach they removed the injected triples
@@ -339,11 +339,17 @@ All notable changes to this project will be documented in this file.
   targets cannot be evaluated, or any error pyshacl raises, they kept every
   injected triple. They now validate the projection together with the
   target's interiors before writing it, and write it only when the membrane
-  is not COMPROMISED. A breach or a raise, `KeyboardInterrupt` included,
-  leaves the target interior unchanged, blank-node triples included, and a
-  call no longer needs exclusive access to the target interior. Without
-  `fail_on_breach` the projection is written before validation and kept
-  whatever validation reports or raises, as before.
+  is not COMPROMISED. When the target interior is also one of the target's
+  boundary graphs, the projection joins the shapes as well, so validation
+  gives the result it would give after the write. A breach or a raise,
+  `KeyboardInterrupt` included, leaves the target interior unchanged,
+  blank-node triples included, and a call no longer needs the exclusive
+  access to the target interior that the 0.8.0 rollback required for a
+  projection that carries blank nodes. A refused traversal into a target
+  with no registered interior still binds `<target>/interior` in the
+  registry, as before ([#113](https://github.com/zwelz3/holonic/issues/113)).
+  Without `fail_on_breach` the projection is written before validation and
+  kept whatever validation reports or raises, as before.
 - **`cga-shapes.ttl` declares the `cga` prefix its SPARQL queries use**
   (R3.7, D-0.9.0-14). `cga:ArchivedHolonShape`'s `sh:SPARQLTarget` and the
   `sh:sparql` constraints of the cross-holon and pipeline shapes used `cga:`

@@ -5,8 +5,8 @@ Extracted from :class:`holonic.client.HolonicDataset` as part of the
 when a portal is crossed: resolving and scoping the source layers a
 CONSTRUCT may see, running it, injecting the result into the target's
 projection or interior, hashing the injection so a re-traversal is
-idempotent, rolling the injection back when validation fails closed,
-and recording the outcome.
+idempotent, validating the projection before writing it when the
+traversal fails closed, and recording the outcome.
 
 The boundary against neighbouring delegates:
 
@@ -466,6 +466,7 @@ class TraversalEngine:
                     target_iri,
                     injected=injected_delta if injected_delta is not None else Graph(),
                     pending=pending,
+                    pending_graph=target_interior if pending is not None else None,
                 )
                 if membrane_result.health == MembraneHealth.COMPROMISED:
                     raise MembraneBreachError(membrane_result)
@@ -564,17 +565,21 @@ class TraversalEngine:
         inject :
             If True, inject projected triples into the target's first interior.
         validate :
-            If True, validate the target membrane after injection.
+            If True, validate the target membrane: after injection, or
+            before it when ``fail_on_breach`` is True.
         fail_on_breach :
             If True, validate the projection together with the target's
             interiors before writing it, and write it only when the
             membrane is not COMPROMISED. When validation returns
             COMPROMISED, raise :class:`MembraneBreachError`; when it raises,
             such as :class:`ShapeTargetError`, propagate the exception. In
-            both cases nothing is written to the target interior. The
-            ``on_validation`` hooks run before the write. Implies ``validate=True``. Injected nodes
-            whose types no boundary shape targets also compromise the
-            membrane, at the target's declared
+            both cases nothing is written to the target interior; a
+            target with no registered interior still gets
+            ``<target>/interior`` bound in the registry. The
+            ``on_validation`` hooks run before the write. Implies
+            ``validate=True``. Injected nodes whose types no boundary
+            shape targets also compromise the membrane, at the target's
+            declared
             ``cga:untargetedTypeSeverity`` or ``sh:Violation`` by default
             (``cga:permitsType`` exempts a class).
         agent_iri :
