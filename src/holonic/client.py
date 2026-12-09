@@ -2240,7 +2240,8 @@ class HolonicDataset:
             injected triples and raise :class:`MembraneBreachError`. If
             True and validation raises, such as :class:`ShapeTargetError`,
             roll back the injected triples and propagate the exception.
-            Implies ``validate=True``.
+            Injected triples that contain a blank node are not rolled
+            back (holonic#118). Implies ``validate=True``.
         agent_iri :
             If provided, record PROV-O provenance.
         unscoped_portals_allowed :
@@ -2326,7 +2327,8 @@ class HolonicDataset:
             If True and validation returns COMPROMISED, remove the injected
             triples and raise :class:`MembraneBreachError`. If True and
             validation raises, such as :class:`ShapeTargetError`, remove the
-            injected triples and propagate the exception. Implies
+            injected triples and propagate the exception. Injected triples
+            that contain a blank node are not removed (holonic#118). Implies
             ``validate=True``.
         agent_iri :
             If provided, record a PROV-O traversal activity in the target's

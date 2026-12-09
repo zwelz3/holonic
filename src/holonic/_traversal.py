@@ -607,11 +607,12 @@ class TraversalEngine:
             injected triples and raise :class:`MembraneBreachError`. If
             True and validation raises, such as :class:`ShapeTargetError`,
             roll back the injected triples and propagate the exception.
-            Implies ``validate=True``. Injected nodes whose types no
-            boundary shape targets also compromise the membrane, at the
-            target's declared ``cga:untargetedTypeSeverity`` or
-            ``sh:Violation`` by default (``cga:permitsType`` exempts a
-            class).
+            Injected triples that contain a blank node are not rolled
+            back (holonic#118). Implies ``validate=True``. Injected nodes
+            whose types no boundary shape targets also compromise the
+            membrane, at the target's declared
+            ``cga:untargetedTypeSeverity`` or ``sh:Violation`` by default
+            (``cga:permitsType`` exempts a class).
         agent_iri :
             If provided, record PROV-O provenance.
         unscoped_portals_allowed :

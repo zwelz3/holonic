@@ -618,6 +618,31 @@ class TestFailClosedTraversal:
             ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
         assert self.backend_nt(ds, "urn:holon:tgt/interior") == before
 
+    def test_fail_on_breach_rolls_back_when_validation_is_interrupted(self, ds, monkeypatch):
+        self._setup_traversal_whose_validation_raises(ds)
+        before = self.backend_nt(ds, "urn:holon:tgt/interior")
+
+        def interrupt(*args, **kwargs):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(ds._membrane, "validate_membrane", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+        assert self.backend_nt(ds, "urn:holon:tgt/interior") == before
+
+    @pytest.mark.xfail(
+        strict=True, reason="holonic#118: the rollback cannot name a stored blank node"
+    )
+    def test_fail_on_breach_rolls_back_blank_node_triples_when_validation_raises(self, ds):
+        from holonic import ShapeTargetError
+
+        self._setup_traversal_whose_validation_raises(ds)
+        ds.add_interior("urn:holon:src", "<urn:thing:2> <urn:q> [ <urn:p> 3 ] .")
+        before = self.backend_nt(ds, "urn:holon:tgt/interior")
+        with pytest.raises(ShapeTargetError):
+            ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+        assert self.backend_nt(ds, "urn:holon:tgt/interior") == before
+
     def test_a_raise_without_fail_on_breach_keeps_the_injection(self, ds):
         from holonic import ShapeTargetError
 

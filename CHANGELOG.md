@@ -318,8 +318,11 @@ All notable changes to this project will be documented in this file.
   instead of reporting, for example `ShapeTargetError` for a boundary shape
   whose targets cannot be evaluated, or any error pyshacl raises. They now
   remove them before the exception propagates, by the rollback a breach
-  uses, so the target interior is unchanged. Without `fail_on_breach` an
-  injection is kept whether validation reports or raises, as before.
+  uses. That rollback removes the injected triples without a blank node and
+  keeps those with one, on a raise as on a breach
+  ([#118](https://github.com/zwelz3/holonic/issues/118)). Without
+  `fail_on_breach` an injection is kept whether validation reports or
+  raises, as before.
 - **`cga-shapes.ttl` declares the `cga` prefix its SPARQL queries use**
   (R3.7, D-0.9.0-14). `cga:ArchivedHolonShape`'s `sh:SPARQLTarget` and the
   `sh:sparql` constraints of the cross-holon and pipeline shapes used `cga:`
@@ -637,6 +640,10 @@ All notable changes to this project will be documented in this file.
 
 ### Known issues
 
+- A traversal with `fail_on_breach=True` that rolls back, after a breach or
+  a validation that raises, keeps the injected triples that contain a blank
+  node, because SPARQL Update cannot name a blank node already in the store
+  ([#118](https://github.com/zwelz3/holonic/issues/118)).
 - Four parser warnings remain, all one upstream limitation: specl 1.0 cannot
   express a `urn:` vocabulary namespace, so the CGA terms under `governs:`
   emit as literals instead of IRIs. Reported upstream. Until it is resolved,
