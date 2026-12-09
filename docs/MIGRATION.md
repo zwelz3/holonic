@@ -7,6 +7,110 @@ introduces. Sections are newest-first.
 
 ## 0.8.x → 0.9.0
 
+### A portal's statements are read only from the graphs that declare it (#83, #107, #108)
+
+holonic now reads a portal's or template's types, `cga:sourceHolon`,
+`cga:targetHolon`, `cga:sourceLayer`, `cga:constructQuery`, `rdfs:label`,
+`cga:servesCapability`, and `cga:isTraversable` only from the graphs that
+declare it (R4.8, D-0.9.0-16). A graph declares a portal when it states the
+portal's `cga:sourceHolon` and `cga:targetHolon`, and a template when it types
+it `cga:PortalTemplate` and states its `cga:sourceHolon`. A graph the registry
+binds as a holon's interior, projection, or context declares nothing. The
+registry declares a portal or template only when no other graph does, so the
+mirror that `add_portal` and `add_portal_template` write is not read for a
+portal they wrote.
+
+A portal or template written by `add_portal` or `add_portal_template` reads
+as before. The following data reads differently:
+
+- A statement about a portal or template written into a holon's interior,
+  projection, or context, by hand or by a traversal, is no longer read. Such a
+  statement could widen a portal's scope with `cga:sourceLayer
+  cga:DatasetRole`, redirect it with a second `cga:sourceHolon`, replace its
+  query, seal or close it, or declare a portal of its own.
+- A statement added to the registry for a portal or template that a boundary
+  declares is no longer read.
+- `update_portal` in 0.6.0 to 0.8.x deleted the old query, label, or type from
+  every graph and wrote the new one to the registry only. The boundary of such
+  a portal now has no query, label, or type, and `traverse_portal` raises
+  `ValueError` for a portal left without a query. `update_portal` now writes to
+  every declaring graph and to the registry.
+- An `rdfs:subClassOf` axiom is read only from the registry and from
+  `urn:holonic:ontology:cga`. A downstream class whose axiom is in another
+  graph is an ordinary portal class, so a portal typed with a subclass of
+  `cga:SealedPortal` declared there is traversed. An axiom passed in
+  `extra_ttl` to `add_portal` is written to the registry and is still read.
+- Traversal raises `ValueError` and runs nothing when the declaring graphs
+  state more than one `cga:sourceHolon`, or more than one IRI value of
+  `cga:sourceLayer`, where store order chose one before.
+
+This query lists each statement about a portal or template that no graph
+declaring it states. It names the default registry graph,
+`urn:holarchy:registry`; replace that IRI where the store uses another:
+
+```sparql
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?specification ?graph ?property ?value
+WHERE {
+    VALUES ?property {
+        rdf:type cga:sourceHolon cga:targetHolon cga:sourceLayer cga:constructQuery
+        rdfs:label cga:servesCapability cga:isTraversable
+    }
+    GRAPH ?graph { ?specification ?property ?value }
+    FILTER EXISTS { GRAPH ?anywhere { ?specification cga:sourceHolon ?anySource } }
+    FILTER NOT EXISTS {
+        GRAPH ?declaring {
+            ?specification ?property ?value ; cga:sourceHolon ?source .
+            { ?specification cga:targetHolon ?target } UNION { ?specification a cga:PortalTemplate }
+        }
+        FILTER NOT EXISTS {
+            GRAPH <urn:holarchy:registry> { ?holon ?role ?declaring }
+            FILTER(?role IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
+        }
+        FILTER(?declaring != <urn:holarchy:registry> || NOT EXISTS {
+            GRAPH ?other {
+                ?specification cga:sourceHolon ?otherSource .
+                { ?specification cga:targetHolon ?otherTarget }
+                UNION { ?specification a cga:PortalTemplate }
+            }
+            FILTER(?other != <urn:holarchy:registry>)
+            FILTER NOT EXISTS {
+                GRAPH <urn:holarchy:registry> { ?otherHolon ?otherRole ?other }
+                FILTER(?otherRole IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
+            }
+        })
+    }
+}
+ORDER BY ?specification ?graph ?property
+```
+
+For each row, copy the statement into the boundary graph that declares the
+portal or template if it should hold, or delete it. A row from the registry
+for a portal last changed by `update_portal` is the value to copy into the
+boundary.
+
+This query lists the `rdfs:subClassOf` axioms toward a portal class that are
+stated outside the registry and the ontology graph:
+
+```sparql
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?graph ?class ?superclass
+WHERE {
+    VALUES ?top { cga:Portal cga:SealedPortal cga:IconPortal }
+    GRAPH ?graph { ?class rdfs:subClassOf ?superclass . ?superclass rdfs:subClassOf* ?top }
+    FILTER(?graph NOT IN (<urn:holarchy:registry>, <urn:holonic:ontology:cga>))
+}
+ORDER BY ?graph ?class
+```
+
+Copy the axioms that should hold into the registry, with
+`ds.backend.parse_into(ds.registry_iri, ttl)`.
+
 ### Shapes with SPARQL-based targets apply, and SHACL rules do not run
 
 Membrane validation now runs pyshacl with SHACL Advanced Features. A boundary

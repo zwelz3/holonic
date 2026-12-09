@@ -101,9 +101,7 @@ class TraversalEngine:
         return scoped
 
     def _is_icon_portal(self, portal_iri: str) -> bool:
-        from holonic.client import _bind_iri
-
-        return self._ds.backend.ask(Q.IS_ICON_PORTAL, portal=_bind_iri(portal_iri, "portal_iri"))
+        return bool(self._ds._portals._stated(Q.IS_ICON_PORTAL, portal_iri, "stated"))
 
     def _run_specification(
         self,
@@ -114,22 +112,24 @@ class TraversalEngine:
     ) -> Graph:
         """Run a portal's or template's CONSTRUCT against its scoped source.
 
-        Where the specification states several CONSTRUCT queries, the
-        smallest runs.
+        The query, the source holon, and ``cga:sourceLayer`` are read from
+        the graphs that declare the specification. Where they state several
+        CONSTRUCT queries, the smallest runs.
 
         ``kind`` ("Portal" or "Portal template") names the specification in
         error messages. Raises :class:`ValueError` when the specification has
-        no CONSTRUCT query or its source cannot be scoped.
+        no CONSTRUCT query, its source cannot be scoped, or the graphs that
+        declare it state more than one source holon or more than one IRI
+        value of ``cga:sourceLayer``.
         """
         from holonic.client import _bind_iri, _run_construct_on_graph
 
-        rows = self._ds.backend.query(
-            Q.GET_PORTAL_QUERY, portal=_bind_iri(specification_iri, "specification_iri")
-        )
-        if not rows:
+        stated = self._ds._portals._stated
+        queries = stated(Q.GET_PORTAL_QUERY, specification_iri, "query")
+        if not queries:
             raise ValueError(f"{kind} {specification_iri} not found or has no CONSTRUCT query")
 
-        construct_query = min(str(r["query"]) for r in rows)
+        construct_query = min(str(q) for q in queries)
 
         # Source layer scoping: determine what the CONSTRUCT runs against.
         #
@@ -150,24 +150,25 @@ class TraversalEngine:
         # Whole-dataset traversal now requires cga:sourceLayer cga:DatasetRole
         # or unscoped_portals_allowed=True. See MIGRATION.md.
 
-        # Get source holon IRI for projection lookup
-        source_rows = self._ds.backend.query(f"""
-            PREFIX cga: <urn:holonic:ontology:>
-            SELECT ?source WHERE {{
-                GRAPH ?g {{ <{specification_iri}> cga:sourceHolon ?source }}
-            }} LIMIT 1
-        """)
-        source_iri_for_scope = source_rows[0]["source"] if source_rows else None
+        sources = sorted(
+            {str(s) for s in stated(Q.GET_PORTAL_SOURCES, specification_iri, "source")}
+        )
+        if len(sources) > 1:
+            raise ValueError(
+                f"{kind} {specification_iri} is declared with more than one source holon "
+                f"({', '.join(sources)}); nothing was run"
+            )
+        source_iri_for_scope = sources[0] if sources else None
 
-        # Check explicit sourceLayer
-        scope_rows = self._ds.backend.query(f"""
-            PREFIX cga: <urn:holonic:ontology:>
-            SELECT ?layer WHERE {{
-                GRAPH ?g {{ <{specification_iri}> cga:sourceLayer ?layer }}
-                FILTER(isIRI(?layer))
-            }} LIMIT 1
-        """)
-        explicit_layer = URIRef(scope_rows[0]["layer"]) if scope_rows else None
+        layers = sorted(
+            {str(lyr) for lyr in stated(Q.GET_PORTAL_SOURCE_LAYERS, specification_iri, "layer")}
+        )
+        if len(layers) > 1:
+            raise ValueError(
+                f"{kind} {specification_iri} is declared with more than one cga:sourceLayer "
+                f"({', '.join(layers)}); nothing was run"
+            )
+        explicit_layer = URIRef(layers[0]) if layers else None
 
         def _graphs_for(holon: str, template: str) -> list[str]:
             return [r["graph"] for r in self._ds.backend.query(template, holon=_bind_iri(holon))]
@@ -226,8 +227,10 @@ class TraversalEngine:
         a ``cga:isTraversable`` value other than ``true`` -- traversal is explicitly blocked
         regardless of whether the portal carries a CONSTRUCT query. A portal
         typed ``cga:IconPortal`` or a subclass of it returns an empty graph
-        and injects nothing. A subclass is recognized when a graph in the
-        store states its ``rdfs:subClassOf`` chain.
+        and injects nothing. The type and ``cga:isTraversable`` are read
+        from the graphs that declare the portal, and a subclass is
+        recognized when the registry or the ontology graph states its
+        ``rdfs:subClassOf`` chain.
 
         Raises :class:`ValueError` if any graph types ``portal_iri``
         ``cga:PortalTemplate``. A template is traversed with
@@ -270,13 +273,14 @@ class TraversalEngine:
                 "traverse it with traverse_template(template_iri, target_iri)"
             )
 
-        # Fail-closed: each ASK is true if *any* graph declares the portal
-        # sealed or closed, so a dual-typed portal (sealed AND, say,
-        # cga:TransformPortal) or one graph's isTraversable true cannot
-        # outvote the declaration.
-        if self._ds.backend.ask(Q.IS_SEALED_PORTAL, portal=portal):
+        # Fail-closed: each ASK is true if *any* graph that declares the
+        # portal types it sealed or marks it closed, so a dual-typed portal
+        # (sealed AND, say, cga:TransformPortal) or one graph's
+        # isTraversable true cannot outvote the declaration.
+        stated = self._ds._portals._stated
+        if stated(Q.IS_SEALED_PORTAL, portal_iri, "stated"):
             raise SealedPortalError(portal_iri)
-        if self._ds.backend.ask(Q.IS_CLOSED_PORTAL, portal=portal):
+        if stated(Q.IS_CLOSED_PORTAL, portal_iri, "stated"):
             raise SealedPortalError(portal_iri, declared_not_traversable=True)
         if self._is_icon_portal(portal_iri):
             return Graph()
@@ -661,7 +665,7 @@ class TraversalEngine:
 
         .. versionadded:: 0.9.0
         """
-        from holonic.client import _bind_iri, _validate_iri
+        from holonic.client import _validate_iri
         from holonic.model import SealedPortalError
 
         _validate_iri(target_iri, "target_iri")
@@ -671,12 +675,12 @@ class TraversalEngine:
                 f"Portal template {template_iri} not found: no graph types it "
                 "cga:PortalTemplate with a cga:sourceHolon"
             )
-        template_term = _bind_iri(template_iri, "template_iri")
-        if self._ds.backend.ask(Q.IS_SEALED_PORTAL, portal=template_term):
+        stated = self._ds._portals._stated
+        if stated(Q.IS_SEALED_PORTAL, template_iri, "stated"):
             raise SealedPortalError(template_iri, template=True)
-        if self._ds.backend.ask(Q.IS_CLOSED_PORTAL, portal=template_term):
+        if stated(Q.IS_CLOSED_PORTAL, template_iri, "stated"):
             raise SealedPortalError(template_iri, declared_not_traversable=True, template=True)
-        if self._ds.backend.ask(Q.IS_ICON_PORTAL, portal=template_term):
+        if stated(Q.IS_ICON_PORTAL, template_iri, "stated"):
             raise ValueError(
                 f"Portal template {template_iri} is a cga:IconPortal; a template "
                 "carries a CONSTRUCT query and cannot be an icon portal"
