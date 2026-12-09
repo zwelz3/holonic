@@ -640,10 +640,6 @@ All notable changes to this project will be documented in this file.
 
 ### Known issues
 
-- A traversal with `fail_on_breach=True` that rolls back, after a breach or
-  a validation that raises, keeps the injected triples that contain a blank
-  node, because SPARQL Update cannot name a blank node already in the store
-  ([#118](https://github.com/zwelz3/holonic/issues/118)).
 - Four parser warnings remain, all one upstream limitation: specl 1.0 cannot
   express a `urn:` vocabulary namespace, so the CGA terms under `governs:`
   emit as literals instead of IRIs. Reported upstream. Until it is resolved,
@@ -653,6 +649,10 @@ All notable changes to this project will be documented in this file.
 - OQ10 remains `open`, capping the OpenIssue subscore at 10/11. It is a
   genuine unresolved design question, not a missing annotation. OQ11 was
   resolved by R3.7.
+- A traversal with `fail_on_breach=True` that rolls back, after a breach or
+  a validation that raises, keeps the injected triples that contain a blank
+  node, because SPARQL Update cannot name a blank node already in the store
+  ([#118](https://github.com/zwelz3/holonic/issues/118)).
 
 ## [0.8.0] - 2026-08-12
 
