@@ -838,7 +838,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_lifecycle.py::TestRemoveLayerProvenance
   - verifiedBy: src/holonic/test/test_fuseki_integration.py::TestFusekiRemoveLayer
   - verifiedBy: src/holonic/test/test_fuseki_integration.py::TestFusekiRemoveLayerProvenance
-  - verifiedBy: src/holonic/test/test_register_layer.py::TestDatasetGraphsAreNeverLayers
+  - verifiedBy: src/holonic/test/test_register_layer.py::TestRegisterAndRemoveLayerRefuseDatasetGraphs
 
 - R9.46 The library MUST provide `HolonicDataset.register_layer(holon_iri, graph_iri, role)`, which registers a named graph as a layer of a holon without writing to the graph. `role` MUST be one of `"interior"`, `"boundary"`, `"projection"`, and `"context"`. The method MUST write to the registry the binding `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, or `cga:hasContext` from the holon to the graph, the graph's `cga:HolonicGraph` typing, and its `cga:graphRole`, as the layer writer for the role does, and MUST return `graph_iri`. The graph MUST hold the same triples after the call as before. The method MUST register a graph that holds no triples or that the store does not hold. A second call with the same arguments MUST leave the registry's binding and typing triples and the graph unchanged. The method MUST raise `ValueError` and write nothing when `role` is not one of the four strings, when either IRI is invalid, or when `graph_iri` is the registry graph or one of the ontology graphs `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes`. `remove_holon` and `remove_layer` MUST release a graph registered by this method by the rules R9.20 and R9.45 state. When `metadata_updates="eager"`, the metadata of the graph MUST be refreshed.
   - priority: MUST
@@ -848,7 +848,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_register_layer.py::TestRegisterLayer
   - verifiedBy: src/holonic/test/test_register_layer.py::TestRegisterLayerRemoval
   - verifiedBy: src/holonic/test/test_register_layer.py::TestRegisterLayerTraversability
-  - verifiedBy: src/holonic/test/test_register_layer.py::TestDatasetGraphsAreNeverLayers
+  - verifiedBy: src/holonic/test/test_register_layer.py::TestRegisterAndRemoveLayerRefuseDatasetGraphs
   - verifiedBy: src/holonic/test/test_fuseki_integration.py::TestFusekiRegisterLayer
 
 ### Deferred to 0.8.0+

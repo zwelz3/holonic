@@ -1367,7 +1367,7 @@ spec:R9.45 a specl:Requirement ;
     specl:verifiedBy spec:test-0323bbaf ;
     specl:verifiedBy spec:test-11895708 ;
     specl:verifiedBy spec:test-64ad25e9 ;
-    specl:verifiedBy spec:test-1d19724b .
+    specl:verifiedBy spec:test-1d5a5caa .
 
 spec:R9.46 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
@@ -1383,7 +1383,7 @@ spec:R9.46 a specl:Requirement ;
     specl:verifiedBy spec:test-018a19cc ;
     specl:verifiedBy spec:test-a96c1f1e ;
     specl:verifiedBy spec:test-952c5230 ;
-    specl:verifiedBy spec:test-1d19724b ;
+    specl:verifiedBy spec:test-1d5a5caa ;
     specl:verifiedBy spec:test-2656b48e .
 
 spec:US1 a specl:UserStory ;
@@ -2242,8 +2242,8 @@ spec:test-1bb71f62 a specl:Test ;
 spec:test-1c853549 a specl:Test ;
     dct:identifier "src/holonic/test/test_deprecation_and_dispatch.py::test_graphbackend_removed_from_holonic, test_graphbackend_removed_from_backends_protocol, test_registry_graph_kwarg_removed, test_registry_graph_property_removed" .
 
-spec:test-1d19724b a specl:Test ;
-    dct:identifier "src/holonic/test/test_register_layer.py::TestDatasetGraphsAreNeverLayers" .
+spec:test-1d5a5caa a specl:Test ;
+    dct:identifier "src/holonic/test/test_register_layer.py::TestRegisterAndRemoveLayerRefuseDatasetGraphs" .
 
 spec:test-20553f1e a specl:Test ;
     dct:identifier "src/holonic/test/test_portal.py::TestCapabilityDeclarations::test_a_portal_typed_only_portal_has_no_portal_type" .
