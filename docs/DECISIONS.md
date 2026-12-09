@@ -1076,6 +1076,8 @@ case — get the correct behavior without changes.
 
 **Alternatives considered.** (a) SPARQL UPDATE transactions (backend-specific, Fuseki only). (b) Per-triple removal with overlap detection (complex, error-prone). Snapshot is simpler and backend-neutral.
 
+**Amended by D-0.9.0-18:** A `fail_on_breach=True` traversal no longer writes before it validates, so it neither restores a snapshot nor removes a delta.
+
 ### D-0.6.0-2 -- pydantic removed from hard dependencies
 
 **Context.** pydantic was listed in `dependencies` but imported nowhere in the codebase. It adds ~5MB of compiled extensions for users who only need the core library.
@@ -1632,3 +1634,29 @@ Specified as R9.46.
 - A caller holding a large rdflib graph writes it with `backend.put_graph(graph_iri, graph)` and calls `register_layer(holon_iri, graph_iri, role)`. The graph is not serialized to Turtle.
 - The layer writers are unchanged, and the empty-Turtle idiom keeps working.
 - `register_layer` accepts every graph IRI that a layer writer accepts, including the registry graph and the ontology graphs. Neither refuses them.
+
+### D-0.9.0-18 -- A fail-closed traversal validates the projection before it writes it
+
+Amends D-0.6.0-1.
+
+**Context.** `traverse` and `traverse_template` with `fail_on_breach=True` wrote the projection into the target interior with `post_graph`, validated the target's membrane, and on a breach removed the triples they had added. Since 0.8.0 (C2 in `docs/MIGRATION.md`) the removal was a `DELETE DATA` of the delta between the projection and the interior read before the write, so that a concurrent writer's triples survive it. `DELETE DATA` cannot name a blank node already in the store, so every injected triple that contains a blank node stayed after a breach (holonic#118). When validation raised instead of reporting, for example `ShapeTargetError`, the injected triples stayed as well (holonic#101). `MembraneValidator.validate_membrane` builds its data graph in Python as the union of the holon's interior graphs, so the projection can join that union without being written.
+
+**Decision.**
+
+- With `fail_on_breach=True`, `_deliver` reads the target interior, computes the delta that the untargeted-type check of D-0.9.0-2 reads, and passes the projection to `MembraneValidator.validate_membrane` as `pending`. Validation adds `pending` to the data graph and writes nothing to the store. `_deliver` writes the projection with `post_graph`, and refreshes the interior's metadata when `metadata_updates="eager"`, only when validation returns a health other than COMPROMISED. A breach raises `MembraneBreachError`, and an exception from validation, `KeyboardInterrupt` included, propagates. In both cases nothing is written to the target interior, so the interior holds the triples it held before the call, blank-node triples included.
+- The `on_validation` hooks run inside validation, so with `fail_on_breach=True` they now run before the projection is written. The `MembraneResult` they receive describes the interior with the projection, as before. The `on_traversal` hooks still run after the write.
+- With `fail_on_breach=False`, `_deliver` writes the projection before it validates, as before, and keeps it whatever validation reports or raises.
+- `_rollback_injection` is removed, because no path writes a projection that it later removes. `rollback_traversal` (R9.34) is unchanged.
+- The registration of `<target>/interior` and the projection hash are written as before: the registration before validation, which holonic#113 tracks, and the hash only after validation passes (E2).
+
+Specified in R9.28.
+
+**Alternatives considered.** (a) Keep the delta rollback of C2 and apply it on a raise as on a breach, as #115 first did. Rejected because it keeps every injected triple that contains a blank node: SPARQL Update cannot name a stored blank node, and the Fuseki backend's `post_graph` stores fresh blank nodes, so the rollback cannot delete them by identity. (b) Keep (a) and state the limit in R9.28, the CHANGELOG, and Known issues, as #115 did at `9ec3a82`. Rejected because the requirement would then state that a fail-closed traversal leaves data in the target that its membrane rejected, which contradicts rule 3 of `AGENTS.md`. (c) Delete the injected blank-node triples by pattern, with the blank nodes as variables. Rejected because the pattern also matches a structurally equal subgraph that the interior held before the call or that another writer added during it. (d) Restore a snapshot of the interior with `put_graph`, as D-0.6.0-1 decided. Rejected for the reason C2 replaced it: the whole-graph write removes a concurrent writer's triples. (e) Skolemize the projection's blank nodes before writing it, so that the delta rollback can name them. Rejected because it changes the triples a traversal writes, which rule 4 of `AGENTS.md` treats as a migration.
+
+**Rationale.** A write that does not happen needs no undo. Validation already holds the interior in memory, so the projection joins it at no extra read, and the outcome no longer depends on whether the store can name what was written.
+
+**Implications.**
+
+- A `fail_on_breach=True` call no longer needs exclusive access to the target interior for a projection that carries blank nodes, which `docs/MIGRATION.md` required for C2.
+- A hook registered with `on_validation` that reads the target interior during a `fail_on_breach=True` traversal sees the interior without the projection. CHANGELOG lists this under Breaking.
+- On a breach or a raise the target interior's metadata is not refreshed, because the interior did not change.

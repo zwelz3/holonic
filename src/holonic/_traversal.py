@@ -313,53 +313,16 @@ class TraversalEngine:
             return ""
         return hashlib.sha256(projected.serialize(format="nt").encode()).hexdigest()
 
-    def _inject_projection(
-        self, interior_iri: str, projected: Graph, *, snapshot: bool
-    ) -> Graph | None:
-        """POST *projected* into *interior_iri*; return the added-triple delta.
-
-        When ``snapshot`` is True the interior is read first so the returned
-        delta is exactly the set of triples this call adds (projected minus
-        pre-existing). That delta is what :meth:`_rollback_injection` removes on
-        breach, so a rollback never touches triples written concurrently by
-        another writer to the same interior. When ``snapshot`` is False no
-        rollback will be needed and ``None`` is returned to skip the read.
-        """
-        delta: Graph | None = None
-        if snapshot:
-            pre = (
-                self._ds.backend.get_graph(interior_iri)
-                if self._ds.backend.graph_exists(interior_iri)
-                else Graph()
-            )
-            delta = projected - pre
+    def _inject_projection(self, interior_iri: str, projected: Graph) -> None:
+        """POST *projected* into *interior_iri* and refresh its metadata."""
         self._ds.backend.post_graph(interior_iri, projected)
         self._ds._maybe_refresh(interior_iri)
-        return delta
 
-    def _rollback_injection(self, interior_iri: str, delta: Graph) -> None:
-        """Remove exactly the triples in *delta* from *interior_iri*.
-
-        Uses a targeted ``DELETE DATA`` so concurrently-written triples in the
-        same interior survive the rollback (C2). ``DELETE DATA`` cannot name
-        blank nodes; a delta carrying them falls back to nothing removed for
-        those triples — ``fail_on_breach`` therefore still assumes exclusive
-        access to the target interior for blank-node-bearing projections.
-        """
-        from rdflib import BNode
-
-        from holonic.client import _bind_iri
-
-        ground = Graph()
-        for triple in delta:
-            if any(isinstance(term, BNode) for term in triple):
-                continue
-            ground.add(triple)
-        if len(ground) == 0:
-            return
-        nt = ground.serialize(format="nt")
-        graph_ref = _bind_iri(interior_iri, "interior_iri").n3()
-        self._ds.backend.update(f"DELETE DATA {{ GRAPH {graph_ref} {{\n{nt}\n}} }}")
+    def _graph_or_empty(self, graph_iri: str) -> Graph:
+        """Return the triples of *graph_iri*, or an empty graph if the store has none."""
+        if self._ds.backend.graph_exists(graph_iri):
+            return self._ds.backend.get_graph(graph_iri)
+        return Graph()
 
     def _stored_projection_hash(self, target_iri: str) -> str | None:
         """Read the persisted ``cga:lastProjectionHash`` for *target_iri*."""
@@ -444,15 +407,19 @@ class TraversalEngine:
         """Inject a projection into the target, validate, and record it.
 
         Shared by :meth:`traverse` and :meth:`traverse_template`: hash
-        comparison, injection, layer registration, membrane validation,
-        fail-closed rollback, the projection hash, provenance, and the
-        traversal hooks. Writes to the target's interior and context graphs
-        and to the registry only, never to the source holon's graphs.
+        comparison, injection, layer registration, membrane validation, the
+        projection hash, provenance, and the traversal hooks. Writes to the
+        target's interior and context graphs and to the registry only, never
+        to the source holon's graphs.
 
-        Raises :class:`MembraneBreachError` when ``fail_on_breach`` is True
-        and validation reports COMPROMISED, after removing what it injected.
-        When ``fail_on_breach`` is True and validation raises, removes what it
-        injected and propagates the exception.
+        When ``fail_on_breach`` is True, the projection is validated together
+        with the target's interiors before it is written, and is written only
+        when validation reports a health other than COMPROMISED. Raises
+        :class:`MembraneBreachError` when validation reports COMPROMISED, and
+        propagates any exception validation raises; in both cases nothing is
+        written to the target interior. When ``fail_on_breach`` is False, the
+        projection is written before validation and stays whatever validation
+        reports or raises.
         """
         if fail_on_breach:
             validate = True
@@ -469,14 +436,16 @@ class TraversalEngine:
             if self._stored_projection_hash(target_iri) == proj_hash:
                 is_noop = True
 
-        # Inject, capturing exactly the triples we add so a breach rollback
-        # can remove only those (C2: never a whole-graph put_graph that would
-        # clobber a concurrent writer's triples in the same interior).
+        # Under fail_on_breach the projection is held back until validation
+        # passes (D-0.9.0-18), so a breach or a raise leaves nothing to remove.
+        pending: Graph | None = None
         injected_delta: Graph | None = None
         if inject and target_interior and projected and not is_noop:
-            injected_delta = self._inject_projection(
-                target_interior, projected, snapshot=fail_on_breach
-            )
+            if fail_on_breach:
+                pending = projected
+                injected_delta = projected - self._graph_or_empty(target_interior)
+            else:
+                self._inject_projection(target_interior, projected)
 
         # Ensure the target interior graph is registered as cga:hasInterior.
         if target_interior:
@@ -484,32 +453,26 @@ class TraversalEngine:
 
         membrane_result = None
         if validate:
-            # Fail-closed: a breach, or a validation that raises instead of
-            # reporting (holonic#101), removes exactly what this call injected
-            # and propagates. Without fail_on_breach no snapshot was taken, so
-            # injected_delta is None and the injection stays. The projection
-            # hash is written *after* this block (below), so a rolled-back
-            # traversal never poisons the no-op cache (E2): a retry after
-            # fixing the boundary re-injects instead of reporting a phantom
+            # The projection hash is written *after* this block (below), so a
+            # refused traversal never poisons the no-op cache (E2): a retry
+            # after fixing the boundary injects instead of reporting a phantom
             # no-op.
-            try:
-                if fail_on_breach:
-                    # Check the injected nodes for untargeted types at Violation
-                    # severity by default (holonic#50): SHACL passes a node no
-                    # shape targets, so a portal injecting the wrong type would
-                    # otherwise leave the membrane INTACT.
-                    membrane_result = self._ds._membrane.validate_membrane(
-                        target_iri,
-                        injected=injected_delta if injected_delta is not None else Graph(),
-                    )
-                    if membrane_result.health == MembraneHealth.COMPROMISED:
-                        raise MembraneBreachError(membrane_result)
-                else:
-                    membrane_result = self._ds.validate_membrane(target_iri)
-            except BaseException:
-                if target_interior and injected_delta is not None:
-                    self._rollback_injection(target_interior, injected_delta)
-                raise
+            if fail_on_breach:
+                # Check the injected nodes for untargeted types at Violation
+                # severity by default (holonic#50): SHACL passes a node no
+                # shape targets, so a portal injecting the wrong type would
+                # otherwise leave the membrane INTACT.
+                membrane_result = self._ds._membrane.validate_membrane(
+                    target_iri,
+                    injected=injected_delta if injected_delta is not None else Graph(),
+                    pending=pending,
+                )
+                if membrane_result.health == MembraneHealth.COMPROMISED:
+                    raise MembraneBreachError(membrane_result)
+                if target_interior and pending is not None:
+                    self._inject_projection(target_interior, pending)
+            else:
+                membrane_result = self._ds.validate_membrane(target_iri)
 
         # Persist the projection hash only once validation has passed (E2).
         if inject and target_interior and proj_hash and agent_iri and not is_noop:
@@ -603,12 +566,13 @@ class TraversalEngine:
         validate :
             If True, validate the target membrane after injection.
         fail_on_breach :
-            If True and validation returns COMPROMISED, roll back the
-            injected triples and raise :class:`MembraneBreachError`. If
-            True and validation raises, such as :class:`ShapeTargetError`,
-            roll back the injected triples and propagate the exception.
-            Injected triples that contain a blank node are not rolled
-            back (holonic#118). Implies ``validate=True``. Injected nodes
+            If True, validate the projection together with the target's
+            interiors before writing it, and write it only when the
+            membrane is not COMPROMISED. When validation returns
+            COMPROMISED, raise :class:`MembraneBreachError`; when it raises,
+            such as :class:`ShapeTargetError`, propagate the exception. In
+            both cases nothing is written to the target interior. The
+            ``on_validation`` hooks run before the write. Implies ``validate=True``. Injected nodes
             whose types no boundary shape targets also compromise the
             membrane, at the target's declared
             ``cga:untargetedTypeSeverity`` or ``sh:Violation`` by default

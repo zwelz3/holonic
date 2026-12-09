@@ -334,7 +334,9 @@ class MembraneValidator:
     def __init__(self, ds: HolonicDataset):
         self._ds = ds
 
-    def validate_membrane(self, holon_iri: str, *, injected: Graph | None = None) -> MembraneResult:
+    def validate_membrane(
+        self, holon_iri: str, *, injected: Graph | None = None, pending: Graph | None = None
+    ) -> MembraneResult:
         """Validate a holon's interior(s) against its boundary shape(s).
 
         Collects all cga:hasInterior graphs as data and all cga:hasBoundary
@@ -352,6 +354,11 @@ class MembraneValidator:
         that injects a type no shape covers breaches the membrane while nodes
         already in the interior do not.
 
+        ``pending`` is triples not yet written to any interior, validated as
+        if they were: they join the interiors' union in the data graph. The
+        store is not changed, and the ``on_validation`` hooks receive the
+        result before the caller writes them.
+
         Raises:
             ShapeTargetError: When the targets of a boundary shape cannot be
                 evaluated.
@@ -367,6 +374,8 @@ class MembraneValidator:
             g = self._ds._safe_layer_graph(row["graph"])
             for triple in g:
                 data_graph.add(triple)
+        if pending is not None:
+            data_graph += pending
 
         # Collect boundary graphs (union)
         boundary_rows = self._ds.backend.query(Q.GET_HOLON_BOUNDARIES, holon=_bind_iri(holon_iri))

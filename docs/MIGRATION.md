@@ -406,6 +406,24 @@ records no traversal activity. With `validate=True` and an `agent_iri` it
 records the validation activity in the target's context graph, as for any
 other portal.
 
+### `fail_on_breach` validates the projection before it writes it (#101, #118)
+
+`traverse(..., fail_on_breach=True)` and `traverse_template(...,
+fail_on_breach=True)` validate the projection together with the target's
+interiors before writing it, and write it only when the membrane is not
+COMPROMISED (D-0.9.0-18). A breach or a validation that raises writes nothing
+to the target interior, so the blank-node triples that the 0.8.0 rollback
+(C2, below) kept are not written either, and a `fail_on_breach=True` call no
+longer needs exclusive access to the target interior.
+
+The `on_validation` hooks now run before the projection is written. A hook
+that reads the target interior during a `fail_on_breach=True` traversal sees
+the interior without the projection, where it saw the projection before 0.9.0.
+The `MembraneResult` it receives describes the interior with the projection, as
+before. A hook that needs the written interior reads it from an `on_traversal`
+hook, which still runs after the write. Without `fail_on_breach` the order is
+unchanged.
+
 ### `fail_on_breach` rejects injected types no shape targets (#50)
 
 `traverse(..., fail_on_breach=True)` now treats each node it injects whose

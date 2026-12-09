@@ -4,6 +4,17 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Breaking
+
+- **`on_validation` hooks run before a `fail_on_breach=True` traversal writes
+  its projection** (R9.28, D-0.9.0-18). `traverse` and `traverse_template`
+  with `fail_on_breach=True` validate the projection before writing it, so a
+  hook that reads the target interior sees it without the projection, where
+  it saw it with the projection before. The `MembraneResult` the hook
+  receives still describes the interior with the projection. `on_traversal`
+  hooks still run after the write, and without `fail_on_breach` the order is
+  unchanged. See `docs/MIGRATION.md`.
+
 ### Changed
 
 - **Membrane validation applies SPARQL-based targets and runs no SHACL
@@ -311,18 +322,21 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
-- **A traversal with `fail_on_breach=True` removes what it injected when
-  validation raises** ([#101](https://github.com/zwelz3/holonic/issues/101),
-  R9.28). `traverse` and `traverse_template` removed the injected triples
-  when validation reported COMPROMISED, and kept them when validation raised
-  instead of reporting, for example `ShapeTargetError` for a boundary shape
-  whose targets cannot be evaluated, or any error pyshacl raises. They now
-  remove them before the exception propagates, by the rollback a breach
-  uses. That rollback removes the injected triples without a blank node and
-  keeps those with one, on a raise as on a breach
-  ([#118](https://github.com/zwelz3/holonic/issues/118)). Without
-  `fail_on_breach` an injection is kept whether validation reports or
-  raises, as before.
+- **A traversal with `fail_on_breach=True` writes nothing when validation
+  fails or raises** ([#101](https://github.com/zwelz3/holonic/issues/101),
+  [#118](https://github.com/zwelz3/holonic/issues/118), R9.28, D-0.9.0-18).
+  `traverse` and `traverse_template` wrote the projection into the target
+  interior and then validated. On a breach they removed the injected triples
+  except those that contain a blank node, and when validation raised instead
+  of reporting, for example `ShapeTargetError` for a boundary shape whose
+  targets cannot be evaluated, or any error pyshacl raises, they kept every
+  injected triple. They now validate the projection together with the
+  target's interiors before writing it, and write it only when the membrane
+  is not COMPROMISED. A breach or a raise, `KeyboardInterrupt` included,
+  leaves the target interior unchanged, blank-node triples included, and a
+  call no longer needs exclusive access to the target interior. Without
+  `fail_on_breach` the projection is written before validation and kept
+  whatever validation reports or raises, as before.
 - **`cga-shapes.ttl` declares the `cga` prefix its SPARQL queries use**
   (R3.7, D-0.9.0-14). `cga:ArchivedHolonShape`'s `sh:SPARQLTarget` and the
   `sh:sparql` constraints of the cross-holon and pipeline shapes used `cga:`
@@ -649,10 +663,6 @@ All notable changes to this project will be documented in this file.
 - OQ10 remains `open`, capping the OpenIssue subscore at 10/11. It is a
   genuine unresolved design question, not a missing annotation. OQ11 was
   resolved by R3.7.
-- A traversal with `fail_on_breach=True` that rolls back, after a breach or
-  a validation that raises, keeps the injected triples that contain a blank
-  node, because SPARQL Update cannot name a blank node already in the store
-  ([#118](https://github.com/zwelz3/holonic/issues/118)).
 
 ## [0.8.0] - 2026-08-12
 

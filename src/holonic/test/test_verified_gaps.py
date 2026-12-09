@@ -440,6 +440,15 @@ class TestPortalConstructScope:
 
 
 class TestFailClosedTraversal:
+    _RAISING_SHAPE = (
+        "<urn:shapes:S> a sh:NodeShape ; sh:target [ <urn:p> 1 ] ;"
+        " sh:property [ sh:path <urn:p> ; sh:minCount 1 ] ."
+    )
+    _BREACHED_SHAPE = (
+        "<urn:shapes:T> a sh:NodeShape ; sh:targetClass <urn:T> ;"
+        " sh:property [ sh:path <urn:r> ; sh:minCount 1 ; sh:severity sh:Violation ] ."
+    )
+
     def test_traverse_accepts_fail_on_breach(self, ds_with_holons):
         import inspect
 
@@ -630,18 +639,66 @@ class TestFailClosedTraversal:
             ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
         assert self.backend_nt(ds, "urn:holon:tgt/interior") == before
 
-    @pytest.mark.xfail(
-        strict=True, reason="holonic#118: the rollback cannot name a stored blank node"
+    @classmethod
+    def _setup_blank_node_traversal(cls, ds, path, target_interior):
+        """Source projects ``<urn:thing:1>`` with a blank-node value (holonic#118).
+
+        ``path`` is ``"raise"`` for a boundary whose targets cannot be
+        evaluated and ``"breach"`` for one the projection violates.
+        """
+        ds.add_holon("urn:holon:src", "Src")
+        ds.add_interior("urn:holon:src", "<urn:thing:1> a <urn:T> ; <urn:q> [ <urn:p> 1 ] .")
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", target_interior)
+        ds.add_boundary(
+            "urn:holon:tgt", cls._RAISING_SHAPE if path == "raise" else cls._BREACHED_SHAPE
+        )
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        ds.add_portal("urn:portal:all", "urn:holon:src", "urn:holon:tgt", query)
+        ds.add_portal_template("urn:template:all", "urn:holon:src", "urn:holon:src", query)
+
+    @pytest.mark.parametrize(
+        "target_interior",
+        [
+            "<urn:existing> <urn:p> 2 .",
+            "<urn:existing> <urn:p> 2 . <urn:thing:1> <urn:q> [ <urn:p> 1 ] .",
+        ],
+        ids=["ground", "holding-an-equal-blank-node-subgraph"],
     )
-    def test_fail_on_breach_rolls_back_blank_node_triples_when_validation_raises(self, ds):
+    @pytest.mark.parametrize("by", ["portal", "template"])
+    @pytest.mark.parametrize("path", ["raise", "breach"])
+    def test_fail_on_breach_writes_no_blank_node_triple_when_validation_fails(
+        self, ds, path, by, target_interior
+    ):
         from holonic import ShapeTargetError
 
-        self._setup_traversal_whose_validation_raises(ds)
-        ds.add_interior("urn:holon:src", "<urn:thing:2> <urn:q> [ <urn:p> 3 ] .")
+        self._setup_blank_node_traversal(ds, path, target_interior)
         before = self.backend_nt(ds, "urn:holon:tgt/interior")
-        with pytest.raises(ShapeTargetError):
-            ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+        expected = ShapeTargetError if path == "raise" else MembraneBreachError
+        with pytest.raises(expected):
+            if by == "portal":
+                ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+            else:
+                ds.traverse_template("urn:template:all", "urn:holon:tgt", fail_on_breach=True)
         assert self.backend_nt(ds, "urn:holon:tgt/interior") == before
+
+    def test_on_validation_hooks_see_the_interior_before_the_write(self, ds):
+        self._setup_blank_node_traversal(ds, "breach", "<urn:existing> <urn:p> 2 .")
+        ds.backend.update(
+            "PREFIX sh: <http://www.w3.org/ns/shacl#> "
+            "DELETE { GRAPH <urn:holon:tgt/boundary> { ?prop sh:path <urn:r> } } "
+            "INSERT { GRAPH <urn:holon:tgt/boundary> { ?prop sh:path <urn:q> } } "
+            "WHERE { GRAPH <urn:holon:tgt/boundary> { ?prop sh:path <urn:r> } }"
+        )
+        seen = []
+        ds.on_validation(
+            lambda holon, result: seen.append(len(ds.backend.get_graph("urn:holon:tgt/interior")))
+        )
+
+        ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+
+        assert seen == [1]
+        assert len(ds.backend.get_graph("urn:holon:tgt/interior")) == 4
 
     def test_a_raise_without_fail_on_breach_keeps_the_injection(self, ds):
         from holonic import ShapeTargetError
