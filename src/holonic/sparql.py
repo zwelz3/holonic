@@ -5,7 +5,6 @@ membrane inspection -- are expressed as SPARQL queries.  The client
 submits these to the backend; no Python data-structure iteration.
 """
 
-from collections.abc import Callable
 
 # ──────────────────────────────────────────────────────────────
 # Holon discovery
@@ -295,47 +294,22 @@ WHERE {
 """
 
 # ──────────────────────────────────────────────────────────────
-# Portal and template declarations (D-0.9.0-16)
+# Portal and template declarations (D-0.9.0-17)
 #
-# A graph declares a portal when it states the portal's cga:sourceHolon and
-# cga:targetHolon, and declares a template when it types the template
-# cga:PortalTemplate and states its cga:sourceHolon. A graph that the
-# registry binds as a holon's interior, projection, or context declares
-# nothing. The registry declares a portal or template only when no other
-# graph does, so its mirror of a declaration made elsewhere is not read.
-#
-# The queries below read a portal's or template's statements only from a
-# graph that declares it, and read rdfs:subClassOf axioms only from the
-# registry and the ontology graph. Each takes ``registry`` bound to the
-# registry graph's IRI. ALL_PORTALS, PORTAL_CAPABILITIES, BLOCKED_PORTALS,
-# and BLOCKED_AMONG_TEMPLATE read the registry for every portal and return
-# ?inRegistry instead; _portals drops those rows for a portal that another
-# graph declares.
+# A portal's or template's owners are the holons that the registry states
+# offer it with cga:offersTemplate. A portal or template that no holon
+# offers is owned by each holon that the registry, or a boundary graph the
+# registry binds to that holon, states as its cga:sourceHolon. The graphs
+# that declare a portal or template are the registry and every graph the
+# registry binds to one of its owners with cga:hasBoundary, except a graph
+# the registry also binds to a holon as an interior, projection, or
+# context. The queries below read a portal's or template's statements only
+# from those graphs, and read rdfs:subClassOf axioms only from the registry
+# and the ontology graph. Each takes ``registry`` bound to the registry
+# graph's IRI.
 # ──────────────────────────────────────────────────────────────
 
 _ONTOLOGY_GRAPH = "<urn:holonic:ontology:cga>"
-
-
-def _portal_statements(subject: str) -> Callable[[str], str]:
-    """Return the patterns a graph states to declare the portal ``subject``.
-
-    The patterns name their variables after the string they are called with.
-    """
-    return lambda name: f"{subject} cga:sourceHolon ?{name}Source ; cga:targetHolon ?{name}Target ."
-
-
-def _template_statements(subject: str) -> Callable[[str], str]:
-    """Return the patterns a graph states to declare the template ``subject``."""
-    return lambda name: f"{subject} a cga:PortalTemplate ; cga:sourceHolon ?{name}Source ."
-
-
-def _specification_statements(subject: str) -> Callable[[str], str]:
-    """Return the patterns a graph states to declare the portal or template ``subject``."""
-    return lambda name: (
-        f"{subject} cga:sourceHolon ?{name}Source . "
-        f"{{ {subject} cga:targetHolon ?{name}Target }} "
-        f"UNION {{ {subject} a cga:PortalTemplate }}"
-    )
 
 
 def _not_a_data_layer(graph: str) -> str:
@@ -349,35 +323,54 @@ def _not_a_data_layer(graph: str) -> str:
     }}"""
 
 
-def _declaring(graph: str, statements: Callable[[str], str], mirrored: str) -> str:
-    """Return patterns that keep a row when ``graph``, which states ``statements``,
-    declares their subject.
-
-    They follow the patterns that bind ``graph`` in the same group.
-    ``mirrored`` is the part of those patterns that a mirror repeats,
-    written with their variables: the ``MINUS`` drops in one read of the
-    named graphs each registry row that another declaring graph repeats,
-    and ``IF`` checks the rows left from the registry one by one.
+def _owns(specification: str, owner: str) -> str:
+    """Return a pattern that holds when the holon ``owner`` owns the portal or
+    template ``specification``.
     """
-    name = graph.lstrip("?")
-    elsewhere = f"?{name}Elsewhere"
-    repeated = f"?{name}Repeated"
-    return f"""{_not_a_data_layer(graph)}
-    MINUS {{
-        GRAPH {repeated} {{ {mirrored} }}
-        FILTER(!sameTerm({repeated}, ?registry))
-        {_not_a_data_layer(repeated)}
-        BIND(?registry AS {graph})
-    }}
-    FILTER(IF(sameTerm({graph}, ?registry), NOT EXISTS {{
-        GRAPH {elsewhere} {{ {statements(elsewhere.lstrip("?"))} }}
-        FILTER(!sameTerm({elsewhere}, ?registry))
-        {_not_a_data_layer(elsewhere)}
-    }}, true))"""
+    name = owner.lstrip("?")
+    return f"""{{ GRAPH ?registry {{ {owner} cga:offersTemplate {specification} }} }}
+    UNION
+    {{
+        {{ GRAPH ?registry {{ {specification} cga:sourceHolon {owner} }} }}
+        UNION
+        {{
+            GRAPH ?registry {{ {owner} cga:hasBoundary ?{name}Boundary }}
+            {_not_a_data_layer(f"?{name}Boundary")}
+            GRAPH ?{name}Boundary {{ {specification} cga:sourceHolon {owner} }}
+        }}
+        FILTER NOT EXISTS {{
+            GRAPH ?registry {{ ?{name}Offering cga:offersTemplate {specification} }}
+        }}
+    }}"""
 
 
-_PAIR = "?portal cga:sourceHolon ?source ; cga:targetHolon ?target ."
-_TEMPLATE_SOURCE = "?template a cga:PortalTemplate ; cga:sourceHolon ?source ."
+def _declaring_graphs(specification: str, graph: str) -> str:
+    """Return a pattern that binds ``graph`` to each graph that declares the
+    portal or template ``specification``, which is bound before it.
+    """
+    owner = f"{graph}Owner"
+    return f"""{{ BIND(?registry AS {graph}) }}
+    UNION
+    {{
+        {_owns(specification, owner)}
+        GRAPH ?registry {{ {owner} cga:hasBoundary {graph} }}
+        {_not_a_data_layer(graph)}
+    }}"""
+
+
+def _declares(graph: str, specification: str) -> str:
+    """Return a filter that holds when ``graph`` declares the portal or template
+    ``specification``, both bound before it.
+
+    ``IF`` evaluates only the branch it selects, so a row from the registry
+    reads nothing more.
+    """
+    owner = f"{graph}Owner"
+    return f"""FILTER(IF(sameTerm({graph}, ?registry), true, EXISTS {{
+        GRAPH ?registry {{ {owner} cga:hasBoundary {graph} }}
+        {_not_a_data_layer(graph)}
+        {_owns(specification, owner)}
+    }}))"""
 
 
 def _subclass_of(type_term: str, superclass: str) -> str:
@@ -404,7 +397,7 @@ WHERE {{
         ?portal cga:sourceHolon ?source ;
                 cga:targetHolon ?target .
     }}
-    {_not_a_data_layer("?g")}
+    {_declares("?g", "?portal")}
     FILTER NOT EXISTS {{ GRAPH ?templateIn {{ ?portal a cga:PortalTemplate }} }}
 }}
 """
@@ -426,15 +419,14 @@ WHERE {{
 # no guaranteed order; _portals._portal_infos sorts the portals it folds
 # them into in the subquery's order, which puts every blank node after every
 # IRI. A ?served value comes from a graph that states the same source and
-# target. Every row comes from a graph that declares the portal, so
-# ?inRegistry is true only for a portal that the registry alone declares.
+# target. Every row comes from a graph that declares the portal.
 # ──────────────────────────────────────────────────────────────
 
 FIND_PORTALS_FROM = f"""
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?target ?label ?query ?portalType ?served ?portalIsBlank ?inRegistry
+SELECT DISTINCT ?portal ?target ?label ?query ?portalType ?served ?portalIsBlank
 WHERE {{
     {{
         SELECT DISTINCT ?portal ?target
@@ -443,7 +435,7 @@ WHERE {{
                 ?portal cga:sourceHolon ?source ;
                     cga:targetHolon ?target .
             }}
-            {_declaring("?g", _portal_statements("?portal"), _PAIR)}
+            {_declares("?g", "?portal")}
             FILTER NOT EXISTS {{ GRAPH ?templateIn {{ ?portal a cga:PortalTemplate }} }}
         }}
         ORDER BY isBlank(?portal) ?portal ?target
@@ -459,8 +451,7 @@ WHERE {{
         }}
         OPTIONAL {{ ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }}
     }}
-    {_declaring("?g", _portal_statements("?portal"), _PAIR)}
-    BIND(sameTerm(?g, ?registry) AS ?inRegistry)
+    {_declares("?g", "?portal")}
     BIND(isBlank(?portal) AS ?portalIsBlank)
 }}
 """
@@ -469,7 +460,7 @@ FIND_PORTALS_FROM_SERVING = f"""
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?target ?label ?query ?portalType ?served ?portalIsBlank ?inRegistry
+SELECT DISTINCT ?portal ?target ?label ?query ?portalType ?served ?portalIsBlank
 WHERE {{
     {{
         SELECT DISTINCT ?portal ?target
@@ -479,7 +470,7 @@ WHERE {{
                     cga:targetHolon ?target ;
                     cga:servesCapability ?capability .
             }}
-            {_declaring("?g", _portal_statements("?portal"), _PAIR)}
+            {_declares("?g", "?portal")}
             FILTER NOT EXISTS {{ GRAPH ?templateIn {{ ?portal a cga:PortalTemplate }} }}
         }}
         ORDER BY isBlank(?portal) ?portal ?target
@@ -495,8 +486,7 @@ WHERE {{
         }}
         OPTIONAL {{ ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }}
     }}
-    {_declaring("?g", _portal_statements("?portal"), _PAIR)}
-    BIND(sameTerm(?g, ?registry) AS ?inRegistry)
+    {_declares("?g", "?portal")}
     BIND(isBlank(?portal) AS ?portalIsBlank)
 }}
 """
@@ -509,11 +499,11 @@ ASK {
 """
 
 # Each portal declaration with the capabilities stated in its graph: one row
-# per portal, source, target, capability IRI, and ?inRegistry.
+# per portal, source, target, and capability IRI.
 PORTAL_CAPABILITIES = f"""
 PREFIX cga: <urn:holonic:ontology:>
 
-SELECT DISTINCT ?portal ?source ?target ?capability ?inRegistry
+SELECT DISTINCT ?portal ?source ?target ?capability
 WHERE {{
     GRAPH ?g {{
         ?portal cga:sourceHolon ?source ;
@@ -521,9 +511,8 @@ WHERE {{
             cga:servesCapability ?capability .
         FILTER(isIRI(?capability))
     }}
-    {_not_a_data_layer("?g")}
-    BIND(sameTerm(?g, ?registry) AS ?inRegistry)
     FILTER(isIRI(?portal))
+    {_declares("?g", "?portal")}
 }}
 """
 
@@ -531,7 +520,7 @@ FIND_PORTALS_TO = f"""
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?source ?label ?query ?portalType ?served ?portalIsBlank ?inRegistry
+SELECT DISTINCT ?portal ?source ?label ?query ?portalType ?served ?portalIsBlank
 WHERE {{
     {{
         SELECT DISTINCT ?portal ?source
@@ -540,7 +529,7 @@ WHERE {{
                 ?portal cga:sourceHolon ?source ;
                     cga:targetHolon ?target .
             }}
-            {_declaring("?g", _portal_statements("?portal"), _PAIR)}
+            {_declares("?g", "?portal")}
             FILTER NOT EXISTS {{ GRAPH ?templateIn {{ ?portal a cga:PortalTemplate }} }}
         }}
         ORDER BY isBlank(?portal) ?portal ?source
@@ -556,8 +545,7 @@ WHERE {{
         }}
         OPTIONAL {{ ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }}
     }}
-    {_declaring("?g", _portal_statements("?portal"), _PAIR)}
-    BIND(sameTerm(?g, ?registry) AS ?inRegistry)
+    {_declares("?g", "?portal")}
     BIND(isBlank(?portal) AS ?portalIsBlank)
 }}
 """
@@ -566,7 +554,7 @@ FIND_PORTALS_DIRECT = f"""
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?label ?query ?portalType ?served ?portalIsBlank ?inRegistry
+SELECT DISTINCT ?portal ?label ?query ?portalType ?served ?portalIsBlank
 WHERE {{
     {{
         SELECT DISTINCT ?portal
@@ -575,7 +563,7 @@ WHERE {{
                 ?portal cga:sourceHolon ?source ;
                     cga:targetHolon ?target .
             }}
-            {_declaring("?g", _portal_statements("?portal"), _PAIR)}
+            {_declares("?g", "?portal")}
             FILTER NOT EXISTS {{ GRAPH ?templateIn {{ ?portal a cga:PortalTemplate }} }}
         }}
         ORDER BY isBlank(?portal) ?portal
@@ -591,8 +579,7 @@ WHERE {{
         }}
         OPTIONAL {{ ?portal cga:servesCapability ?served . FILTER(isIRI(?served)) }}
     }}
-    {_declaring("?g", _portal_statements("?portal"), _PAIR)}
-    BIND(sameTerm(?g, ?registry) AS ?inRegistry)
+    {_declares("?g", "?portal")}
     BIND(isBlank(?portal) AS ?portalIsBlank)
 }}
 """
@@ -603,7 +590,7 @@ ALL_PORTALS = f"""
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?portal ?source ?target ?label ?portalType ?portalIsBlank ?inRegistry
+SELECT DISTINCT ?portal ?source ?target ?label ?portalType ?portalIsBlank
 WHERE {{
     graph ?g {{
         ?portal cga:sourceHolon ?source ;
@@ -613,8 +600,7 @@ WHERE {{
             ?portal a ?portalType . FILTER(isIRI(?portalType) && ?portalType != cga:Portal)
         }}
     }}
-    {_not_a_data_layer("?g")}
-    BIND(sameTerm(?g, ?registry) AS ?inRegistry)
+    {_declares("?g", "?portal")}
     BIND(isBlank(?portal) AS ?portalIsBlank)
     MINUS {{ GRAPH ?templateIn {{ ?portal a cga:PortalTemplate }} }}
 }}
@@ -634,7 +620,7 @@ WHERE {{
         OPTIONAL {{ ?portal cga:constructQuery ?query }}
         OPTIONAL {{ ?portal a ?portalType . FILTER(?portalType != cga:Portal) }}
     }}
-    {_declaring("?g", _portal_statements("?portal"), _PAIR)}
+    {_declares("?g", "?portal")}
 }}
 LIMIT 1
 """
@@ -642,15 +628,13 @@ LIMIT 1
 # The subclasses of cga:SealedPortal are grouped rather than selected DISTINCT:
 # rdflib evaluates a join with a DISTINCT operand by reading every type triple
 # of the store, and a join with a grouped operand once per subclass. A row
-# names the blocked portal and whether its blocking statement is in the
-# registry; the statement's graph declares the portal unless it is the
-# registry and another graph declares it too.
+# names a portal that a graph declaring it types sealed or marks closed.
 BLOCKED_PORTALS = f"""
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
 
-SELECT DISTINCT ?portal ?inRegistry
+SELECT DISTINCT ?portal
 WHERE {{
     {{
         {{
@@ -659,25 +643,20 @@ WHERE {{
             GROUP BY ?sealedType
         }}
         GRAPH ?blockedIn {{
-            ?portal a ?sealedType ;
-                cga:sourceHolon ?blockedSource ;
-                cga:targetHolon ?blockedTarget .
+            ?portal a ?sealedType .
         }}
     }}
     UNION
     {{
         GRAPH ?blockedIn {{
-            ?portal cga:isTraversable ?open ;
-                cga:sourceHolon ?blockedSource ;
-                cga:targetHolon ?blockedTarget .
+            ?portal cga:isTraversable ?open .
             FILTER(!(
                 isLiteral(?open) && datatype(?open) = xsd:boolean && STR(?open) IN ("true", "1")
             ))
         }}
     }}
-    {_not_a_data_layer("?blockedIn")}
-    BIND(sameTerm(?blockedIn, ?registry) AS ?inRegistry)
     FILTER(isIRI(?portal))
+    {_declares("?blockedIn", "?portal")}
 }}
 """
 
@@ -690,7 +669,7 @@ PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 PREFIX xsd:  <http://www.w3.org/2001/XMLSchema#>
 
-SELECT DISTINCT ?portal ?inRegistry
+SELECT DISTINCT ?portal
 WHERE {{
     {{
         {{
@@ -702,27 +681,22 @@ WHERE {{
         }}
         GRAPH ?blockedIn {{
             VALUES ?portal {{ {portal_values} }}
-            ?portal a ?sealedType ;
-                cga:sourceHolon ?blockedSource ;
-                cga:targetHolon ?blockedTarget .
+            ?portal a ?sealedType .
         }}
     }}
     UNION
     {{
         GRAPH ?blockedIn {{
             VALUES ?portal {{ {portal_values} }}
-            ?portal cga:isTraversable ?open ;
-                cga:sourceHolon ?blockedSource ;
-                cga:targetHolon ?blockedTarget .
+            ?portal cga:isTraversable ?open .
             FILTER(!(
                 isLiteral(?open) && datatype(?open) = xsd:boolean && STR(?open) IN ("true", "1")
             ))
         }}
     }}
     """
-    + _braced(_not_a_data_layer("?blockedIn"))
+    + _braced(_declares("?blockedIn", "?portal"))
     + """
-    BIND(sameTerm(?blockedIn, ?registry) AS ?inRegistry)
 }}
 """
 )
@@ -760,7 +734,7 @@ WHERE {{
         OPTIONAL {{ ?template cga:constructQuery ?query }}
         OPTIONAL {{ ?template cga:sourceLayer ?layer }}
     }}
-    {_declaring("?g", _template_statements("?template"), _TEMPLATE_SOURCE)}
+    {_declares("?g", "?template")}
     BIND(isBlank(?template) AS ?templateIsBlank)
 }}
 ORDER BY ?template
@@ -780,7 +754,7 @@ WHERE {{
         OPTIONAL {{ ?template cga:sourceLayer ?layer }}
         ?template cga:servesCapability ?capability .
     }}
-    {_declaring("?g", _template_statements("?template"), _TEMPLATE_SOURCE)}
+    {_declares("?g", "?template")}
     BIND(isBlank(?template) AS ?templateIsBlank)
 }}
 ORDER BY ?template
@@ -799,7 +773,7 @@ WHERE {{
         OPTIONAL {{ ?template cga:constructQuery ?query }}
         OPTIONAL {{ ?template cga:sourceLayer ?layer }}
     }}
-    {_declaring("?g", _template_statements("?template"), _TEMPLATE_SOURCE)}
+    {_declares("?g", "?template")}
 }}
 LIMIT 1
 """
@@ -833,94 +807,75 @@ WHERE {
 # ?portal names a portal or a template.
 # ──────────────────────────────────────────────────────────────
 
-# Each query below binds ?portal to a portal or template and returns one row
-# or more per graph that declares it, with ?inRegistry true for the registry.
-# _portals._in_declaring_graphs keeps the registry's rows only when no other
-# graph declares it, so the existence check runs in Python and the store
-# reads the named graphs once.
-_DECLARED_IN = f"""GRAPH ?declaredIn {{ {_specification_statements("?portal")("declaredIn")} }}
-    {_not_a_data_layer("?declaredIn")}
-    BIND(sameTerm(?declaredIn, ?registry) AS ?inRegistry)"""
+# Each query below binds ?portal to a portal or template and reads the
+# graphs that declare it.
+_DECLARED_IN = _declaring_graphs("?portal", "?declaredIn")
 
-DECLARING_GRAPHS = f"""
+# The graphs update_portal writes a new value to besides the registry: each
+# graph that states the portal's source and target and that the registry
+# binds to no holon as an interior, projection, or context.
+DECLARATION_COPIES = f"""
 PREFIX cga: <urn:holonic:ontology:>
 
-SELECT DISTINCT ?declaredIn ?inRegistry
+SELECT DISTINCT ?copy
 WHERE {{
-    {_DECLARED_IN}
+    GRAPH ?copy {{ ?portal cga:sourceHolon ?source ; cga:targetHolon ?target }}
+    {_not_a_data_layer("?copy")}
 }}
 """
 
-# ?stated is true in a declaring graph that types the portal or template
-# cga:SealedPortal or a subclass of it.
 IS_SEALED_PORTAL = f"""
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?inRegistry ?stated
-WHERE {{
+ASK {{
     {_DECLARED_IN}
-    OPTIONAL {{
-        GRAPH ?declaredIn {{ ?portal a ?type }}
-        {_subclass_of("?type", "cga:SealedPortal")}
-        BIND(true AS ?stated)
-    }}
+    GRAPH ?declaredIn {{ ?portal a ?type }}
+    {_subclass_of("?type", "cga:SealedPortal")}
 }}
 """
 
-# ?stated is true in a declaring graph that states a cga:isTraversable value
-# other than the xsd:boolean true.
 IS_CLOSED_PORTAL = f"""
 PREFIX cga: <urn:holonic:ontology:>
 PREFIX xsd: <http://www.w3.org/2001/XMLSchema#>
 
-SELECT DISTINCT ?inRegistry ?stated
-WHERE {{
+ASK {{
     {_DECLARED_IN}
-    OPTIONAL {{
-        GRAPH ?declaredIn {{
-            ?portal cga:isTraversable ?open .
-            FILTER(!(
-                isLiteral(?open) && datatype(?open) = xsd:boolean && STR(?open) IN ("true", "1")
-            ))
-        }}
-        BIND(true AS ?stated)
+    GRAPH ?declaredIn {{
+        ?portal cga:isTraversable ?open .
+        FILTER(!(
+            isLiteral(?open) && datatype(?open) = xsd:boolean && STR(?open) IN ("true", "1")
+        ))
     }}
 }}
 """
 
-# ?stated is true in a declaring graph that types the portal or template
-# cga:IconPortal or a subclass of it.
 IS_ICON_PORTAL = f"""
 PREFIX cga:  <urn:holonic:ontology:>
 PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 
-SELECT DISTINCT ?inRegistry ?stated
-WHERE {{
+ASK {{
     {_DECLARED_IN}
-    OPTIONAL {{
-        GRAPH ?declaredIn {{ ?portal a ?type }}
-        {_subclass_of("?type", "cga:IconPortal")}
-        BIND(true AS ?stated)
-    }}
+    GRAPH ?declaredIn {{ ?portal a ?type }}
+    {_subclass_of("?type", "cga:IconPortal")}
 }}
 """
 
-# Traversal runs the smallest ?query, the one PortalInfo.construct_query reports.
+# One row per declaring graph and CONSTRUCT query it states.
 GET_PORTAL_QUERY = f"""
 PREFIX cga: <urn:holonic:ontology:>
 
-SELECT DISTINCT ?inRegistry ?query
+SELECT DISTINCT ?declaredIn ?query
 WHERE {{
     {_DECLARED_IN}
-    OPTIONAL {{ GRAPH ?declaredIn {{ ?portal cga:constructQuery ?query }} }}
+    GRAPH ?declaredIn {{ ?portal cga:constructQuery ?query }}
 }}
 """
 
 GET_PORTAL_SOURCES = f"""
 PREFIX cga: <urn:holonic:ontology:>
 
-SELECT DISTINCT ?inRegistry ?source
+SELECT DISTINCT ?source
 WHERE {{
     {_DECLARED_IN}
     GRAPH ?declaredIn {{ ?portal cga:sourceHolon ?source }}
@@ -930,13 +885,11 @@ WHERE {{
 GET_PORTAL_SOURCE_LAYERS = f"""
 PREFIX cga: <urn:holonic:ontology:>
 
-SELECT DISTINCT ?inRegistry ?layer
+SELECT DISTINCT ?layer
 WHERE {{
     {_DECLARED_IN}
-    OPTIONAL {{
-        GRAPH ?declaredIn {{ ?portal cga:sourceLayer ?layer }}
-        FILTER(isIRI(?layer))
-    }}
+    GRAPH ?declaredIn {{ ?portal cga:sourceLayer ?layer }}
+    FILTER(isIRI(?layer))
 }}
 """
 
@@ -1403,9 +1356,6 @@ WHERE {{
 # injection path (S3). As constant strings they also hit the prepared-query
 # cache (P1). Callers pass ``from_holon=_bind_iri(iri)`` and ``registry``.
 
-_OUTBOUND = "?portal cga:sourceHolon ?from_holon ; cga:targetHolon ?neighbor ."
-_INBOUND = "?portal cga:targetHolon ?from_holon ; cga:sourceHolon ?neighbor ."
-
 WALK_OUTBOUND_PORTAL_NEIGHBORS_TEMPLATE = f"""
 PREFIX cga: <urn:holonic:ontology:>
 
@@ -1415,7 +1365,7 @@ WHERE {{
         ?portal cga:sourceHolon ?from_holon ;
                 cga:targetHolon ?neighbor .
     }}
-    {_declaring("?g", _portal_statements("?portal"), _OUTBOUND)}
+    {_declares("?g", "?portal")}
     FILTER NOT EXISTS {{ GRAPH ?templateIn {{ ?portal a cga:PortalTemplate }} }}
 }}
 ORDER BY ?neighbor
@@ -1430,7 +1380,7 @@ WHERE {{
         ?portal cga:targetHolon ?from_holon ;
                 cga:sourceHolon ?neighbor .
     }}
-    {_declaring("?g", _portal_statements("?portal"), _INBOUND)}
+    {_declares("?g", "?portal")}
     FILTER NOT EXISTS {{ GRAPH ?templateIn {{ ?portal a cga:PortalTemplate }} }}
 }}
 ORDER BY ?neighbor

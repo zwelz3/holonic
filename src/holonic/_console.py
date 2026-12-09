@@ -26,7 +26,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from holonic import sparql as Q
-from holonic._portals import _declared, _is_blank
+from holonic._portals import _is_blank
 from holonic.console_model import (
     ClassInstanceCount,
     HolonDetail,
@@ -198,8 +198,8 @@ class ConsoleReads:
 
         # Pre-fetch all portals once (cheap, single query) and build
         # an undirected adjacency map for BFS.
-        all_portal_rows = _declared(
-            self._ds.backend.query(Q.ALL_PORTALS, registry=self._ds._portals._registry())
+        all_portal_rows = self._ds.backend.query(
+            Q.ALL_PORTALS, registry=self._ds._portals._registry()
         )
         outgoing: dict[str, list[dict]] = {}
         incoming: dict[str, list[dict]] = {}
@@ -269,9 +269,7 @@ class ConsoleReads:
 
     def list_portals(self) -> list[PortalSummary]:
         """Return a flat list of all portals across the dataset."""
-        rows = _declared(
-            self._ds.backend.query(Q.ALL_PORTALS, registry=self._ds._portals._registry())
-        )
+        rows = self._ds.backend.query(Q.ALL_PORTALS, registry=self._ds._portals._registry())
         return [
             PortalSummary(
                 iri=r["portal"],
@@ -287,7 +285,8 @@ class ConsoleReads:
         """Return the full portal descriptor including the CONSTRUCT body.
 
         Returns None if no graph declares a portal with that IRI. The
-        details are read from a graph that declares it.
+        details are read from a graph that declares it. Raises
+        ``ValueError`` if ``portal_iri`` is not a valid IRI.
         """
         from holonic.client import _bind_iri
 

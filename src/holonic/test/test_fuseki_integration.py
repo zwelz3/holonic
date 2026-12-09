@@ -315,6 +315,7 @@ class TestFusekiPortalTraversability:
         ds.add_holon("urn:holon:records", "Records")
         ds.add_interior("urn:holon:records", "<urn:rec:1> a <urn:ex:Record> .")
         ds.add_holon("urn:holon:review", "Review service")
+        ds.register_layer("urn:holon:review", "urn:holon:review/boundary", "boundary")
         values = traversability_values(write)
         for name, (term, _) in values.items():
             template = f"urn:template:{name}"

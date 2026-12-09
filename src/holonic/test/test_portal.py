@@ -638,7 +638,7 @@ class TestTraversabilityQueryCount:
 
     def test_find_path_with_a_capability(self, mixed, monkeypatch):
         mixed.backend.parse_into(
-            "urn:holon:leaf-0/boundary",
+            mixed.registry_iri,
             "<urn:portal:hop-0> <urn:holonic:ontology:servesCapability> <urn:cap:c> .",
             "turtle",
         )
@@ -667,7 +667,7 @@ class TestTraversabilityQueryCount:
 
     def test_find_path_through_a_portal_with_two_types(self, mixed, monkeypatch):
         mixed.backend.parse_into(
-            "urn:holon:leaf-0/boundary",
+            mixed.registry_iri,
             "<urn:portal:hop-0> a <http://www.w3.org/2002/07/owl#NamedIndividual> .",
             "turtle",
         )
@@ -856,23 +856,6 @@ SEALED_SHAPE_MESSAGE = "SealedPortal should not carry a constructQuery"
 ICON_SHAPE_MESSAGE = "IconPortal should not carry a constructQuery"
 
 
-def blocked_by(ds, rows):
-    """The portals that blocking ``rows`` name, read as ``PortalRegistry`` reads them.
-
-    A registry row counts only for a portal that no other graph declares.
-    """
-    from rdflib import URIRef
-
-    from holonic import sparql as Q
-    from holonic._portals import _declared_only_in_the_registry, _in_registry
-
-    declared = ds.backend.query(Q.ALL_PORTALS, registry=URIRef(ds.registry_iri))
-    registry_only = _declared_only_in_the_registry(declared)
-    return {
-        str(r["portal"]) for r in rows if not _in_registry(r) or str(r["portal"]) in registry_only
-    }
-
-
 def blocked_among(ds, portal_iris):
     """The portals of ``portal_iris`` that ``Q.BLOCKED_AMONG_TEMPLATE`` reports blocked."""
     from rdflib import URIRef
@@ -881,7 +864,7 @@ def blocked_among(ds, portal_iris):
 
     values = " ".join(f"<{iri}>" for iri in portal_iris)
     query = Q.BLOCKED_AMONG_TEMPLATE.format(portal_values=values)
-    return blocked_by(ds, ds.backend.query(query, registry=URIRef(ds.registry_iri)))
+    return {str(r["portal"]) for r in ds.backend.query(query, registry=URIRef(ds.registry_iri))}
 
 
 def add_declared_portals(ds):
@@ -944,7 +927,7 @@ class TestPortalQueriesAgreeWithRegistryShapes:
         }
 
     def asked(self, ds, query):
-        return {p for p in self.all_portals(ds) if ds._portals._stated(query, p, "stated")}
+        return {p for p in self.all_portals(ds) if ds._portals._asks(query, p)}
 
     def test_sealed(self, declared):
         from rdflib import URIRef
@@ -958,7 +941,7 @@ class TestPortalQueriesAgreeWithRegistryShapes:
         }
         all_portals = self.all_portals(declared)
         rows = declared.backend.query(Q.BLOCKED_PORTALS, registry=URIRef(declared.registry_iri))
-        blocked = blocked_by(declared, rows)
+        blocked = {str(r["portal"]) for r in rows}
         assert self.shape_focus_nodes(declared, SEALED_SHAPE_MESSAGE) == expected
         assert self.asked(declared, Q.IS_SEALED_PORTAL) == expected
         assert all_portals & blocked == expected
@@ -1058,15 +1041,17 @@ class TestCapabilityPortals:
         assert [str(p.iri) for p in path] == ["urn:portal:assess-1", "urn:portal:assess-2"]
 
     @pytest.mark.parametrize(
-        "graph,matched", [("urn:holon:src/boundary", True), ("registry", False)]
+        "graph,matched", [("bound boundary", True), ("registry", True), ("unbound boundary", False)]
     )
-    def test_serving_stated_later_matches_only_in_the_declaring_graph(self, ds, graph, matched):
-        """The registry mirror is not read for a portal its boundary declares (holonic#108)."""
+    def test_serving_stated_later_matches_only_in_a_declaring_graph(self, ds, graph, matched):
+        """A boundary the registry does not bind to the source declares nothing (holonic#108)."""
         ds.add_holon("urn:holon:src", "src")
         ds.add_holon("urn:holon:work", "work")
         ds.add_portal("urn:portal:late", "urn:holon:src", "urn:holon:work", self.COPY_ALL)
+        if graph == "bound boundary":
+            ds.register_layer("urn:holon:src", "urn:holon:src/boundary", "boundary")
         ds.backend.parse_into(
-            ds.registry_iri if graph == "registry" else graph,
+            ds.registry_iri if graph == "registry" else "urn:holon:src/boundary",
             "<urn:portal:late> <urn:holonic:ontology:servesCapability> <urn:cap:late> .",
             "turtle",
         )
@@ -1198,6 +1183,7 @@ class TestCapabilityDeclarations:
             self.COPY_ALL,
             extra_ttl=f"<urn:portal:p> {SERVES} <urn:cap:c> .",
         )
+        holons.register_layer(self.SRC, "urn:graph:elsewhere", "boundary")
         holons.backend.parse_into(
             "urn:graph:elsewhere",
             "<urn:portal:p> <urn:holonic:ontology:sourceHolon> <urn:holon:src> ;"
@@ -1219,6 +1205,7 @@ class TestCapabilityDeclarations:
             self.COPY_ALL,
             extra_ttl=f"<urn:portal:p> {SERVES} <urn:cap:c> .",
         )
+        holons.register_layer(self.SRC, "urn:graph:elsewhere", "boundary")
         holons.backend.parse_into(
             "urn:graph:elsewhere",
             "<urn:portal:p> <urn:holonic:ontology:sourceHolon> <urn:holon:src> ;"
@@ -1314,6 +1301,7 @@ class TestCapabilityDeclarations:
             ("urn:portal:b", "urn:holon:a", "urn:holon:b"),
         ):
             holons.add_portal(portal, source, target, self.COPY_ALL)
+        holons.register_layer(self.SRC, "urn:graph:elsewhere", "boundary")
         holons.backend.parse_into(
             "urn:graph:elsewhere",
             "<urn:portal:a> <urn:holonic:ontology:sourceHolon> <urn:holon:src> ;"
@@ -1930,7 +1918,7 @@ class TestDirectTraversalClassifiesOnlyItsPortal:
 
     def test_the_portal_used_is_classified(self, beside_two_types, monkeypatch):
         beside_two_types.backend.parse_into(
-            "urn:holon:s/boundary",
+            beside_two_types.registry_iri,
             "<urn:portal:b-open> a <http://www.w3.org/2002/07/owl#NamedIndividual> .",
             "turtle",
         )
@@ -1972,11 +1960,13 @@ class TestDirectTraversalTakesTheSmallestOpenIri:
 
 
 def test_pages_follow_the_order_of_one_portals_targets(ds):
-    """A portal another writer declared toward several targets pages by target (holonic#72)."""
+    """A portal another writer declared in the registry toward several targets pages by target
+    (holonic#72).
+    """
     targets = [f"urn:holon:t{i}" for i in range(5)]
     ds.add_holon("urn:holon:s", "s")
     ds.backend.parse_into(
-        "urn:graph:elsewhere",
+        ds.registry_iri,
         "".join(
             f"<urn:portal:p> <urn:holonic:ontology:sourceHolon> <urn:holon:s> ;"
             f" <urn:holonic:ontology:targetHolon> <{target}> ;"
@@ -1996,11 +1986,13 @@ def test_pages_follow_the_order_of_one_portals_targets(ds):
 
 
 def test_pages_follow_the_order_of_one_portals_sources(ds):
-    """A portal another writer declared from several sources pages by source (holonic#72)."""
+    """A portal another writer declared in the registry from several sources pages by source
+    (holonic#72).
+    """
     sources = [f"urn:holon:s{i}" for i in range(5)]
     ds.add_holon("urn:holon:t", "t")
     ds.backend.parse_into(
-        "urn:graph:elsewhere",
+        ds.registry_iri,
         "".join(
             f"<urn:portal:p> <urn:holonic:ontology:sourceHolon> <{source}> ;"
             f" <urn:holonic:ontology:targetHolon> <urn:holon:t> .\n"
@@ -2409,6 +2401,7 @@ def add_valued_portals(ds, write):
     """
     ds.add_holon("urn:holon:src", "src")
     ds.add_interior("urn:holon:src", "<urn:y> a <urn:T> .")
+    ds.register_layer("urn:holon:src", "urn:holon:src/boundary", "boundary")
     for name, (term, _) in traversability_values(write).items():
         ds.add_holon(f"urn:holon:{name}", name)
         ds.add_portal(f"urn:portal:{name}", "urn:holon:src", f"urn:holon:{name}", COPY_ALL)
@@ -2525,6 +2518,7 @@ class TestTraversalFailsClosedOnAValueOtherThanTrue:
         ds.add_holon("urn:holon:records", "Records")
         ds.add_interior("urn:holon:records", "<urn:rec:1> a <urn:ex:Record> .")
         ds.add_holon("urn:holon:review", "Review service")
+        ds.register_layer("urn:holon:review", "urn:holon:review/boundary", "boundary")
         values = traversability_values(write)
         for name, (term, _) in values.items():
             ds.add_holon(f"urn:holon:run-{name}", name)
@@ -2831,12 +2825,18 @@ class TestPortalTemplates:
             ),
         ],
     )
+    @pytest.mark.parametrize("graph", ["registry", TEMPLATE_BOUNDARY])
     def test_blocking_declaration_stops_traversal(
-        self, ds, declaration, axiom, error, declared_not_traversable
+        self, ds, graph, declaration, axiom, error, declared_not_traversable
     ):
         add_template_fixture(ds)
         prefix = "@prefix cga: <urn:holonic:ontology:> .\n"
-        ds.backend.parse_into(TEMPLATE_BOUNDARY, f"{prefix}<{TEMPLATE}> {declaration} .\n")
+        if graph == TEMPLATE_BOUNDARY:
+            ds.register_layer("urn:holon:review", TEMPLATE_BOUNDARY, "boundary")
+        ds.backend.parse_into(
+            ds.registry_iri if graph == "registry" else graph,
+            f"{prefix}<{TEMPLATE}> {declaration} .\n",
+        )
         if axiom:
             ds.backend.parse_into(ds.registry_iri, f"{prefix}{axiom} .\n")
         with pytest.raises(error, match=TEMPLATE) as raised:
@@ -2850,14 +2850,16 @@ class TestPortalTemplates:
         assert graph_triples(ds, "urn:holon:run-1/context") == set()
 
     @pytest.mark.parametrize("declaration", ["cga:isTraversable false", "a cga:SealedPortal"])
-    @pytest.mark.parametrize("graph", ["registry", "urn:holon:run-1/interior"])
-    def test_a_blocking_statement_outside_the_declaring_graph_is_not_read(
+    @pytest.mark.parametrize("graph", [TEMPLATE_BOUNDARY, "urn:holon:run-1/interior"])
+    def test_a_blocking_statement_outside_the_declaring_graphs_is_not_read(
         self, ds, declaration, graph
     ):
-        """holonic#83, holonic#108."""
+        """holonic#83, holonic#108: the registry does not bind the boundary ``add_portal_template``
+        writes (R4.7), and the interior is the target's.
+        """
         add_template_fixture(ds)
         ds.backend.parse_into(
-            ds.registry_iri if graph == "registry" else graph,
+            graph,
             f"@prefix cga: <urn:holonic:ontology:> .\n<{TEMPLATE}> {declaration} .\n",
         )
         ds.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
@@ -2865,8 +2867,9 @@ class TestPortalTemplates:
 
     def test_a_string_false_suspends_a_template(self, ds):
         add_template_fixture(ds)
-        for graph in (TEMPLATE_BOUNDARY, ds.registry_iri):
-            ds.backend.parse_into(graph, f'<{TEMPLATE}> <{CGA}isTraversable> "false" .\n', "turtle")
+        ds.backend.parse_into(
+            ds.registry_iri, f'<{TEMPLATE}> <{CGA}isTraversable> "false" .\n', "turtle"
+        )
 
         with pytest.raises(SealedPortalError) as raised:
             ds.traverse_template(TEMPLATE, "urn:holon:run-1", agent_iri=self.AGENT)
@@ -3087,7 +3090,7 @@ class TestPortalTemplates:
     def test_blocking_error_names_a_template(self, ds, declaration, advice):
         add_template_fixture(ds)
         ds.backend.parse_into(
-            TEMPLATE_BOUNDARY,
+            ds.registry_iri,
             f"@prefix cga: <urn:holonic:ontology:> .\n<{TEMPLATE}> {declaration} .\n",
             "turtle",
         )
@@ -3115,12 +3118,16 @@ class TestPortalTemplates:
         serving = templated.find_portal_templates(capability="urn:cap:review")
         assert [t.iri for t in serving] == [TEMPLATE]
 
-    @pytest.mark.parametrize("graph,matched", [(TEMPLATE_BOUNDARY, True), ("registry", False)])
-    def test_capability_stated_later_matches_only_in_the_declaring_graph(
+    @pytest.mark.parametrize(
+        "graph,matched", [("bound boundary", True), ("registry", True), ("unbound boundary", False)]
+    )
+    def test_capability_stated_later_matches_only_in_a_declaring_graph(
         self, templated, graph, matched
     ):
+        if graph == "bound boundary":
+            templated.register_layer("urn:holon:review", TEMPLATE_BOUNDARY, "boundary")
         templated.backend.parse_into(
-            templated.registry_iri if graph == "registry" else graph,
+            templated.registry_iri if graph == "registry" else TEMPLATE_BOUNDARY,
             f"<{TEMPLATE}> <urn:holonic:ontology:servesCapability> <urn:cap:late> .",
             "turtle",
         )
@@ -3891,16 +3898,16 @@ class TestBlockedPortalQueries:
 
         from holonic import sparql as Q
 
-        return blocked_by(ds, ds.backend.query(Q.BLOCKED_PORTALS, registry=URIRef(ds.registry_iri)))
+        rows = ds.backend.query(Q.BLOCKED_PORTALS, registry=URIRef(ds.registry_iri))
+        return {str(r["portal"]) for r in rows}
 
     @staticmethod
     def all_portals(ds):
         from rdflib import URIRef
 
         from holonic import sparql as Q
-        from holonic._portals import _declared
 
-        return _declared(ds.backend.query(Q.ALL_PORTALS, registry=URIRef(ds.registry_iri)))
+        return ds.backend.query(Q.ALL_PORTALS, registry=URIRef(ds.registry_iri))
 
     def named(self, ds):
         """The discovered portals a query can name."""
@@ -3915,8 +3922,7 @@ class TestBlockedPortalQueries:
         return {
             p
             for p in portals
-            if ds._portals._stated(Q.IS_SEALED_PORTAL, p, "stated")
-            or ds._portals._stated(Q.IS_CLOSED_PORTAL, p, "stated")
+            if ds._portals._asks(Q.IS_SEALED_PORTAL, p) or ds._portals._asks(Q.IS_CLOSED_PORTAL, p)
         }
 
     def test_blocked_portals_are_those_traversal_refuses(self, built):
@@ -3936,7 +3942,7 @@ class TestBlockedPortalQueries:
     def test_discovery_reports_the_others_traversable(self, built, either_read):
         named = self.named(built)
         rows = self.all_portals(built)
-        traversable = built._portals._traversable(_portal_infos(rows), rows)
+        traversable = built._portals._traversable(_portal_infos(rows))
         assert traversable == named - self.refused(built, named)
 
 

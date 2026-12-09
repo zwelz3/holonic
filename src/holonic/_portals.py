@@ -210,54 +210,6 @@ def _is_blank(row: dict, variable: str = "portal") -> bool:
     return row.get(f"{variable}IsBlank") in (True, "true")
 
 
-def _in_registry(row: dict) -> bool:
-    """Return True if the row's ``inRegistry`` is true.
-
-    ``RdflibBackend`` returns the value as ``True`` and ``FusekiBackend``
-    as ``"true"``.
-    """
-    return row.get("inRegistry") in (True, "true")
-
-
-def _declared(rows: Iterable[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Return ``rows`` without the registry's rows of each portal that another graph declares.
-
-    A row comes from the registry when its ``inRegistry`` is true. Rows
-    without ``inRegistry`` are kept.
-    """
-    rows = list(rows)
-    elsewhere = {(_is_blank(r), str(r["portal"])) for r in rows if not _in_registry(r)}
-    return [
-        r for r in rows if not (_in_registry(r) and (_is_blank(r), str(r["portal"])) in elsewhere)
-    ]
-
-
-def _in_declaring_graphs(rows: Iterable[dict[str, Any]], column: str) -> list[Any]:
-    """Return the bound ``column`` values of the rows from graphs that declare
-    a portal or template.
-
-    ``rows`` answer one query about one portal or template, with a row or
-    more per graph that declares it and ``inRegistry`` true for the
-    registry's. The registry's rows count only when no other graph's row is
-    among them.
-    """
-    rows = list(rows)
-    declaring = [r for r in rows if not _in_registry(r)] or rows
-    return [r[column] for r in declaring if r.get(column) is not None]
-
-
-def _declared_only_in_the_registry(rows: Iterable[dict[str, Any]]) -> set[str]:
-    """Return the IRIs of the portals whose rows all come from the registry.
-
-    ``rows`` hold every declaration of each portal they name, as
-    ``Q.ALL_PORTALS`` returns them, or only rows from graphs that declare
-    it, as the discovery queries return them.
-    """
-    rows = [r for r in rows if not _is_blank(r)]
-    elsewhere = {str(r["portal"]) for r in rows if not _in_registry(r)}
-    return {str(r["portal"]) for r in rows if _in_registry(r)} - elsewhere
-
-
 def _portal_infos(
     rows: Iterable[dict[str, Any]],
     *,
@@ -830,21 +782,27 @@ class PortalRegistry:
 
         return True
 
-    def _stated(self, query: str, specification_iri: str, column: str) -> list[Any]:
-        """Return the ``column`` values that ``query`` reads from the graphs
+    def _bindings(self, specification_iri: str) -> dict[str, URIRef]:
+        """Return the bindings of the queries in ``sparql.py`` that read the graphs
         declaring the portal or template ``specification_iri``.
-
-        ``query`` is one of the queries in ``sparql.py`` that bind
-        ``?portal`` and ``?registry`` and return ``?inRegistry``.
         """
         from holonic.client import _bind_iri
 
-        rows = self._ds.backend.query(
-            query,
-            portal=_bind_iri(specification_iri, "specification_iri"),
-            registry=self._registry(),
-        )
-        return _in_declaring_graphs(rows, column)
+        return {
+            "portal": _bind_iri(specification_iri, "specification_iri"),
+            "registry": self._registry(),
+        }
+
+    def _stated(self, query: str, specification_iri: str, column: str) -> list[Any]:
+        """Return the bound ``column`` values of the rows ``query`` returns for
+        the portal or template ``specification_iri``.
+        """
+        rows = self._ds.backend.query(query, **self._bindings(specification_iri))
+        return [r[column] for r in rows if r.get(column) is not None]
+
+    def _asks(self, query: str, specification_iri: str) -> bool:
+        """Return the answer of the ASK ``query`` for the specification ``specification_iri``."""
+        return bool(self._ds.backend.ask(query, **self._bindings(specification_iri)))
 
     def update_portal(
         self,
@@ -893,8 +851,8 @@ class PortalRegistry:
             raise ValueError(f"Portal {portal_iri} not found")
         written_to = list(
             dict.fromkeys(
-                [str(g) for g in self._stated(Q.DECLARING_GRAPHS, portal_iri, "declaredIn")]
-                + [self._ds.registry_iri]
+                [self._ds.registry_iri]
+                + [str(g) for g in self._stated(Q.DECLARATION_COPIES, portal_iri, "copy")]
             )
         )
 
@@ -980,14 +938,11 @@ class PortalRegistry:
         for graph in written_to:
             self._ds._maybe_refresh(graph)
 
-    def _traversable(
-        self, portals: Iterable[PortalInfo], rows: Iterable[dict[str, Any]]
-    ) -> set[str]:
-        """Return the IRIs of the folded portals that :meth:`is_traversable` accepts.
+    def _traversable(self, portals: Iterable[PortalInfo]) -> set[str]:
+        """Return the IRIs of the ``portals`` that :meth:`is_traversable` accepts.
 
-        ``rows`` are the rows ``portals`` were folded from. Reads one
-        query, or none when no portal is :func:`_nameable`. A portal that
-        is not is not returned.
+        Reads one query, or none when no portal is :func:`_nameable`. A
+        portal that is not is not returned.
         """
         named = list(dict.fromkeys(p.iri for p in portals if _nameable(p)))
         if not named:
@@ -999,12 +954,7 @@ class PortalRegistry:
             )
         else:
             blocked = self._ds.backend.query(Q.BLOCKED_PORTALS, registry=self._registry())
-        registry_only = _declared_only_in_the_registry(rows)
-        return set(named).difference(
-            str(r["portal"])
-            for r in blocked
-            if not _in_registry(r) or str(r["portal"]) in registry_only
-        )
+        return set(named).difference(str(r["portal"]) for r in blocked)
 
     def _portal_classes_among(self, types: Iterable[str]) -> set[str]:
         """Return the given types that a graph states a subclass chain to ``cga:Portal`` for."""
@@ -1025,10 +975,8 @@ class PortalRegistry:
         source_iri: str | None = None,
         target_iri: str | None = None,
     ) -> list[PortalInfo]:
-        """Return :func:`_portal_infos` of the :func:`_declared` ``rows``, reading which types are
-        portal classes.
-        """
-        rows = _declared(rows)
+        """Return :func:`_portal_infos` of ``rows``, reading which types are portal classes."""
+        rows = list(rows)
         return _portal_infos(
             rows,
             source_iri=source_iri,
@@ -1072,13 +1020,9 @@ class PortalRegistry:
         }
         return [replace(p, portal_type=typed[_edge(p)]) for p in portals]
 
-    def _with_traversability(
-        self, portals: list[PortalInfo], rows: Iterable[dict[str, Any]]
-    ) -> list[PortalInfo]:
-        """Return the ``portals`` folded from ``rows`` with ``is_traversable`` set, in at most
-        one query.
-        """
-        traversable = self._traversable(portals, rows)
+    def _with_traversability(self, portals: list[PortalInfo]) -> list[PortalInfo]:
+        """Return ``portals`` with ``is_traversable`` set, in at most one query."""
+        traversable = self._traversable(portals)
         return [replace(p, is_traversable=_nameable(p) and p.iri in traversable) for p in portals]
 
     def iter_portals_from(
@@ -1130,7 +1074,7 @@ class PortalRegistry:
         rows = self._ds.backend.query(
             _paged(q, limit, offset), registry=self._registry(), **bindings
         )
-        yield from self._with_traversability(self._folded(rows, source_iri=source_iri), rows)
+        yield from self._with_traversability(self._folded(rows, source_iri=source_iri))
 
     def find_portals_from(
         self,
@@ -1190,7 +1134,7 @@ class PortalRegistry:
             target=_bind_iri(target_iri, "target_iri"),
             registry=self._registry(),
         )
-        yield from self._with_traversability(self._folded(rows, target_iri=target_iri), rows)
+        yield from self._with_traversability(self._folded(rows, target_iri=target_iri))
 
     def find_portals_to(
         self,
@@ -1218,8 +1162,7 @@ class PortalRegistry:
         .. versionadded:: 0.9.0
         """
         return not (
-            self._stated(Q.IS_SEALED_PORTAL, portal_iri, "stated")
-            or self._stated(Q.IS_CLOSED_PORTAL, portal_iri, "stated")
+            self._asks(Q.IS_SEALED_PORTAL, portal_iri) or self._asks(Q.IS_CLOSED_PORTAL, portal_iri)
         )
 
     def _direct_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
@@ -1323,12 +1266,8 @@ class PortalRegistry:
         wanted = None if capability is None else str(_bind_iri(capability, "capability"))
         capability_rows = self._ds.backend.query(Q.PORTAL_CAPABILITIES, registry=self._registry())
         rows = self._ds.backend.query(Q.ALL_PORTALS, registry=self._registry())
-        registry_only = _declared_only_in_the_registry(rows)
-        rows = _declared(rows)
         served: dict[tuple[str, str, str], set[str]] = {}
         for r in capability_rows:
-            if _in_registry(r) and str(r["portal"]) not in registry_only:
-                continue
             edge = (str(r["portal"]), str(r["source"]), str(r["target"]))
             served.setdefault(edge, set()).add(str(r["capability"]))
         portals = []
@@ -1341,13 +1280,13 @@ class PortalRegistry:
             if wanted is None or wanted in capabilities:
                 portals.append(replace(found, capabilities=tuple(sorted(capabilities))))
         if not include_blocked:
-            traversable = self._traversable(portals, rows)
+            traversable = self._traversable(portals)
             portals = [p for p in portals if p.is_traversable and p.iri in traversable]
         path = _shortest_path(portals, source_iri, target_iri)
         if path is None:
             return None
         path = self._with_portal_types(path, rows)
-        return self._with_traversability(path, rows) if include_blocked else path
+        return self._with_traversability(path) if include_blocked else path
 
 
 __all__ = ["PortalRegistry"]

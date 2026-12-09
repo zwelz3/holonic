@@ -312,7 +312,7 @@ spec:R4.1 a specl:Requirement ;
 spec:R4.2 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "Portal discovery MUST be SPARQL-driven (`find_portals_from`, `find_portals_to`…" ;
-    dct:description "Portal discovery MUST be SPARQL-driven (`find_portals_from`, `find_portals_to`, `find_portal`, `find_path`). Python-side iteration over cached portal objects is forbidden. `find_portals_from`, `iter_portals_from`, `find_portals_to`, and `iter_portals_to` MUST return one `PortalInfo` per portal and endpoint, ordered by portal IRI with every blank-node portal after every IRI portal, and MUST apply `limit` and `offset` to those portals rather than to query rows. Every method that returns a `PortalInfo` MUST report as `portal_type` the smallest type IRI, other than `cga:Portal`, for which one named graph states an `rdfs:subClassOf` chain to `cga:Portal`; else the smallest type IRI other than `cga:Portal`; and None when `cga:Portal` is the only type. Where a portal has several values, it MUST report as `label` the smallest value, and every such method other than `find_path`, which reports no `construct_query`, MUST report as `construct_query` the smallest value." ;
+    dct:description "Portal discovery MUST be SPARQL-driven (`find_portals_from`, `find_portals_to`, `find_portal`, `find_path`). Python-side iteration over cached portal objects is forbidden. `find_portals_from`, `iter_portals_from`, `find_portals_to`, and `iter_portals_to` MUST return one `PortalInfo` per portal and endpoint, ordered by portal IRI with every blank-node portal after every IRI portal, and MUST apply `limit` and `offset` to those portals rather than to query rows. Every method that returns a `PortalInfo` MUST report as `portal_type` the smallest type IRI, other than `cga:Portal`, for which the registry graph or the ontology graph `urn:holonic:ontology:cga` states an `rdfs:subClassOf` chain to `cga:Portal` within that one graph; else the smallest type IRI other than `cga:Portal`; and None when `cga:Portal` is the only type. Where a portal has several values, it MUST report as `label` the smallest value, and every such method other than `find_path`, which reports no `construct_query`, MUST report as `construct_query` the smallest value." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
     specl:sourceLine "223"^^xsd:integer ;
     specl:priority "MUST" ;
@@ -362,7 +362,7 @@ spec:R4.4 a specl:Requirement ;
 spec:R4.5 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "Multi-hop path finding (`find_path`) MUST discover a portal route from source…" ;
-    dct:description "Multi-hop path finding (`find_path`) MUST discover a portal route from source to target. The route MUST NOT cross a portal typed `cga:SealedPortal` or a subclass of it, or a portal declaring a `cga:isTraversable` value other than the `xsd:boolean` `true` (R9.24), unless the caller passes `include_blocked=True`. A subclass MUST be recognized when a named graph states its `rdfs:subClassOf` chain to `cga:SealedPortal`, without an inference regime on the store (D-0.9.0-7). Each `PortalInfo` that `find_path`, `find_portal`, `find_portals_from`, and `find_portals_to` return MUST carry `is_traversable`, false exactly when `traverse_portal` raises `SealedPortalError` for that portal or rejects its IRI, or when the portal is a blank node. The current implementation fetches the portal adjacency list via `Q.ALL_PORTALS`, removes the portals that are not traversable unless the caller passes `include_blocked=True`, and runs Python BFS. It reads the blocked portals with `Q.BLOCKED_AMONG_TEMPLATE`, which lists the portals, when the portals it read, restricted to those serving `capability` when one is given, include at most ten a query can name, and with `Q.BLOCKED_PORTALS` otherwise (D-0.9.0-9). Deferred to 0.8.0: migrate to a SPARQL property-path query or cache the adjacency list across calls." ;
+    dct:description "Multi-hop path finding (`find_path`) MUST discover a portal route from source to target. The route MUST NOT cross a portal typed `cga:SealedPortal` or a subclass of it, or a portal declaring a `cga:isTraversable` value other than the `xsd:boolean` `true` (R9.24), unless the caller passes `include_blocked=True`. A subclass MUST be recognized when the registry graph or the ontology graph `urn:holonic:ontology:cga` states its `rdfs:subClassOf` chain to `cga:SealedPortal` within that one graph, without an inference regime on the store (D-0.9.0-7, D-0.9.0-17). Each `PortalInfo` that `find_path`, `find_portal`, `find_portals_from`, and `find_portals_to` return MUST carry `is_traversable`, false exactly when `traverse_portal` raises `SealedPortalError` for that portal or rejects its IRI, or when the portal is a blank node. The current implementation fetches the portal adjacency list via `Q.ALL_PORTALS`, removes the portals that are not traversable unless the caller passes `include_blocked=True`, and runs Python BFS. It reads the blocked portals with `Q.BLOCKED_AMONG_TEMPLATE`, which lists the portals, when the portals it read, restricted to those serving `capability` when one is given, include at most ten a query can name, and with `Q.BLOCKED_PORTALS` otherwise (D-0.9.0-9). Deferred to 0.8.0: migrate to a SPARQL property-path query or cache the adjacency list across calls." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
     specl:sourceLine "257"^^xsd:integer ;
     specl:priority "MUST" ;
@@ -370,7 +370,7 @@ spec:R4.5 a specl:Requirement ;
     specl:constrains spec:component-4e7174b7 ;
     specl:constrains spec:component-8cc28144 ;
     specl:constrains spec:component-b955441d ;
-    specl:acceptanceCriterion "Given a chain of three holons linked by portals, when find_path(source, target) is called, then a list of PortalInfo objects representing the path is returned. Given a shorter route through a sealed portal and another through a portal declaring `cga:isTraversable false`, when find_path(source, target) is called, then the open route is returned. Given a portal typed with a direct or an indirect subclass of `cga:SealedPortal` whose axioms a named graph states, when find_path(source, target) is called, then the route does not use that portal, and the sealed portals `Q.BLOCKED_PORTALS` selects are those `cga:SealedPortalShape` targets in a registry that holds the axioms. Given a sealed portal, or a portal typed with a subclass of `cga:SealedPortal`, when `find_path(source, target, include_blocked=True)` or `find_portals_from(source)` returns it, then its `is_traversable` is false. Given a portal stored with an IRI containing `|`, `^`, or a backtick beside an open portal from the same source, when `find_portals_from(source)` is called, then both are returned and only the open portal's `is_traversable` is true. Given such a portal from the source to the target and an open route of two hops, when `find_path(source, target)` is called, then the route of two hops is returned. Given a portal that is a blank node beside an open portal from the same source, on rdflib or on Fuseki, when `find_portals_from(source)` is called with or without a `limit`, then both are returned and only the open portal's `is_traversable` is true, and `find_path(source, target)` does not cross the blank node." ;
+    specl:acceptanceCriterion "Given a chain of three holons linked by portals, when find_path(source, target) is called, then a list of PortalInfo objects representing the path is returned. Given a shorter route through a sealed portal and another through a portal declaring `cga:isTraversable false`, when find_path(source, target) is called, then the open route is returned. Given a portal typed `cga:TransformPortal` and the axiom `cga:TransformPortal rdfs:subClassOf cga:SealedPortal` stated only in a holon's interior or in a graph other than the registry and the ontology graph, when find_path(source, target) or traverse(source, target) is called, then the portal is used. Given a portal typed with a direct or an indirect subclass of `cga:SealedPortal` whose axioms the registry states, when find_path(source, target) is called, then the route does not use that portal, and the sealed portals `Q.BLOCKED_PORTALS` selects are those `cga:SealedPortalShape` targets in a registry that holds the axioms. Given a sealed portal, or a portal typed with a subclass of `cga:SealedPortal`, when `find_path(source, target, include_blocked=True)` or `find_portals_from(source)` returns it, then its `is_traversable` is false. Given a portal stored with an IRI containing `|`, `^`, or a backtick beside an open portal from the same source, when `find_portals_from(source)` is called, then both are returned and only the open portal's `is_traversable` is true. Given such a portal from the source to the target and an open route of two hops, when `find_path(source, target)` is called, then the route of two hops is returned. Given a portal that is a blank node beside an open portal from the same source, on rdflib or on Fuseki, when `find_portals_from(source)` is called with or without a `limit`, then both are returned and only the open portal's `is_traversable` is true, and `find_path(source, target)` does not cross the blank node." ;
     specl:verifiedBy spec:test-9df2df26 ;
     specl:verifiedBy spec:test-e72aaee9 ;
     specl:verifiedBy spec:test-394b97b5 ;
@@ -384,14 +384,15 @@ spec:R4.5 a specl:Requirement ;
     specl:verifiedBy spec:test-74f20687 ;
     specl:verifiedBy spec:test-b8cad128 ;
     specl:verifiedBy spec:test-aaf005c2 ;
-    specl:verifiedBy spec:test-6670dc97 .
+    specl:verifiedBy spec:test-6670dc97 ;
+    specl:verifiedBy spec:test-94d21493 .
 
 spec:R4.6 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "The ontology MUST declare `cga:servesCapability`, an object property with…" ;
     dct:description "The ontology MUST declare `cga:servesCapability`, an object property with domain `cga:TraversalSpecification` (R4.7) and range `cga:Capability`, linking a portal or portal template to each capability whose input it carries. `cga-shapes.ttl` MUST report a Violation when a value of `cga:servesCapability` is not an IRI, and a Warning when the value is not typed `cga:Capability` in the validated graph. `add_portal` and `add_portal_template` MUST accept `capabilities`, an iterable of IRIs, and write each as a `cga:servesCapability` value. Both MUST raise `ValueError` and write nothing when a capability, or a `cga:servesCapability` value stated in `extra_ttl`, is a literal or a blank node. `add_portal` MUST raise `ValueError` and write nothing when a graph already declares the portal IRI, or `extra_ttl` states it, with a `cga:sourceHolon` or `cga:targetHolon` other than the ones passed. `add_portal` and `add_portal_template` MUST raise `ValueError` and write nothing when `extra_ttl` states, for a subject other than the portal or template IRI, more than one `cga:sourceHolon` or `cga:targetHolon`, one that is not an IRI, or one other than a graph already declares for that subject. A portal IRI that either method writes therefore names one source and target. `find_path`, `find_portals_from`, and `iter_portals_from` MUST accept a `capability` IRI and then use only portals that declare `cga:servesCapability` with that value. A portal declares the value when the triple is in a graph that also states the portal's `cga:sourceHolon` and `cga:targetHolon`, and declares it only between that source and target. Because `add_portal` and `add_portal_template` refuse a second pair, this per-declaration rule decides only for declarations that neither method wrote. `PortalInfo.capabilities` MUST list the IRI values a portal declares, by that rule, between the source and target the `PortalInfo` names. `find_portal_templates` MUST accept a `capability` IRI and then return only templates that declare the value. A portal template declares the value when the triple is in a graph that also types the template `cga:PortalTemplate` and states its `cga:sourceHolon`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "277"^^xsd:integer ;
+    specl:sourceLine "278"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-b0376446 ;
@@ -409,15 +410,15 @@ spec:R4.6 a specl:Requirement ;
     specl:verifiedBy spec:test-1bb71f62 ;
     specl:verifiedBy spec:test-bcbf1256 ;
     specl:verifiedBy spec:test-81eff170 ;
-    specl:verifiedBy spec:test-5b62856b ;
+    specl:verifiedBy spec:test-23b3b90e ;
     specl:verifiedBy spec:test-5107b888 .
 
 spec:R4.7 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "The ontology MUST declare `cga:TraversalSpecification`, a subclass of…" ;
-    dct:description "The ontology MUST declare `cga:TraversalSpecification`, a subclass of `prov:Plan`, as the superclass of `cga:Portal` (target bound at declaration) and of `cga:PortalTemplate` (target bound per traversal), and MUST give `cga:sourceHolon`, `cga:sourceLayer`, `cga:servesCapability`, and `cga:isTraversable` the domain `cga:TraversalSpecification`. `cga:PortalTemplate` MUST NOT be a subclass of `cga:Portal`, and the ontology MUST declare `cga:Portal owl:disjointWith cga:PortalTemplate`. `add_portal_template` MUST write to the boundary graph of the holon the caller names a `cga:PortalTemplate` whose `cga:sourceHolon` is the `source_iri` argument and whose `cga:constructQuery` is the `construct_query` argument, MUST write no `cga:targetHolon` for it other than one stated in `extra_ttl`, MUST NOT register that graph as a layer of that holon, and MUST write `<holon> cga:offersTemplate <template>` to the registry. `add_portal_template` does not check the triples `extra_ttl` states about the template other than its `cga:servesCapability` values (R4.6) and its `cga:isTraversable` values (R9.24), so a second `cga:constructQuery` or `cga:sourceHolon`, or a `cga:targetHolon`, stated there is written with the template. The ontology MUST declare `cga:offersTemplate` as an object property with domain `cga:Holon` and range `cga:PortalTemplate`, and `cga-shapes.ttl` MUST report a Violation for a value of it that is not an IRI typed `cga:PortalTemplate`. `remove_portal_template` MUST delete the `cga:offersTemplate` triples naming the template. `add_portal_template` MUST raise `ValueError` and write nothing when any graph already types the template IRI `cga:PortalTemplate`, or states it with `cga:sourceHolon` and `cga:targetHolon`. `add_portal` MUST raise `ValueError` and write nothing when any graph types the portal IRI `cga:PortalTemplate`. `traverse_template(template, target)` MUST run the template's CONSTRUCT against its source holon, scoped as `traverse_portal` scopes a portal's, inject the result into the target, validate and fail closed as `traverse` does, and write nothing to the source holon's graphs. `traverse_template` MUST raise `SealedPortalError` for a template that any graph types `cga:SealedPortal` or marks with a `cga:isTraversable` value other than the `xsd:boolean` `true` (R9.24), as `traverse_portal` does for a portal, with a message that names a portal template and does not advise reclassifying it as `cga:TransformPortal`, and MUST raise `ValueError` for a template that any graph types `cga:IconPortal`. In each case it MUST inject and record nothing. `find_path`, `find_portal`, `find_portals_from`, and `find_portals_to` MUST NOT return a template, and the portal count of `holarchy_summary` and the portal walks of `resolve` MUST NOT include one. `traverse_portal` MUST raise `ValueError` for a resource that any graph types `cga:PortalTemplate`, and `remove_portal` MUST return `False` and remove nothing for it. `remove_portal_template` MUST return `False` and remove nothing for a resource that no graph types `cga:PortalTemplate`. `cga-shapes.ttl` MUST report a Violation for a template that carries a `cga:targetHolon`, does not carry exactly one `cga:constructQuery`, does not carry exactly one `cga:sourceHolon` IRI, names a source that is not typed `cga:Holon`, is typed `cga:Portal`, `cga:TransformPortal`, `cga:IconPortal`, or `cga:SealedPortal`, or is typed a class whose `rdfs:subClassOf` chain to `cga:SealedPortal` or `cga:IconPortal` the validated graph states. `cga:PortalTemplateShape` MUST NOT report a template typed a class whose `rdfs:subClassOf` chain the validated graph states to `cga:Portal` or `cga:TransformPortal` and not to `cga:SealedPortal` or `cga:IconPortal`. `cga-shapes.ttl` MUST report a Violation for a template whose `cga:sourceLayer` is not an IRI, is not one of `cga:ProjectionRole`, `cga:InteriorRole`, and `cga:DatasetRole`, or has more than one value." ;
+    dct:description "The ontology MUST declare `cga:TraversalSpecification`, a subclass of `prov:Plan`, as the superclass of `cga:Portal` (target bound at declaration) and of `cga:PortalTemplate` (target bound per traversal), and MUST give `cga:sourceHolon`, `cga:sourceLayer`, `cga:servesCapability`, and `cga:isTraversable` the domain `cga:TraversalSpecification`. `cga:PortalTemplate` MUST NOT be a subclass of `cga:Portal`, and the ontology MUST declare `cga:Portal owl:disjointWith cga:PortalTemplate`. `add_portal_template` MUST write to the boundary graph of the holon the caller names a `cga:PortalTemplate` whose `cga:sourceHolon` is the `source_iri` argument and whose `cga:constructQuery` is the `construct_query` argument, MUST write no `cga:targetHolon` for it other than one stated in `extra_ttl`, MUST NOT register that graph as a layer of that holon, and MUST write `<holon> cga:offersTemplate <template>` to the registry. `add_portal_template` does not check the triples `extra_ttl` states about the template other than its `cga:servesCapability` values (R4.6) and its `cga:isTraversable` values (R9.24), so a second `cga:constructQuery` or `cga:sourceHolon`, or a `cga:targetHolon`, stated there is written with the template. The ontology MUST declare `cga:offersTemplate` as an object property with domain `cga:Holon` and range `cga:PortalTemplate`, and `cga-shapes.ttl` MUST report a Violation for a value of it that is not an IRI typed `cga:PortalTemplate`. `remove_portal_template` MUST delete the `cga:offersTemplate` triples naming the template. `add_portal_template` MUST raise `ValueError` and write nothing when any graph already types the template IRI `cga:PortalTemplate`, or states it with `cga:sourceHolon` and `cga:targetHolon`. `add_portal` MUST raise `ValueError` and write nothing when any graph types the portal IRI `cga:PortalTemplate`. `traverse_template(template, target)` MUST run the template's CONSTRUCT against its source holon, scoped as `traverse_portal` scopes a portal's, inject the result into the target, validate and fail closed as `traverse` does, and write nothing to the source holon's graphs. `traverse_template` MUST raise `SealedPortalError` for a template that a graph declaring it (R4.8) types `cga:SealedPortal` or marks with a `cga:isTraversable` value other than the `xsd:boolean` `true` (R9.24), as `traverse_portal` does for a portal, with a message that names a portal template and does not advise reclassifying it as `cga:TransformPortal`, and MUST raise `ValueError` for a template that a graph declaring it types `cga:IconPortal`. In each case it MUST inject and record nothing. `find_path`, `find_portal`, `find_portals_from`, and `find_portals_to` MUST NOT return a template, and the portal count of `holarchy_summary` and the portal walks of `resolve` MUST NOT include one. `traverse_portal` MUST raise `ValueError` for a resource that any graph types `cga:PortalTemplate`, and `remove_portal` MUST return `False` and remove nothing for it. `remove_portal_template` MUST return `False` and remove nothing for a resource that no graph types `cga:PortalTemplate`. `cga-shapes.ttl` MUST report a Violation for a template that carries a `cga:targetHolon`, does not carry exactly one `cga:constructQuery`, does not carry exactly one `cga:sourceHolon` IRI, names a source that is not typed `cga:Holon`, is typed `cga:Portal`, `cga:TransformPortal`, `cga:IconPortal`, or `cga:SealedPortal`, or is typed a class whose `rdfs:subClassOf` chain to `cga:SealedPortal` or `cga:IconPortal` the validated graph states. `cga:PortalTemplateShape` MUST NOT report a template typed a class whose `rdfs:subClassOf` chain the validated graph states to `cga:Portal` or `cga:TransformPortal` and not to `cga:SealedPortal` or `cga:IconPortal`. `cga-shapes.ttl` MUST report a Violation for a template whose `cga:sourceLayer` is not an IRI, is not one of `cga:ProjectionRole`, `cga:InteriorRole`, and `cga:DatasetRole`, or has more than one value." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "290"^^xsd:integer ;
+    specl:sourceLine "291"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-b6861dc1 ;
@@ -434,17 +435,54 @@ spec:R4.7 a specl:Requirement ;
     specl:constrains spec:component-07cee919 ;
     specl:constrains spec:component-7f617e79 ;
     specl:constrains spec:component-f4ab672c ;
-    specl:acceptanceCriterion "Given a template traversed into two different target holons, when both traversals complete, then each target's interior holds the projection and the source holon's boundary graph is unchanged. Given a template that carries a `cga:targetHolon`, when `find_path` is called from its source, then the template is not on the path, and when the registry is validated against `cga-shapes.ttl`, then a Violation is reported. Given a template, when `traverse_portal(template)` is called, then `ValueError` is raised and nothing is injected, and when `remove_portal(template)` is called, then `False` is returned and the template is still found. Given a portal, when `remove_portal_template(portal)` is called, then `False` is returned and the portal is still found. Given a template whose `cga:sourceLayer` is a literal, is `cga:ContextRole`, or has two values, when the registry is validated against `cga-shapes.ttl`, then a Violation is reported. Given a template written by `add_portal_template` with `source_layer` omitted or set to `cga:ProjectionRole`, `cga:InteriorRole`, or `cga:DatasetRole`, when the registry is validated, then no result names the template. Given a declared template, when `add_portal_template` is called again with its IRI, then `ValueError` is raised and the registry and the boundary graph each hold one `cga:constructQuery` for it. Given a portal, when `add_portal_template` is called with its IRI, then `ValueError` is raised, no graph changes, and `find_path` still returns the portal; given a template, when `add_portal` is called with its IRI, then `ValueError` is raised and no graph changes. Given an IRI that another holon's interior states only with a `cga:sourceHolon`, when `add_portal_template` is called with it, then the template is declared and `find_portal_templates` returns it. Given a template typed `cga:SealedPortal` or marked `cga:isTraversable false`, when `traverse_template` is called, then `SealedPortalError` is raised, and given one typed `cga:IconPortal`, then `ValueError` is raised; in each case the target's interior and context graphs are unchanged. Given a template with two `cga:constructQuery` values, typed one of the four portal classes, or naming a source that is not a holon, when the registry is validated, then a Violation names the template. Given a template typed a class that the registry states, directly or through a second class, to be an `rdfs:subClassOf` `cga:SealedPortal` or `cga:IconPortal`, when the registry is validated, then a Violation of `cga:PortalTemplateShape` names the template. Given a template typed a class that the registry states, directly or through a second class, to be an `rdfs:subClassOf` `cga:Portal` or `cga:TransformPortal`, when the registry is validated, then `cga:PortalTemplateShape` reports no result on the template. Given a template written by `add_portal_template`, then the offering holon's layer bindings are unchanged and its membrane validation reports no boundary shapes. Given a template written to a graph that its source holon does not register, when the source holon is removed, then no graph holds the template's triples or a `cga:offersTemplate` triple naming it, and the graph's recorded triple count equals its triple count. Given a template whose offering holon registers no boundary, when the offering holon is removed, then `find_portal_templates` does not return the template and no graph holds its triples. Given a template, when `remove_portal_template` is called, then no graph holds a `cga:offersTemplate` triple naming it. Given a `cga:offersTemplate` value that is a literal or names no template, when the registry is validated, then a Violation is reported." ;
+    specl:acceptanceCriterion "Given a template traversed into two different target holons, when both traversals complete, then each target's interior holds the projection and the source holon's boundary graph is unchanged. Given a template that carries a `cga:targetHolon`, when `find_path` is called from its source, then the template is not on the path, and when the registry is validated against `cga-shapes.ttl`, then a Violation is reported. Given a template, when `traverse_portal(template)` is called, then `ValueError` is raised and nothing is injected, and when `remove_portal(template)` is called, then `False` is returned and the template is still found. Given a portal, when `remove_portal_template(portal)` is called, then `False` is returned and the portal is still found. Given a template whose `cga:sourceLayer` is a literal, is `cga:ContextRole`, or has two values, when the registry is validated against `cga-shapes.ttl`, then a Violation is reported. Given a template written by `add_portal_template` with `source_layer` omitted or set to `cga:ProjectionRole`, `cga:InteriorRole`, or `cga:DatasetRole`, when the registry is validated, then no result names the template. Given a declared template, when `add_portal_template` is called again with its IRI, then `ValueError` is raised and the registry and the boundary graph each hold one `cga:constructQuery` for it. Given a portal, when `add_portal_template` is called with its IRI, then `ValueError` is raised, no graph changes, and `find_path` still returns the portal; given a template, when `add_portal` is called with its IRI, then `ValueError` is raised and no graph changes. Given an IRI that another holon's interior states only with a `cga:sourceHolon`, when `add_portal_template` is called with it, then the template is declared and `find_portal_templates` returns it. Given a template typed `cga:SealedPortal` or marked `cga:isTraversable false` in the registry or in the offering holon's boundary that the registry binds, when `traverse_template` is called, then `SealedPortalError` is raised, and given one typed `cga:IconPortal`, then `ValueError` is raised; in each case the target's interior and context graphs are unchanged. Given the same statement only in the boundary `add_portal_template` wrote and the registry does not bind, or in a holon's interior, when `traverse_template` is called, then the template runs. Given a template with two `cga:constructQuery` values, typed one of the four portal classes, or naming a source that is not a holon, when the registry is validated, then a Violation names the template. Given a template typed a class that the registry states, directly or through a second class, to be an `rdfs:subClassOf` `cga:SealedPortal` or `cga:IconPortal`, when the registry is validated, then a Violation of `cga:PortalTemplateShape` names the template. Given a template typed a class that the registry states, directly or through a second class, to be an `rdfs:subClassOf` `cga:Portal` or `cga:TransformPortal`, when the registry is validated, then `cga:PortalTemplateShape` reports no result on the template. Given a template written by `add_portal_template`, then the offering holon's layer bindings are unchanged and its membrane validation reports no boundary shapes. Given a template written to a graph that its source holon does not register, when the source holon is removed, then no graph holds the template's triples or a `cga:offersTemplate` triple naming it, and the graph's recorded triple count equals its triple count. Given a template whose offering holon registers no boundary, when the offering holon is removed, then `find_portal_templates` does not return the template and no graph holds its triples. Given a template, when `remove_portal_template` is called, then no graph holds a `cga:offersTemplate` triple naming it. Given a `cga:offersTemplate` value that is a literal or names no template, when the registry is validated, then a Violation is reported." ;
     specl:verifiedBy spec:test-0aeccef7 ;
     specl:verifiedBy spec:test-c605f36b ;
     specl:verifiedBy spec:test-b1d20f46 .
+
+spec:R4.8 a specl:Requirement ;
+    specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
+    dct:title "The library MUST read the statements about a portal or a portal template…" ;
+    dct:description "The library MUST read the statements about a portal or a portal template, namely its `rdf:type` values, `cga:sourceHolon`, `cga:targetHolon`, `cga:sourceLayer`, `cga:constructQuery`, `rdfs:label`, `cga:servesCapability`, and `cga:isTraversable`, only from the graphs that declare it, when it discovers, counts, lists, walks, checks, or traverses the portal or template. The graphs that declare a portal or template are the registry graph and each graph that the registry binds with `cga:hasBoundary` to one of its owners. The owners of a template are the holons that the registry states offer it with `cga:offersTemplate`. The owners of a portal, and of a template that no holon offers, are the holons that the registry states as its `cga:sourceHolon`, and each holon that a graph the registry binds to that holon with `cga:hasBoundary` states as its `cga:sourceHolon`. A graph that the registry binds to a holon with `cga:hasInterior`, `cga:hasProjection`, or `cga:hasContext` MUST NOT declare a portal or template, whatever other binding it has. The library MUST read the statements of all declaring graphs together: a portal or template is blocked when one of them types it `cga:SealedPortal` or a subclass of it or states for it a `cga:isTraversable` value other than the `xsd:boolean` `true`, and is an icon portal when one of them types it `cga:IconPortal` or a subclass of it. Discovery MUST NOT return, and traversal MUST NOT run, a portal or template that no graph declares. `traverse_portal`, `traverse`, `dry_run`, and `traverse_template` MUST raise `ValueError` and run no query when the declaring graphs state more than one `cga:sourceHolon`, more than one IRI value of `cga:sourceLayer`, or, in two of them, different sets of `cga:constructQuery` values. A type MUST count as a subclass of `cga:Portal`, `cga:SealedPortal`, or `cga:IconPortal` only through an `rdfs:subClassOf` chain that the registry graph or the ontology graph `urn:holonic:ontology:cga` states within that one graph. `update_portal` MUST write each new value to the registry and to every graph that states the portal's `cga:sourceHolon` and `cga:targetHolon` and that the registry does not bind to a holon with `cga:hasInterior`, `cga:hasProjection`, or `cga:hasContext`. The reads of the `cga:PortalTemplate` type by which `traverse_portal`, `remove_portal`, `add_portal`, `add_portal_template`, and discovery tell a template from a portal (R4.7), and the layer bindings that scope a traversal (holonic#116), are not governed by this requirement." ;
+    prov:wasDerivedFrom spec:source-dcc526b3 ;
+    specl:sourceLine "300"^^xsd:integer ;
+    specl:priority "MUST" ;
+    specl:implementationStatus "verified" ;
+    specl:constrains spec:component-585167d8 ;
+    specl:constrains spec:component-a56fdc56 ;
+    specl:constrains spec:component-b58c67cb ;
+    specl:constrains spec:component-250398c7 ;
+    specl:constrains spec:component-67d42ff7 ;
+    specl:constrains spec:component-4e7174b7 ;
+    specl:constrains spec:component-0878f2d1 ;
+    specl:constrains spec:component-f05b489f ;
+    specl:constrains spec:component-5ac60e0a ;
+    specl:constrains spec:component-9a3b1052 ;
+    specl:constrains spec:component-da09c161 ;
+    specl:constrains spec:component-16396f5e ;
+    specl:constrains spec:component-68dd67b4 ;
+    specl:constrains spec:component-2e25b824 ;
+    specl:constrains spec:component-9441f4a3 ;
+    specl:constrains spec:component-28ec10ca ;
+    specl:constrains spec:component-72bfb99a ;
+    specl:constrains spec:component-d6622f19 ;
+    specl:acceptanceCriterion "Given a portal written by `add_portal` into its source's boundary, which the registry binds to the source, and a holon's interior, projection, or context, another holon's boundary, or a graph that the registry binds to no holon, that states for it `cga:sourceLayer cga:DatasetRole`, a second `cga:sourceHolon` or `cga:targetHolon`, a `cga:constructQuery`, `a cga:SealedPortal`, `cga:isTraversable false`, or `cga:servesCapability c`, when the portal is discovered, walked, or traversed, then that statement has no effect. Given such a graph that states a portal's `cga:sourceHolon`, `cga:targetHolon`, and `cga:constructQuery`, when portals are discovered, counted, listed, or walked by `resolve`, then that portal is not returned, counted, listed, or walked, `get_portal` returns None, and `traverse_portal` raises `ValueError`. Given that portal and `a cga:SealedPortal` or `cga:isTraversable false` stated for it in the registry or in its source's bound boundary, when it is discovered, then it is not traversable, `find_path` does not cross it, and `traverse_portal` raises `SealedPortalError`. Given that portal and a second CONSTRUCT query stated in the registry or in the boundary only, when it is traversed, then `ValueError` is raised and the target is unchanged. Given that portal with its query deleted from the boundary, when it is traversed, then the registry's query runs. Given a portal that only the registry states, or only its source's bound boundary, when portals are discovered, then it is returned and traversable. Given a portal written by `add_portal` into a boundary graph the registry does not bind and `cga:isTraversable false` stated there, when it is traversed, then it runs. Given a template offered by one holon, and `cga:isTraversable false` and `cga:sourceLayer cga:DatasetRole` stated for it in the boundary of its source holon, when it is traversed, then neither has effect. Given `traverse_portal(p, inject_into=g)` with `g` a graph the registry binds to no holon, when the CONSTRUCT copies a statement that widens another portal, then that portal's scope is unchanged. Given `update_portal(p, construct_query=q)`, when `p` is traversed, then `q` runs, and a holon's interior that states `p`'s source and target holds no `q`." ;
+    specl:verifiedBy spec:test-6d81de25 ;
+    specl:verifiedBy spec:test-c948e15f ;
+    specl:verifiedBy spec:test-545ee491 ;
+    specl:verifiedBy spec:test-9d0208a8 ;
+    specl:verifiedBy spec:test-94d21493 ;
+    specl:verifiedBy spec:test-2c113cbf ;
+    specl:verifiedBy spec:test-2ad2b385 ;
+    specl:verifiedBy spec:test-fed64b9e ;
+    specl:verifiedBy spec:test-952c5230 .
 
 spec:R5.1 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "Every governed traversal and membrane validation MUST emit a `prov:Activity`…" ;
     dct:description "Every governed traversal and membrane validation MUST emit a `prov:Activity` into the target holon's context graph, including `prov:wasAssociatedWith`, `prov:used`, `prov:generated`, and `prov:startedAtTime`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "301"^^xsd:integer ;
+    specl:sourceLine "317"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-16396f5e ;
@@ -459,7 +497,7 @@ spec:R5.2 a specl:Requirement ;
     dct:title "Graph-to-graph derivation produced by a traversal (target interior derived from…" ;
     dct:description "Graph-to-graph derivation produced by a traversal (target interior derived from source interior) MUST use `prov:wasDerivedFrom` and MUST be distinct from `cga:derivedFrom`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "308"^^xsd:integer ;
+    specl:sourceLine "324"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:verifiedBy spec:test-0b1eb1fe ;
@@ -472,7 +510,7 @@ spec:R5.3 a specl:Requirement ;
     dct:title "`cga:derivedFrom` MUST be reserved for persistent holon-to-holon structural…" ;
     dct:description "`cga:derivedFrom` MUST be reserved for persistent holon-to-holon structural dependency independent of any activity. The two properties coexist; neither replaces the other." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "315"^^xsd:integer ;
+    specl:sourceLine "331"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:verifiedBy spec:test-e68d6e25 ;
@@ -485,7 +523,7 @@ spec:R5.4 a specl:Requirement ;
     dct:title "`HolonSplit` and `HolonMerge` MUST be modeled as `prov:Activity` subclasses…" ;
     dct:description "`HolonSplit` and `HolonMerge` MUST be modeled as `prov:Activity` subclasses with `prov:used` (source holon) and `prov:generated` (resulting holons)." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "323"^^xsd:integer ;
+    specl:sourceLine "339"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:verifiedBy spec:test-984ddc78 ;
@@ -497,7 +535,7 @@ spec:R5.5 a specl:Requirement ;
     dct:title "A traversal activity, by portal or by template, MUST record `prov:used` the…" ;
     dct:description "A traversal activity, by portal or by template, MUST record `prov:used` the specification it followed (the portal or template IRI) as well as the source holon, and MUST record `prov:qualifiedAssociation` to a `prov:Association` whose `prov:agent` is the activity's agent and whose `prov:hadPlan` is the specification. `rollback_traversal` MUST locate the specification through the activity's `prov:used` value that declares `cga:sourceHolon`. An activity names a specification when it has a `prov:qualifiedAssociation` with a `prov:hadPlan`, or a `prov:used` value other than the source holon its target `prov:wasDerivedFrom`. For an activity that names no specification (recorded before 0.9.0) `rollback_traversal` MUST fall back to the direct portal from the source holon to the target, and MUST raise `ValueError` and remove nothing when the portal `find_portal` returns is a blank node. For an activity that names a specification no graph declares with `cga:sourceHolon`, `rollback_traversal` MUST raise `ValueError` naming the activity and the specification, and MUST remove nothing. `collect_audit_trail`, `get_activity`, and `last_traversal` MUST report the source holon as a traversal's source, not the specification." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "330"^^xsd:integer ;
+    specl:sourceLine "346"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-719634f9 ;
@@ -516,7 +554,7 @@ spec:R6.1 a specl:Requirement ;
     dct:title "The `holonic.console_model` module MUST expose dataclasses tuned for JSON…" ;
     dct:description "The `holonic.console_model` module MUST expose dataclasses tuned for JSON serialization over HTTP: `HolonSummary`, `HolonDetail`, `ClassInstanceCount`, `NeighborhoodNode`, `NeighborhoodEdge`, `NeighborhoodGraph`, `PortalSummary`, `PortalDetail`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "342"^^xsd:integer ;
+    specl:sourceLine "358"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-04830ab1 ;
@@ -528,7 +566,7 @@ spec:R6.2 a specl:Requirement ;
     dct:title "`NeighborhoodGraph.to_graphology()` MUST return a dict matching graphology's…" ;
     dct:description "`NeighborhoodGraph.to_graphology()` MUST return a dict matching graphology's JSON shape so sigma.js can consume it without further transformation." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "349"^^xsd:integer ;
+    specl:sourceLine "365"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-64f20ac4 ;
@@ -540,7 +578,7 @@ spec:R6.3 a specl:Requirement ;
     dct:title "`HolonicDataset.list_holons_summary()` MUST return lightweight summaries via a…" ;
     dct:description "`HolonicDataset.list_holons_summary()` MUST return lightweight summaries via a single SPARQL query with no per-holon fan-out." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "356"^^xsd:integer ;
+    specl:sourceLine "372"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-f336986b ;
@@ -553,7 +591,7 @@ spec:R6.4 a specl:Requirement ;
     dct:title "`HolonicDataset.get_holon_detail(iri)` MUST return full layer IRIs plus…" ;
     dct:description "`HolonicDataset.get_holon_detail(iri)` MUST return full layer IRIs plus interior triple count." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "363"^^xsd:integer ;
+    specl:sourceLine "379"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-d96e3687 ;
@@ -566,7 +604,7 @@ spec:R6.5 a specl:Requirement ;
     dct:title "`HolonicDataset.holon_interior_classes(iri)` MUST return `(class_iri, count)`…" ;
     dct:description "`HolonicDataset.holon_interior_classes(iri)` MUST return `(class_iri, count)` pairs computed by SPARQL, not by Python iteration over triples." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "370"^^xsd:integer ;
+    specl:sourceLine "386"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-4ab57a67 ;
@@ -579,7 +617,7 @@ spec:R6.6 a specl:Requirement ;
     dct:title "`HolonicDataset.holon_neighborhood(iri, depth=1)` MUST return a BFS subgraph…" ;
     dct:description "`HolonicDataset.holon_neighborhood(iri, depth=1)` MUST return a BFS subgraph bounded by portal topology, with `depth` clamped to a reasonable maximum to bound runaway traversals." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "377"^^xsd:integer ;
+    specl:sourceLine "393"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-08fb9244 ;
@@ -591,7 +629,7 @@ spec:R6.7 a specl:Requirement ;
     dct:title "`HolonicDataset.portal_traversal_history(iri, limit=50)` MUST return recent…" ;
     dct:description "`HolonicDataset.portal_traversal_history(iri, limit=50)` MUST return recent `prov:Activity` records scoped to the portal, with `limit` clamped to 10,000." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "384"^^xsd:integer ;
+    specl:sourceLine "400"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-e716cd25 ;
@@ -603,7 +641,7 @@ spec:R7.1 a specl:Requirement ;
     dct:title "Projection operations MUST support two modes: CONSTRUCT (result stays as RDF…" ;
     dct:description "Projection operations MUST support two modes: CONSTRUCT (result stays as RDF, storable in the holarchy) and Pythonic (result exits RDF into LPG-shaped dicts for visualization consumers)." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "393"^^xsd:integer ;
+    specl:sourceLine "409"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-48830ea3 ;
@@ -615,7 +653,7 @@ spec:R7.2 a specl:Requirement ;
     dct:title "`project_to_lpg(graph, ...)` MUST support four independent boolean flags…" ;
     dct:description "`project_to_lpg(graph, ...)` MUST support four independent boolean flags controlling the core simplifications: `collapse_types`, `collapse_literals`, `resolve_blanks`, and `resolve_lists`. Each flag governs a distinct transformation (types→node annotations, literals→node attributes, blank nodes inlined as nested attributes, RDF lists resolved to Python lists) and each MUST be toggleable independently of the others." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "400"^^xsd:integer ;
+    specl:sourceLine "416"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-project_to_lpg ;
@@ -627,7 +665,7 @@ spec:R7.3 a specl:Requirement ;
     dct:title "`ProjectionPipeline` MUST compose named steps as a sequence of CONSTRUCT…" ;
     dct:description "`ProjectionPipeline` MUST compose named steps as a sequence of CONSTRUCT queries and Python transforms, with `.apply_to_lpg()` and `.apply_to_graph()` terminal methods." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "407"^^xsd:integer ;
+    specl:sourceLine "423"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-ProjectionPipeline ;
@@ -639,7 +677,7 @@ spec:R7.4 a specl:Requirement ;
     dct:title "`project_holon(iri, store_as=...)` MUST merge all interior graphs, apply the…" ;
     dct:description "`project_holon(iri, store_as=...)` MUST merge all interior graphs, apply the pipeline, and optionally write the result back to a named graph." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "414"^^xsd:integer ;
+    specl:sourceLine "430"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-8b4eec77 ;
@@ -651,7 +689,7 @@ spec:R7.5 a specl:Requirement ;
     dct:title "`project_holarchy()` MUST project the topology (holons as nodes, portals and…" ;
     dct:description "`project_holarchy()` MUST project the topology (holons as nodes, portals and `cga:memberOf` as edges) into an LPG." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "421"^^xsd:integer ;
+    specl:sourceLine "437"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-1d1f6519 ;
@@ -663,7 +701,7 @@ spec:R8.1 a specl:Requirement ;
     dct:title "The default pytest suite MUST pass against `RdflibBackend` with no external…" ;
     dct:description "The default pytest suite MUST pass against `RdflibBackend` with no external services." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "430"^^xsd:integer ;
+    specl:sourceLine "446"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-f14c174e ;
@@ -675,7 +713,7 @@ spec:R8.2 a specl:Requirement ;
     dct:title "Fuseki integration tests, if any, MUST be marked with `@pytest.mark.fuseki` and…" ;
     dct:description "Fuseki integration tests, if any, MUST be marked with `@pytest.mark.fuseki` and skipped when Fuseki is unavailable." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "437"^^xsd:integer ;
+    specl:sourceLine "453"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "in-progress" ;
     specl:constrains spec:component-4e23e950 ;
@@ -688,7 +726,7 @@ spec:R8.3 a specl:Requirement ;
     dct:title "Test fixtures MUST use Turtle loaded via `backend.parse_into()` rather than…" ;
     dct:description "Test fixtures MUST use Turtle loaded via `backend.parse_into()` rather than programmatic rdflib graph construction." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "444"^^xsd:integer ;
+    specl:sourceLine "460"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "in-progress" ;
     specl:constrains spec:component-f14c174e ;
@@ -701,7 +739,7 @@ spec:R8.4 a specl:Requirement ;
     dct:title "The package MUST publish to PyPI under `holonic` and be installable with `pip…" ;
     dct:description "The package MUST publish to PyPI under `holonic` and be installable with `pip install holonic`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "451"^^xsd:integer ;
+    specl:sourceLine "467"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-5d07e7d7 ;
@@ -714,7 +752,7 @@ spec:R8.5 a specl:Requirement ;
     dct:title "Optional extras (`dev`, `docs`, `entailment`, `fuseki`, `lint`, `notebooks`…" ;
     dct:description "Optional extras (`dev`, `docs`, `entailment`, `fuseki`, `lint`, `notebooks`, `test`, `viz`) MUST keep the base install under five seconds on a typical network." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "458"^^xsd:integer ;
+    specl:sourceLine "474"^^xsd:integer ;
     specl:priority "SHOULD" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-b94288b5 ;
@@ -726,7 +764,7 @@ spec:R9.1 a specl:Requirement ;
     dct:title "The registry SHOULD carry graph-level operational metadata per layer graph…" ;
     dct:description "The registry SHOULD carry graph-level operational metadata per layer graph: triple count, last-modified timestamp, and materialized class inventory. `HolonicDataset.refresh_metadata()`, `refresh_all_metadata()`, and `get_graph_metadata()` provide the read/write surface. Shipped with `metadata_updates=\"eager\"|\"off\"` policy." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "469"^^xsd:integer ;
+    specl:sourceLine "485"^^xsd:integer ;
     specl:priority "SHOULD" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-HolonicDataset ;
@@ -740,7 +778,7 @@ spec:R9.2 a specl:Requirement ;
     dct:title "The CGA ontology MUST declare graph-level metadata vocabulary…" ;
     dct:description "The CGA ontology MUST declare graph-level metadata vocabulary (`cga:ClassInstanceCount` class; `cga:tripleCount`, `cga:lastModified`, `cga:refreshedAt`, `cga:inGraph`, `cga:class`, `cga:count`, `cga:holonLastModified` properties)." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "476"^^xsd:integer ;
+    specl:sourceLine "492"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:verifiedBy spec:test-8c528e68 ;
@@ -752,7 +790,7 @@ spec:R9.3 a specl:Requirement ;
     dct:title "The CGA ontology MUST declare graph-category vocabulary so named graphs carry…" ;
     dct:description "The CGA ontology MUST declare graph-category vocabulary so named graphs carry RDF types discoverable via SPARQL. Implemented as the flat+role pattern: `cga:HolonicGraph` class plus `cga:graphRole` object property ranged over `cga:LayerRole` individuals. New individual `cga:RegistryRole` covers the cross-cutting registry graph. See `docs/DECISIONS.md` § D-0.3.4-1." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "485"^^xsd:integer ;
+    specl:sourceLine "501"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-1c7dcf37 ;
@@ -764,7 +802,7 @@ spec:R9.4 a specl:Requirement ;
     dct:title "The library MUST add a `resolve(predicate, from_holon, max_depth, order…" ;
     dct:description "The library MUST add a `resolve(predicate, from_holon, max_depth, order, limit)` method implementing decreasing-priority scope resolution across the holarchy. `HolonicDataset.resolve()` in `holonic.scope`. Two predicate classes shipped: `HasClassInInterior` (uses 0.3.3 class inventory) and `CustomSPARQL` (escape hatch). Three ordering modes: `\"network\"` (default, outbound+inbound portals), `\"reverse-network\"`, `\"containment\"`. Strict BFS topology." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "492"^^xsd:integer ;
+    specl:sourceLine "508"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-334465bd ;
@@ -777,7 +815,7 @@ spec:R9.5 a specl:Requirement ;
     dct:title "The library MUST ship a migration CLI to backfill graph-type declarations for…" ;
     dct:description "The library MUST ship a migration CLI to backfill graph-type declarations for pre-0.3.4 deployments. `holonic-migrate-registry` entry point, idempotent, dry-run by default." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "499"^^xsd:integer ;
+    specl:sourceLine "515"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-abc763e4 ;
@@ -789,7 +827,7 @@ spec:R9.6 a specl:Requirement ;
     dct:title "The library MUST ship a projection plugin system" ;
     dct:description "The library MUST ship a projection plugin system. Projection pipelines are RDF-modeled specs (`cga:ProjectionPipelineSpec`) in the registry graph, carrying an `rdf:List` of `cga:ProjectionPipelineStep` entries. Python transforms are discovered via the `holonic.projections` entry-point group (both first-party and third-party). Pipelines reference transforms by registered name; registration validates name resolution." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "508"^^xsd:integer ;
+    specl:sourceLine "524"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-ef4c2b0e ;
@@ -803,7 +841,7 @@ spec:R9.7 a specl:Requirement ;
     dct:title "The library MUST ship `HolonicDataset.register_pipeline()`…" ;
     dct:description "The library MUST ship `HolonicDataset.register_pipeline()`, `attach_pipeline()`, `list_pipelines()`, `get_pipeline()`, and `run_projection()`. Running a pipeline emits a `prov:Activity` in the target holon's context graph with loose version tracking (`cga:transformVersion`) and host metadata (`cga:runHost`, `cga:runPlatform`, `cga:runPythonVersion`, `cga:runHolonicVersion`). Running with `store_as` refreshes metadata on the output graph per D-0.3.3-5." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "515"^^xsd:integer ;
+    specl:sourceLine "531"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-HolonicDataset ;
@@ -816,7 +854,7 @@ spec:R9.8 a specl:Requirement ;
     dct:title "The backend protocol MUST split into a mandatory core and an optional mixin" ;
     dct:description "The backend protocol MUST split into a mandatory core and an optional mixin. Implemented as `HolonicStore` (Protocol, mandatory) + `AbstractHolonicStore` (ABC, recommended base with hook points for optional methods). Backends declaring only the Protocol surface continue to work via the library's Python-fallback helpers. Optional native methods are dispatched via `hasattr`. The initial optional surface is a single method: `refresh_graph_metadata(graph_iri, registry_iri)`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "524"^^xsd:integer ;
+    specl:sourceLine "540"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-7d00f81c ;
@@ -829,7 +867,7 @@ spec:R9.9 a specl:Requirement ;
     dct:title "The library MUST preserve `GraphBackend` as a deprecated alias through the…" ;
     dct:description "The library MUST preserve `GraphBackend` as a deprecated alias through the 0.4.x series and provide a migration guide (`docs/MIGRATION.md`). Deprecation warnings are suppressible via `HOLONIC_SILENCE_DEPRECATION=1`. Superseded by R9.18 in 0.5.0: the alias was removed as planned." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "531"^^xsd:integer ;
+    specl:sourceLine "547"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-eef96aaf ;
@@ -843,7 +881,7 @@ spec:R9.10 a specl:Requirement ;
     dct:title "The `HolonicDataset` constructor parameter previously named `registry_graph`…" ;
     dct:description "The `HolonicDataset` constructor parameter previously named `registry_graph` MUST be renamed to `registry_iri` for consistency with internal usage. The old name was a deprecated alias through 0.4.x and was removed in 0.5.0 per R9.18." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "538"^^xsd:integer ;
+    specl:sourceLine "554"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-eaf52afc ;
@@ -855,7 +893,7 @@ spec:R9.11 a specl:Requirement ;
     dct:title "The library SHOULD ship a `holonic.generators` module formalizing the existing…" ;
     dct:description "The library SHOULD ship a `holonic.generators` module formalizing the existing `examples/` holarchy generators (company, research lab, random)." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "547"^^xsd:integer ;
+    specl:sourceLine "563"^^xsd:integer ;
     specl:priority "SHOULD" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-f4ee1e35 ;
@@ -867,7 +905,7 @@ spec:R9.12 a specl:Requirement ;
     dct:title "The library SHOULD offer a `metadata_updates=\"lazy\"` mode (dirty tracking with…" ;
     dct:description "The library SHOULD offer a `metadata_updates=\"lazy\"` mode (dirty tracking with `flush_metadata()`) if evidence emerges that eager and off modes leave a practical gap." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "554"^^xsd:integer ;
+    specl:sourceLine "570"^^xsd:integer ;
     specl:priority "SHOULD" ;
     specl:implementationStatus "in-progress" ;
     specl:constrains spec:component-HolonicDataset ;
@@ -880,7 +918,7 @@ spec:R9.13 a specl:Requirement ;
     dct:title "The registry SHOULD optionally aggregate per-holon membrane health for fast…" ;
     dct:description "The registry SHOULD optionally aggregate per-holon membrane health for fast dashboards and scope-resolution health predicates. Semantics and invalidation rules to be decided before implementation." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "561"^^xsd:integer ;
+    specl:sourceLine "577"^^xsd:integer ;
     specl:priority "SHOULD" ;
     specl:implementationStatus "in-progress" ;
     specl:constrains spec:component-5a8380d6 ;
@@ -894,7 +932,7 @@ spec:R9.14 a specl:Requirement ;
     dct:title "The scope resolver SHOULD gain additional predicate classes…" ;
     dct:description "The scope resolver SHOULD gain additional predicate classes (`HasPortalProducing`, `HasShapeFor`, `LabelMatches`) if evidence emerges that `CustomSPARQL` is being used as a workaround for missing first-class predicates." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "568"^^xsd:integer ;
+    specl:sourceLine "584"^^xsd:integer ;
     specl:priority "SHOULD" ;
     specl:implementationStatus "in-progress" ;
     specl:constrains spec:component-334465bd ;
@@ -906,7 +944,7 @@ spec:R9.15 a specl:Requirement ;
     dct:title "The library SHOULD ship a migration pass that synthesizes minimal…" ;
     dct:description "The library SHOULD ship a migration pass that synthesizes minimal `cga:ProjectionPipelineSpec` resources for projection graphs registered before 0.3.5, so historical projections get consistent provenance." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "575"^^xsd:integer ;
+    specl:sourceLine "591"^^xsd:integer ;
     specl:priority "SHOULD" ;
     specl:implementationStatus "in-progress" ;
     specl:constrains spec:component-38f68c68 ;
@@ -918,7 +956,7 @@ spec:R9.16 a specl:Requirement ;
     dct:title "Pipeline steps SHOULD support per-step arguments (e.g" ;
     dct:description "Pipeline steps SHOULD support per-step arguments (e.g. `filter_by_class(class_iri)`) via a `cga:stepArguments` JSON literal or structured argument record." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "582"^^xsd:integer ;
+    specl:sourceLine "598"^^xsd:integer ;
     specl:priority "SHOULD" ;
     specl:implementationStatus "in-progress" ;
     specl:constrains spec:component-ProjectionPipelineStep ;
@@ -931,7 +969,7 @@ spec:R9.17 a specl:Requirement ;
     dct:title "The optional protocol surface SHOULD grow additively during 0.4.x with native…" ;
     dct:description "The optional protocol surface SHOULD grow additively during 0.4.x with native hooks for scope walking, bulk load, and pipeline execution as backend-specific optimization opportunities arise." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "589"^^xsd:integer ;
+    specl:sourceLine "605"^^xsd:integer ;
     specl:priority "SHOULD" ;
     specl:implementationStatus "in-progress" ;
     specl:constrains spec:component-7d00f81c ;
@@ -944,7 +982,7 @@ spec:R9.18 a specl:Requirement ;
     dct:title "In 0.5.0, the `GraphBackend` alias MUST be removed along with the…" ;
     dct:description "In 0.5.0, the `GraphBackend` alias MUST be removed along with the `registry_graph` kwarg and `ds.registry_graph` property." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "596"^^xsd:integer ;
+    specl:sourceLine "612"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-eef96aaf ;
@@ -959,7 +997,7 @@ spec:R9.19 a specl:Requirement ;
     dct:title "The library MUST ship a JupyterLite static build of the example notebooks for…" ;
     dct:description "The library MUST ship a JupyterLite static build of the example notebooks for in-browser exploration without local Python installation. Build integrates with the existing `notebooks/` directory via `scripts/sync_notebooks_to_jlite.py`; output lands in `docs/source/_extra/jupyterlite/` so Sphinx's `html_extra_path` serves it at `/jupyterlite/` alongside the documentation. Notebook 13 (yFiles visualization) is excluded from in-browser execution because yFiles requires a Jupyter server extension that Pyodide cannot provide; the landing notebook `00_start_here.ipynb` documents this constraint." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "605"^^xsd:integer ;
+    specl:sourceLine "621"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-f0c9c1bd ;
@@ -973,9 +1011,9 @@ spec:R9.19 a specl:Requirement ;
 spec:R9.20 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "The library MUST provide `HolonicDataset.remove_holon(iri)` completing the CRUD…" ;
-    dct:description "The library MUST provide `HolonicDataset.remove_holon(iri)` completing the CRUD lifecycle started by `add_holon()`. Cleans up the holon's registry entry, all four layer graphs (interior/boundary/projection/context), graph-typing triples, graph-level metadata records, the per-holon rollup, and cascades to `remove_portal()` for every portal named by an IRI where the holon is source or target. A blank-node portal where the holon is source or target MUST NOT cause the removal of the portal named by the IRI its identifier spells. Child holons that reference the removed holon via `cga:memberOf` are orphaned (their `memberOf` triple is removed) but not themselves deleted. Idempotent — returns `False` for a non-existent IRI rather than raising. Provenance activities stored in the removed holon's own context graph, which include every traversal that targeted it, are deleted with that graph. Provenance activities in other holons' graphs that reference the removed holon are preserved because provenance is immutable history. The layer graphs removed include each graph the holon binds with `cga:hasLayer`. Another holon registers a layer graph when a binding triple (`cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`, or `cga:hasLayer`) with that holon as subject and the graph as object is stated in a named graph the call does not delete, and the registry types that subject `cga:Holon`. A binding triple stated in a layer graph the call deletes MUST NOT keep a layer graph. Layer graphs whose bindings register one another MUST be kept, and which layer graphs are kept MUST NOT depend on the order in which the holon bound them. A layer graph that another holon registers MUST keep its contents, its `cga:HolonicGraph` typing, and its metadata; the removed holon's binding to it and every triple in it whose subject is the removed holon and whose predicate is not in the PROV-O namespace (`http://www.w3.org/ns/prov#`) are deleted. The triples in it whose subject is the removed holon and whose predicate is in the PROV-O namespace MUST be kept. A deleted layer graph's `cga:ClassInstanceCount` records MUST be deleted with its other metadata. A portal or portal template named by an IRI that states its `cga:sourceHolon` in a deleted layer graph, of which the removed holon is neither source nor target, and which the registry does not record the removed holon as offering, MUST keep its triples in every graph other than the deleted layer graphs and the registry; its registry mirror, and the registry's `cga:offersTemplate` triples naming it, MUST be removed unless one graph that is neither the registry nor a layer graph the call deletes states, for a mirror the registry types `cga:PortalTemplate`, that type with its `cga:sourceHolon`, and for any other mirror its `cga:sourceHolon` with its `cga:targetHolon` while no graph other than the layer graphs the call deletes types it `cga:PortalTemplate`. The registry triples about a blank node that states a `cga:sourceHolon` in a deleted layer graph MUST be kept. Which mirrors are removed MUST NOT depend on the order in which the holon bound its layer graphs. A binding triple whose subject the registry does not type `cga:Holon` MUST NOT keep a layer graph. A `cga:graphRole` value of the kept graph that layer registration writes (`cga:InteriorRole`, `cga:BoundaryRole`, `cga:ProjectionRole`, `cga:ContextRole`) MUST be removed when no other holon registers the graph under the predicate of that role; any other `cga:graphRole` value is kept. When `metadata_updates=\"eager\"`, the metadata of each graph that held a removed portal and still exists, and of each kept layer graph from which the call deleted triples about the removed holon, MUST be refreshed. A portal template named by an IRI whose source is the removed holon, or whose IRI the registry records the removed holon as offering through `cga:offersTemplate` and `validate_iri` accepts, MUST be removed from every graph that holds its triples, together with the `cga:offersTemplate` triples naming it, and the metadata of each such graph that still exists MUST be refreshed when `metadata_updates=\"eager\"` (R4.7). When `metadata_updates=\"eager\"`, the registry MUST hold no `cga:tripleCount`, `cga:lastModified`, `cga:refreshedAt`, or `cga:ClassInstanceCount` record of a graph that held a removed portal or portal template, holds no triple after the call, and is bound as a layer by no registered holon. A graph that the call leaves with no triple and that a registered holon still binds keeps its metadata, refreshed." ;
+    dct:description "The library MUST provide `HolonicDataset.remove_holon(iri)` completing the CRUD lifecycle started by `add_holon()`. Cleans up the holon's registry entry, all four layer graphs (interior/boundary/projection/context), graph-typing triples, graph-level metadata records, the per-holon rollup, and cascades to `remove_portal()` for every portal named by an IRI where the holon is source or target. A blank-node portal where the holon is source or target MUST NOT cause the removal of the portal named by the IRI its identifier spells. Child holons that reference the removed holon via `cga:memberOf` are orphaned (their `memberOf` triple is removed) but not themselves deleted. Idempotent — returns `False` for a non-existent IRI rather than raising. Provenance activities stored in the removed holon's own context graph, which include every traversal that targeted it, are deleted with that graph. Provenance activities in other holons' graphs that reference the removed holon are preserved because provenance is immutable history. The layer graphs removed include each graph the holon binds with `cga:hasLayer`. Another holon registers a layer graph when a binding triple (`cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`, or `cga:hasLayer`) with that holon as subject and the graph as object is stated in a named graph the call does not delete, and the registry types that subject `cga:Holon`. A binding triple stated in a layer graph the call deletes MUST NOT keep a layer graph. Layer graphs whose bindings register one another MUST be kept, and which layer graphs are kept MUST NOT depend on the order in which the holon bound them. A layer graph that another holon registers MUST keep its contents, its `cga:HolonicGraph` typing, and its metadata; the removed holon's binding to it and every triple in it whose subject is the removed holon and whose predicate is not in the PROV-O namespace (`http://www.w3.org/ns/prov#`) are deleted. The triples in it whose subject is the removed holon and whose predicate is in the PROV-O namespace MUST be kept. A deleted layer graph's `cga:ClassInstanceCount` records MUST be deleted with its other metadata. A portal or portal template named by an IRI that states its `cga:sourceHolon` in a deleted layer graph, of which the removed holon is neither source nor target, and which the registry does not record the removed holon as offering, MUST keep its triples in every graph other than the deleted layer graphs and the registry; its registry mirror, and the registry's `cga:offersTemplate` triples naming it, MUST be removed unless one graph that is neither the registry, nor a layer graph the call deletes, nor a graph the registry binds to a holon with `cga:hasInterior`, `cga:hasProjection`, or `cga:hasContext` states, for a mirror the registry types `cga:PortalTemplate`, that type with its `cga:sourceHolon`, and for any other mirror its `cga:sourceHolon` with its `cga:targetHolon` while no graph other than the layer graphs the call deletes types it `cga:PortalTemplate`. The registry triples about a blank node that states a `cga:sourceHolon` in a deleted layer graph MUST be kept. Which mirrors are removed MUST NOT depend on the order in which the holon bound its layer graphs. A binding triple whose subject the registry does not type `cga:Holon` MUST NOT keep a layer graph. A `cga:graphRole` value of the kept graph that layer registration writes (`cga:InteriorRole`, `cga:BoundaryRole`, `cga:ProjectionRole`, `cga:ContextRole`) MUST be removed when no other holon registers the graph under the predicate of that role; any other `cga:graphRole` value is kept. When `metadata_updates=\"eager\"`, the metadata of each graph that held a removed portal and still exists, and of each kept layer graph from which the call deleted triples about the removed holon, MUST be refreshed. A portal template named by an IRI whose source is the removed holon, or whose IRI the registry records the removed holon as offering through `cga:offersTemplate` and `validate_iri` accepts, MUST be removed from every graph that holds its triples, together with the `cga:offersTemplate` triples naming it, and the metadata of each such graph that still exists MUST be refreshed when `metadata_updates=\"eager\"` (R4.7). When `metadata_updates=\"eager\"`, the registry MUST hold no `cga:tripleCount`, `cga:lastModified`, `cga:refreshedAt`, or `cga:ClassInstanceCount` record of a graph that held a removed portal or portal template, holds no triple after the call, and is bound as a layer by no registered holon. A graph that the call leaves with no triple and that a registered holon still binds keeps its metadata, refreshed." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "614"^^xsd:integer ;
+    specl:sourceLine "630"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-c8573464 ;
@@ -1010,7 +1048,7 @@ spec:R9.21 a specl:Requirement ;
     dct:title "The library MUST provide `HolonicDataset.remove_portal(portal_iri)` completing…" ;
     dct:description "The library MUST provide `HolonicDataset.remove_portal(portal_iri)` completing the CRUD lifecycle started by `add_portal()`. Removes all triples with `portal_iri` as subject from every graph containing them (typically the source holon's boundary graph and the registry mirror). The boundary graph itself is preserved — sibling portals and SHACL shapes in the same graph are unaffected. Idempotent — returns `False` for a non-existent portal IRI rather than raising. Metadata refresh fires per affected graph when `metadata_updates=\"eager\"`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "640"^^xsd:integer ;
+    specl:sourceLine "656"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-61d6e316 ;
@@ -1023,7 +1061,7 @@ spec:R9.22 a specl:Requirement ;
     dct:title "The `add_portal()` method MUST support creation of all portal subtypes declared…" ;
     dct:description "The `add_portal()` method MUST support creation of all portal subtypes declared in the CGA ontology (`cga:TransformPortal`, `cga:IconPortal`, `cga:SealedPortal`) as well as downstream subclasses via three additive parameters: `construct_query` is optional (default `None`); `portal_type` is a customizable RDF type (default `\"cga:TransformPortal\"`); `extra_ttl` accepts additional Turtle triples for predicates carried by downstream portal subclasses. All existing positional calls continue to work unchanged. Portal discovery (`find_portals_from/to/direct`) MUST match any portal subtype — the pre-0.4.2 hardcoded filter on `cga:TransformPortal` is relaxed because the `cga:sourceHolon` + `cga:targetHolon` predicate pair uniquely identifies a portal regardless of its specific subtype. Discovery queries use `SELECT DISTINCT` to deduplicate results across the boundary graph and registry mirror. The CGA ontology ships `cga:IconPortal` (previously undeclared) and SHACL shapes (`cga:IconPortalShape`, `cga:SealedPortalShape`) that warn when these subtypes carry `cga:constructQuery`; `cga:TransformPortalShape` continues to require exactly one `cga:constructQuery`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "647"^^xsd:integer ;
+    specl:sourceLine "663"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-b0376446 ;
@@ -1042,7 +1080,7 @@ spec:R9.23 a specl:Requirement ;
     dct:title "Portal discovery queries MUST return the portal's RDF type (excluding base…" ;
     dct:description "Portal discovery queries MUST return the portal's RDF type (excluding base `cga:Portal`) as a `portal_type` field on `PortalInfo`, `PortalSummary`, and `PortalDetail`. All five discovery SPARQL queries include `OPTIONAL { ?portal a ?portalType . FILTER(?portalType != cga:Portal) }`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "656"^^xsd:integer ;
+    specl:sourceLine "672"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-8cc28144 ;
@@ -1056,9 +1094,9 @@ spec:R9.23 a specl:Requirement ;
 spec:R9.24 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "`traverse_portal()` MUST check the portal's RDF type and `cga:isTraversable`…" ;
-    dct:description "`traverse_portal()` MUST check the portal's RDF type and `cga:isTraversable` before executing the CONSTRUCT query. If the portal is typed `cga:SealedPortal` or a subclass of it, or declares in any graph a `cga:isTraversable` value other than the `xsd:boolean` `true`, it MUST raise `SealedPortalError` (a `ValueError` subclass) regardless of whether the portal carries a `constructQuery`. The `xsd:boolean` `true` is a literal of datatype `xsd:boolean` whose lexical form is `true` or `1`. A portal with no `cga:isTraversable` value is not blocked by it. Every reader of `cga:isTraversable` MUST make this decision in its query from the value's datatype and lexical form as the store holds them, on the rdflib and the Fuseki backend, and with bindings passed to the store or written into the query text. If the portal is typed `cga:IconPortal` or a subclass of it, it MUST return an empty projection, and `traverse()` MUST NOT inject into the target, register an interior on it, or record a traversal activity. Membrane validation and its record are not affected: with `validate=True` and an `agent_iri`, `traverse()` records the validation activity in the target's context graph and registers that graph as `cga:hasContext`. A subclass is recognized as R4.5 states. Where several direct portals join the source and target, `traverse()` and `dry_run()` MUST use one that is neither sealed, nor declares such a value, nor is a blank node, and raise `SealedPortalError` only when every direct portal is blocked. When no direct portal is traversable and the portal `find_portal` returns is a blank node, `traverse()` and `dry_run()` MUST raise `ValueError` and MUST NOT run any portal. `cga-shapes.ttl` MUST report a Violation for a `cga:isTraversable` value that is not an `xsd:boolean`. `add_portal` and `add_portal_template` MUST raise `ValueError` and write nothing when the Turtle they would write states `cga:isTraversable`, for any subject, with a value that is not an `xsd:boolean` literal with a valid lexical form. `bulk_load` MUST raise `ValueError` at a portal whose Turtle states such a value and MUST NOT write that portal or the items after it; the holons and the earlier portals of the call stay written (holonic#98)." ;
+    dct:description "`traverse_portal()` MUST check the portal's RDF type and `cga:isTraversable` before executing the CONSTRUCT query. If the portal is typed `cga:SealedPortal` or a subclass of it, or declares, in a graph that declares the portal (R4.8), a `cga:isTraversable` value other than the `xsd:boolean` `true`, it MUST raise `SealedPortalError` (a `ValueError` subclass) regardless of whether the portal carries a `constructQuery`. The `xsd:boolean` `true` is a literal of datatype `xsd:boolean` whose lexical form is `true` or `1`. A portal with no `cga:isTraversable` value is not blocked by it. Every reader of `cga:isTraversable` MUST make this decision in its query from the value's datatype and lexical form as the store holds them, on the rdflib and the Fuseki backend, and with bindings passed to the store or written into the query text. If the portal is typed `cga:IconPortal` or a subclass of it, it MUST return an empty projection, and `traverse()` MUST NOT inject into the target, register an interior on it, or record a traversal activity. Membrane validation and its record are not affected: with `validate=True` and an `agent_iri`, `traverse()` records the validation activity in the target's context graph and registers that graph as `cga:hasContext`. A subclass is recognized as R4.5 states. Where several direct portals join the source and target, `traverse()` and `dry_run()` MUST use one that is neither sealed, nor declares such a value, nor is a blank node, and raise `SealedPortalError` only when every direct portal is blocked. When no direct portal is traversable and the portal `find_portal` returns is a blank node, `traverse()` and `dry_run()` MUST raise `ValueError` and MUST NOT run any portal. `cga-shapes.ttl` MUST report a Violation for a `cga:isTraversable` value that is not an `xsd:boolean`. `add_portal` and `add_portal_template` MUST raise `ValueError` and write nothing when the Turtle they would write states `cga:isTraversable`, for any subject, with a value that is not an `xsd:boolean` literal with a valid lexical form. `bulk_load` MUST raise `ValueError` at a portal whose Turtle states such a value and MUST NOT write that portal or the items after it; the holons and the earlier portals of the call stay written (holonic#98)." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "663"^^xsd:integer ;
+    specl:sourceLine "679"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-ec19ae50 ;
@@ -1091,7 +1129,7 @@ spec:R9.25 a specl:Requirement ;
     dct:title "`traverse()` MUST register the target interior graph as `cga:hasInterior` after…" ;
     dct:description "`traverse()` MUST register the target interior graph as `cga:hasInterior` after injection. It MUST look up existing registered interiors first and inject into the first one found; if none exist, it falls back to the `{target_iri}/interior` convention name. This ensures `validate_membrane()` can see the injected data." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "680"^^xsd:integer ;
+    specl:sourceLine "696"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-040f5fe0 ;
@@ -1103,7 +1141,7 @@ spec:R9.26 a specl:Requirement ;
     dct:title "`get_holon()` MUST use a direct filtered SPARQL query (O(1) in holarchy size)…" ;
     dct:description "`get_holon()` MUST use a direct filtered SPARQL query (O(1) in holarchy size) rather than scanning all holons via `iter_holons()`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "687"^^xsd:integer ;
+    specl:sourceLine "703"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-4a33892f ;
@@ -1115,7 +1153,7 @@ spec:R9.27 a specl:Requirement ;
     dct:title "`validate_all()` MUST validate membranes for all holons and return `dict[str…" ;
     dct:description "`validate_all()` MUST validate membranes for all holons and return `dict[str, MembraneResult]`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "694"^^xsd:integer ;
+    specl:sourceLine "710"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-427abfc7 ;
@@ -1127,7 +1165,7 @@ spec:R9.28 a specl:Requirement ;
     dct:title "`traverse()` MUST accept `fail_on_breach: bool = False`" ;
     dct:description "`traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST roll back injected triples and raise `MembraneBreachError`. Rollback restores a pre-injection snapshot of the target interior." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "701"^^xsd:integer ;
+    specl:sourceLine "717"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-040f5fe0 ;
@@ -1139,7 +1177,7 @@ spec:R9.29 a specl:Requirement ;
     dct:title "`update_portal()` MUST update portal properties in-place without requiring…" ;
     dct:description "`update_portal()` MUST update portal properties in-place without requiring remove+add. Uses per-graph SPARQL DELETE for old values and Turtle parse for new values." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "708"^^xsd:integer ;
+    specl:sourceLine "724"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-7ce1c168 ;
@@ -1151,7 +1189,7 @@ spec:R9.30 a specl:Requirement ;
     dct:title "`traverse_path()` MUST execute multi-hop traversals by calling `find_path()`…" ;
     dct:description "`traverse_path()` MUST execute multi-hop traversals by calling `find_path()` and then traversing each portal of the returned path in order, with the behavior of `traverse()` for that portal. It MUST NOT resolve a hop to another portal between the same two holons. It MUST pass `capability` to `find_path()` and `unscoped_portals_allowed` to the traversal of each hop. Raises `ValueError` if no path exists. Records provenance per hop when `agent_iri` is provided." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "715"^^xsd:integer ;
+    specl:sourceLine "731"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-fba03f4f ;
@@ -1167,7 +1205,7 @@ spec:R9.31 a specl:Requirement ;
     dct:title "`dry_run()` MUST simulate a traversal without mutating state" ;
     dct:description "`dry_run()` MUST simulate a traversal without mutating state. Runs the CONSTRUCT, merges with existing interiors in memory, validates against boundary shapes, and returns `(projected_graph, membrane_result)`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "726"^^xsd:integer ;
+    specl:sourceLine "742"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-21773f6b ;
@@ -1179,7 +1217,7 @@ spec:R9.32 a specl:Requirement ;
     dct:title "`last_traversal(holon_iri)` MUST return the most recent `TraversalRecord`…" ;
     dct:description "`last_traversal(holon_iri)` MUST return the most recent `TraversalRecord` targeting a holon. `derivation_chain(holon_iri)` MUST walk `prov:wasDerivedFrom` to return upstream holon IRIs." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "733"^^xsd:integer ;
+    specl:sourceLine "749"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-d0a306e4 ;
@@ -1192,7 +1230,7 @@ spec:R9.33 a specl:Requirement ;
     dct:title "`compose(holon_iris)` MUST union interior graphs across multiple holons into a…" ;
     dct:description "`compose(holon_iris)` MUST union interior graphs across multiple holons into a single `rdflib.Graph`. Accepts optional `layers` parameter for specifying which layer types to include." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "740"^^xsd:integer ;
+    specl:sourceLine "756"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-5405f70e ;
@@ -1204,7 +1242,7 @@ spec:R9.34 a specl:Requirement ;
     dct:title "`rollback_traversal(activity_iri)` MUST undo a traversal by re-running the…" ;
     dct:description "`rollback_traversal(activity_iri)` MUST undo a traversal by re-running the CONSTRUCT of the portal or portal template the activity used (R5.5) and removing the projected triples from the target interior. Returns the number of triples removed." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "747"^^xsd:integer ;
+    specl:sourceLine "763"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-e00e5d25 ;
@@ -1217,7 +1255,7 @@ spec:R9.35 a specl:Requirement ;
     dct:title "`traverse_portal()` MUST support source layer scoping" ;
     dct:description "`traverse_portal()` MUST support source layer scoping. When a portal declares `cga:sourceLayer cga:ProjectionRole`, the CONSTRUCT runs against projection graphs only. When no `sourceLayer` is declared but the source holon has projection graphs, the CONSTRUCT defaults to projection scope. Portals can force full-dataset access via `cga:sourceLayer cga:DatasetRole`; `cga:sourceLayer cga:InteriorRole` scopes the CONSTRUCT to the source's interior graphs. Only these three IRIs select a scope. Any other value, including a literal that spells one of them, MUST scope the CONSTRUCT as if no `sourceLayer` were declared. `traverse_template()` MUST apply the same rule." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "755"^^xsd:integer ;
+    specl:sourceLine "771"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-ec19ae50 ;
@@ -1231,7 +1269,7 @@ spec:R9.36 a specl:Requirement ;
     dct:title "`traverse()` MUST compute a SHA-256 hash of the projected graph and compare…" ;
     dct:description "`traverse()` MUST compute a SHA-256 hash of the projected graph and compare against a stored hash (`cga:lastProjectionHash`) in the target's context graph. When hashes match, injection is skipped and the traversal is recorded as a no-op. Hash tracking is active only when `agent_iri` is provided." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "763"^^xsd:integer ;
+    specl:sourceLine "779"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-040f5fe0 ;
@@ -1243,7 +1281,7 @@ spec:R9.37 a specl:Requirement ;
     dct:title "`freshness(holon_iri)` MUST return a `timedelta` since the most recent traversal" ;
     dct:description "`freshness(holon_iri)` MUST return a `timedelta` since the most recent traversal. `is_stale(holon_iri, max_age)` MUST return True when freshness exceeds the threshold. `stale_holons(max_age)` MUST return all holons exceeding the threshold." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "770"^^xsd:integer ;
+    specl:sourceLine "786"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-600de738 ;
@@ -1257,7 +1295,7 @@ spec:R9.38 a specl:Requirement ;
     dct:title "`collect_audit_trail()` MUST accept optional `limit`, `offset`, `since`, and…" ;
     dct:description "`collect_audit_trail()` MUST accept optional `limit`, `offset`, `since`, and `kind` parameters for SPARQL-level pagination. Filtering is pushed to the SPARQL engine via `ORDER BY DESC(?timestamp) LIMIT/OFFSET` and `FILTER(?timestamp > ...)`. Calling with no arguments returns the full trail (backward compatible)." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "779"^^xsd:integer ;
+    specl:sourceLine "795"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-2e186a14 ;
@@ -1269,7 +1307,7 @@ spec:R9.39 a specl:Requirement ;
     dct:title "`get_activity(activity_iri)` MUST return a `TraversalRecord` or…" ;
     dct:description "`get_activity(activity_iri)` MUST return a `TraversalRecord` or `ValidationRecord` for a single provenance activity, or None if not found. Single SPARQL query per attempt." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "786"^^xsd:integer ;
+    specl:sourceLine "802"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-d798f0d0 ;
@@ -1281,7 +1319,7 @@ spec:R9.40 a specl:Requirement ;
     dct:title "`classify_sparql(query)` MUST return the SPARQL form (`'select'`, `'ask'`…" ;
     dct:description "`classify_sparql(query)` MUST return the SPARQL form (`'select'`, `'ask'`, `'construct'`, `'describe'`, `'update'`) by stripping comments and string literals before keyword matching. Raises `ValueError` for unclassifiable queries." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "793"^^xsd:integer ;
+    specl:sourceLine "809"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-06af4b4f ;
@@ -1293,7 +1331,7 @@ spec:R9.41 a specl:Requirement ;
     dct:title "`validate_iri(iri)` MUST be a public entry point to the library's IRI validation" ;
     dct:description "`validate_iri(iri)` MUST be a public entry point to the library's IRI validation. Raises `ValueError` for empty strings or characters unsafe in Turtle/SPARQL contexts." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "800"^^xsd:integer ;
+    specl:sourceLine "816"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-9a46116d ;
@@ -1307,7 +1345,7 @@ spec:R9.42 a specl:Requirement ;
     dct:title "`holarchy_summary(max_age=, recent_limit=)` MUST return a `HolarchySummary`…" ;
     dct:description "`holarchy_summary(max_age=, recent_limit=)` MUST return a `HolarchySummary` dataclass aggregating holon count, portal count, root count, health distribution, staleness count, and recent activities." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "808"^^xsd:integer ;
+    specl:sourceLine "824"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-1d0c8a76 ;
@@ -1320,7 +1358,7 @@ spec:R9.43 a specl:Requirement ;
     dct:title "`on_traversal(callback)` and `on_validation(callback)` MUST register callbacks…" ;
     dct:description "`on_traversal(callback)` and `on_validation(callback)` MUST register callbacks that fire synchronously after each `traverse()` or `validate_membrane()`. Callbacks receive the relevant arguments (source, target, projected, membrane_result for traversal; holon_iri, result for validation)." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "815"^^xsd:integer ;
+    specl:sourceLine "831"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-45e471a0 ;
@@ -1335,7 +1373,7 @@ spec:R9.44 a specl:Requirement ;
     dct:title "`MembraneResult.shape_violations` MUST carry a `list[ShapeViolation]` populated…" ;
     dct:description "`MembraneResult.shape_violations` MUST carry a `list[ShapeViolation]` populated from the pyshacl report graph. `ShapeViolation` has fields: `shape_iri`, `focus_node`, `path`, `value`, `message`, `severity`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "822"^^xsd:integer ;
+    specl:sourceLine "838"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:verifiedBy spec:test-866539d7 ;
@@ -1347,9 +1385,9 @@ spec:R9.44 a specl:Requirement ;
 spec:R9.45 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "The library MUST provide `HolonicDataset.remove_layer(holon_iri, graph_iri)`…" ;
-    dct:description "The library MUST provide `HolonicDataset.remove_layer(holon_iri, graph_iri)`, which removes every `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`, and `cga:hasLayer` binding from the holon to the graph in the registry and keeps the holon. Another holon binds the graph by the rule R9.20 states for `remove_holon`. When no other holon binds the graph, the graph MUST be deleted with its registry typing, its metadata, and its `cga:ClassInstanceCount` records, and the method MUST return `True`. The registry mirror of a portal or portal template named by an IRI that states its `cga:sourceHolon` in the deleted graph, and the registry's `cga:offersTemplate` triples naming it, MUST be removed, by the rule R9.20 states for the layer graphs `remove_holon` deletes, unless one graph other than the registry and the deleted graph states, for a mirror the registry types `cga:PortalTemplate`, that type with its `cga:sourceHolon`, and for any other mirror its `cga:sourceHolon` with its `cga:targetHolon` while no graph other than the deleted graph types it `cga:PortalTemplate`; the portal's or template's triples in every other graph MUST be kept. When another holon binds the graph, the graph MUST keep its contents other than the triples whose subject is `holon_iri` and whose predicate is not in the PROV-O namespace (`http://www.w3.org/ns/prov#`), including the portals declared in it, and the method MUST return `False`. The triples in it whose subject is `holon_iri` and whose predicate is in the PROV-O namespace MUST be kept. A `cga:graphRole` value of the kept graph that layer registration writes MUST be removed when no other holon binds the graph under the predicate of that role. The method MUST raise `ValueError` and change nothing when the registry holds no layer binding from the holon to the graph, and when `graph_iri` is the registry graph or one of the ontology graphs `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes`, whichever writer bound it. It MUST NOT record provenance. When `metadata_updates=\"eager\"`, the metadata of the registry and of a kept graph from which the call deleted triples about the holon MUST be refreshed." ;
+    dct:description "The library MUST provide `HolonicDataset.remove_layer(holon_iri, graph_iri)`, which removes every `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, `cga:hasContext`, and `cga:hasLayer` binding from the holon to the graph in the registry and keeps the holon. Another holon binds the graph by the rule R9.20 states for `remove_holon`. When no other holon binds the graph, the graph MUST be deleted with its registry typing, its metadata, and its `cga:ClassInstanceCount` records, and the method MUST return `True`. The registry mirror of a portal or portal template named by an IRI that states its `cga:sourceHolon` in the deleted graph, and the registry's `cga:offersTemplate` triples naming it, MUST be removed, by the rule R9.20 states for the layer graphs `remove_holon` deletes, unless one graph other than the registry, the deleted graph, and the graphs the registry binds to a holon with `cga:hasInterior`, `cga:hasProjection`, or `cga:hasContext` states, for a mirror the registry types `cga:PortalTemplate`, that type with its `cga:sourceHolon`, and for any other mirror its `cga:sourceHolon` with its `cga:targetHolon` while no graph other than the deleted graph types it `cga:PortalTemplate`; the portal's or template's triples in every other graph MUST be kept. When another holon binds the graph, the graph MUST keep its contents other than the triples whose subject is `holon_iri` and whose predicate is not in the PROV-O namespace (`http://www.w3.org/ns/prov#`), including the portals declared in it, and the method MUST return `False`. The triples in it whose subject is `holon_iri` and whose predicate is in the PROV-O namespace MUST be kept. A `cga:graphRole` value of the kept graph that layer registration writes MUST be removed when no other holon binds the graph under the predicate of that role. The method MUST raise `ValueError` and change nothing when the registry holds no layer binding from the holon to the graph, and when `graph_iri` is the registry graph or one of the ontology graphs `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes`, whichever writer bound it. It MUST NOT record provenance. When `metadata_updates=\"eager\"`, the metadata of the registry and of a kept graph from which the call deleted triples about the holon MUST be refreshed." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "831"^^xsd:integer ;
+    specl:sourceLine "847"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-9710af10 ;
@@ -1372,7 +1410,7 @@ spec:R9.46 a specl:Requirement ;
     dct:title "The library MUST provide `HolonicDataset.register_layer(holon_iri, graph_iri…" ;
     dct:description "The library MUST provide `HolonicDataset.register_layer(holon_iri, graph_iri, role)`, which registers a named graph as a layer of a holon without writing to the graph. `role` MUST be one of `\"interior\"`, `\"boundary\"`, `\"projection\"`, and `\"context\"`. The method MUST write to the registry the binding `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, or `cga:hasContext` from the holon to the graph, the graph's `cga:HolonicGraph` typing, and its `cga:graphRole`, as the layer writer for the role does, and MUST return `graph_iri`. The graph MUST hold the same triples after the call as before. The method MUST register a graph that holds no triples or that the store does not hold. A second call with the same arguments MUST leave the registry's binding and typing triples and the graph unchanged. The method MUST raise `ValueError` and write nothing when `role` is not one of the four strings, when either IRI is invalid, or when `graph_iri` is the registry graph or one of the ontology graphs `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes`. `remove_holon` and `remove_layer` MUST release a graph registered by this method by the rules R9.20 and R9.45 state. When `metadata_updates=\"eager\"`, the metadata of the graph MUST be refreshed." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "843"^^xsd:integer ;
+    specl:sourceLine "859"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-4c8a3b8f ;
@@ -1389,7 +1427,7 @@ spec:US1 a specl:UserStory ;
     dct:title "As a knowledge engineer, I create a holon, add interior data from multiple…" ;
     dct:description "As a knowledge engineer, I create a holon, add interior data from multiple sources into named sub-graphs, declare boundary shapes, and validate the membrane — all from a single `HolonicDataset` instance against in-memory rdflib." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "858"^^xsd:integer ;
+    specl:sourceLine "874"^^xsd:integer ;
     specl:role spec:P1 ;
     specl:benefit "I can enforce structural contracts on holon interior data without standing up external infrastructure" ;
     specl:acceptanceCriterion "Given HolonicDataset() with an in-memory backend, when I create a holon with two interiors and a boundary shape and call validate_membrane, then I receive a MembraneResult with health and violation details." .
@@ -1399,7 +1437,7 @@ spec:US2 a specl:UserStory ;
     dct:title "As a systems integrator, I register a portal between two holons with a…" ;
     dct:description "As a systems integrator, I register a portal between two holons with a CONSTRUCT query that translates one vocabulary to another, traverse it, and see the target interior populated only when the membrane validates." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "863"^^xsd:integer ;
+    specl:sourceLine "879"^^xsd:integer ;
     specl:role spec:P2 ;
     specl:benefit "vocabulary translation between holons is governed rather than ad-hoc" ;
     specl:acceptanceCriterion "Given a source holon with CCO-shaped data and a target holon with Schema.org boundary shapes, when I register a CONSTRUCT portal and call traverse(source, target, validate=True), then Schema.org triples appear in the target only if validation passes." .
@@ -1409,7 +1447,7 @@ spec:US3 a specl:UserStory ;
     dct:title "As an operator-tool builder, I use `list_holons_summary()`…" ;
     dct:description "As an operator-tool builder, I use `list_holons_summary()`, `holon_neighborhood(iri, depth=2)`, and `to_graphology()` to render a sigma.js graph of the holarchy in a web console without any custom SPARQL." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "868"^^xsd:integer ;
+    specl:sourceLine "884"^^xsd:integer ;
     specl:role spec:P3 ;
     specl:benefit "I can ship a working web console without writing SPARQL in my frontend code" ;
     specl:acceptanceCriterion "Given a populated holarchy, when I call list_holons_summary() and holon_neighborhood(iri, depth=2).to_graphology(), then the returned dicts deserialize to JSON suitable for direct sigma.js consumption." .
@@ -1419,7 +1457,7 @@ spec:US4 a specl:UserStory ;
     dct:title "As a platform engineer, I deploy against Fuseki with bearer-token auth by…" ;
     dct:description "As a platform engineer, I deploy against Fuseki with bearer-token auth by passing `extra_headers={\"Authorization\": \"Bearer ...\"}` to `FusekiBackend` and the library transparently authenticates every SPARQL request." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "873"^^xsd:integer ;
+    specl:sourceLine "889"^^xsd:integer ;
     specl:role spec:P4 ;
     specl:benefit "secrets-based authentication flows through to the SPARQL endpoint without library modifications" ;
     specl:acceptanceCriterion "Given FusekiBackend(url, dataset=ds, extra_headers={\"Authorization\": \"Bearer x\"}), when any SPARQL request is issued, then the Authorization header reaches the server unchanged." .
@@ -1429,7 +1467,7 @@ spec:US5 a specl:UserStory ;
     dct:title "As an agent author, I use portal traversal as an agentic memory write path…" ;
     dct:description "As an agent author, I use portal traversal as an agentic memory write path: each agent turn runs through a portal with SHACL shape validation, and every turn produces a PROV-O record linking agent, input, output, and activity time." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "878"^^xsd:integer ;
+    specl:sourceLine "894"^^xsd:integer ;
     specl:role spec:P5 ;
     specl:benefit "agent memory writes are validated and auditable end-to-end" ;
     specl:acceptanceCriterion "Given an agent iterating through a governed portal with validate=True, when a turn completes, then the context graph contains a prov:Activity with prov:wasAssociatedWith the agent, prov:used the input, prov:generated the output, and prov:startedAtTime the turn timestamp." .
@@ -1439,7 +1477,7 @@ spec:US6 a specl:UserStory ;
     dct:title "As a data steward, I query the context graph across all holons in a holarchy…" ;
     dct:description "As a data steward, I query the context graph across all holons in a holarchy and receive an audit trail of traversals with membrane health, agent attribution, and timestamps." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "883"^^xsd:integer ;
+    specl:sourceLine "899"^^xsd:integer ;
     specl:role spec:P6 ;
     specl:benefit "I can produce a complete activity record for compliance review" ;
     specl:acceptanceCriterion "Given a holarchy with traversal history, when I run a SPARQL query over the union of context graphs, then I receive activity, agent, input, output, timestamp, and membrane health for every governed operation." .
@@ -1449,7 +1487,7 @@ spec:US7 a specl:UserStory ;
     dct:title "As a spec author, I translate this SPEC to Turtle via `specl-translate`…" ;
     dct:description "As a spec author, I translate this SPEC to Turtle via `specl-translate`, validate it against the shipped SHACL shapes, and publish a maturity badge in the README." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "888"^^xsd:integer ;
+    specl:sourceLine "904"^^xsd:integer ;
     specl:role spec:P7 ;
     specl:benefit "spec quality is machine-measurable and visible to external consumers" ;
     specl:acceptanceCriterion "Given docs/SPEC.md, when specl-translate and specl-validate score are run, then a maturity percentage and SVG badge artifact are produced and the spec's structural integrity is asserted by SHACL." .
@@ -1459,7 +1497,7 @@ spec:OQ1 a specl:OpenIssue ;
     dct:title "Registry-graph typing vs holon-graph-as-holon" ;
     dct:description "Registry-graph typing vs holon-graph-as-holon. If typed graphs (R9.1) are adopted, should the registry graph itself be typed as `cga:RegistryGraph`, and should it be modeled as the interior of a `RegistryHolon`? Bootstrapping implications unresolved." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "950"^^xsd:integer ;
+    specl:sourceLine "966"^^xsd:integer ;
     specl:owner spec:AG1 ;
     specl:recommendation "Type the registry graph explicitly as cga:RegistryRole (shipped in 0.3.4); defer the registry-as-holon question until after R9.1 ships." ;
     specl:resolutionStatus "resolved" .
@@ -1469,7 +1507,7 @@ spec:OQ2 a specl:OpenIssue ;
     dct:title "Subclass vs flat+roles for graph categories" ;
     dct:description "Subclass vs flat+roles for graph categories. `cga:InteriorGraph rdfs:subClassOf cga:HolonicGraph` versus `?g a cga:HolonicGraph ; cga:graphRole cga:InteriorRole`. Subclass is terser in queries; flat+roles supports multi-role graphs cleanly (e.g. a graph that is both an interior and a provenance aggregate)." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "955"^^xsd:integer ;
+    specl:sourceLine "971"^^xsd:integer ;
     specl:owner spec:AG1 ;
     specl:recommendation "Adopt flat+roles because the dual-role case is real (see cga:AggregateHolon); cost is one extra triple pattern per query. Shipped in 0.3.4 via D-0.3.4-1." ;
     specl:resolutionStatus "resolved" .
@@ -1479,7 +1517,7 @@ spec:OQ3 a specl:OpenIssue ;
     dct:title "Scope resolution ordering configurability" ;
     dct:description "Scope resolution ordering configurability. The proposed order (self → portal neighbors → siblings → parent → wider) serves network-proximity queries. Containment-first ordering serves governance queries. Reverse portal distance serves debugging queries." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "960"^^xsd:integer ;
+    specl:sourceLine "976"^^xsd:integer ;
     specl:owner spec:AG1 ;
     specl:recommendation "Default to network-proximity; accept an order= parameter on resolve() taking a strategy enum. Shipped in 0.3.4 with three modes: network, reverse-network, containment." ;
     specl:resolutionStatus "resolved" .
@@ -1489,7 +1527,7 @@ spec:OQ4 a specl:OpenIssue ;
     dct:title "Class-inventory staleness strategy" ;
     dct:description "Class-inventory staleness strategy. Materialized inventory in the registry needs a refresh policy: synchronous (slow writes), asynchronous (fast writes, stale reads), on-demand (explicit refresh), or TTL-based (configurable staleness)." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "965"^^xsd:integer ;
+    specl:sourceLine "981"^^xsd:integer ;
     specl:owner spec:AG1 ;
     specl:recommendation "Per-HolonicDataset strategy at construction time. Shipped in 0.3.3 with eager and off modes; lazy mode deferred to R9.12 gated on usage evidence. Resolved: that evidence never arrived, and the absence of usage was itself the determining criterion, so the gate answered the question rather than deferring it. Eager and off remain the shipped modes; reopen only if a consumer produces the usage R9.12 was waiting on." ;
     specl:resolutionStatus "resolved" .
@@ -1499,7 +1537,7 @@ spec:OQ5 a specl:OpenIssue ;
     dct:title "Graph-level metadata write amplification" ;
     dct:description "Graph-level metadata write amplification. If every portal traversal updates `cga:interiorTripleCount` and last-modified in the registry, write amplification dominates in high-throughput pipelines." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "970"^^xsd:integer ;
+    specl:sourceLine "986"^^xsd:integer ;
     specl:owner spec:AG1 ;
     specl:recommendation "Make metadata updates opt-in via a constructor kwarg. Shipped in 0.3.3 as metadata_updates=\"eager\"|\"off\" on HolonicDataset." ;
     specl:resolutionStatus "resolved" .
@@ -1509,7 +1547,7 @@ spec:OQ6 a specl:OpenIssue ;
     dct:title "Protocol rename (`GraphBackend` to `HolonicStore`)" ;
     dct:description "Protocol rename (`GraphBackend` to `HolonicStore`). Resolved in 0.4.0 via R9.8, R9.9. Deprecated alias removed in 0.5.0 via R9.18." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "975"^^xsd:integer ;
+    specl:sourceLine "991"^^xsd:integer ;
     specl:owner spec:AG1 ;
     specl:recommendation "Renamed in 0.4.0 via R9.8 and R9.9; the deprecated GraphBackend alias was removed in 0.5.0 via R9.18. No further action." ;
     specl:resolutionStatus "resolved" .
@@ -1519,7 +1557,7 @@ spec:OQ7 a specl:OpenIssue ;
     dct:title "Federation semantics across multiple registries are out of scope for 0.3.x" ;
     dct:description "Federation semantics across multiple registries are out of scope for 0.3.x. Open question preserved because the typed-graph design (R9.1) should not close the door on registry-to-registry declarations like `cga:federatesWith`." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "980"^^xsd:integer ;
+    specl:sourceLine "996"^^xsd:integer ;
     specl:owner spec:AG1 ;
     specl:recommendation "Defer to 0.5.0 design session; ensure R9.3's typed-graph vocabulary leaves room for a future federation property without schema migration." ;
     specl:resolutionStatus "deferred" .
@@ -1529,7 +1567,7 @@ spec:OQ8 a specl:OpenIssue ;
     dct:title "Graph-level tick semantics and transition rules" ;
     dct:description "Graph-level tick semantics and transition rules. Cagle's \"The Graph as State Machine\" (*The Inference Engineer*, April 2026) frames a holonic graph as a graph-level state machine in the Game-of-Life sense: Scene Graph (interior state), Boundary Graph (SHACL rules including `sh:SPARQLRule` transition functions), Event Graph (PROV-O transition history), and Projection Graph (external observation). The library implements all four layers structurally but does not implement a tick — portal traversals are event-triggered rather than clock-triggered, and SHACL is used for validation rather than for `$this`-based transformation rules. A future `HolonicDataset.tick()` primitive could fire SHACL transition rules across the whole holarchy, either accumulating PROV-O activities into the Event Graph or mutating the Scene Graph directly via SPARQL UPDATE. Whether to add this is a distinct architectural question from anything currently in the roadmap; adopting it would extend the library from a read-heavy, portal-triggered coordination layer into a living-system model with continuous dynamics." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "985"^^xsd:integer ;
+    specl:sourceLine "1001"^^xsd:integer ;
     specl:owner spec:AG1 ;
     specl:recommendation "Wait for Part 2 of the Cagle series (Active Inference / Free Energy Principle) to land before committing to a tick API. Evaluate whether a tick is the right primitive or whether something finer-grained (an active-inference step, an energy-minimization iteration) is more apt. If pursued at all, target a `holonic.contrib` experimental module first to test the pattern without committing the core ontology. No release slot assigned; this may or may not be implemented." ;
     specl:resolutionStatus "deferred" .
@@ -1539,7 +1577,7 @@ spec:OQ9 a specl:OpenIssue ;
     dct:title "DOM-style event propagation as a coordination model" ;
     dct:description "DOM-style event propagation as a coordination model. Cagle proposes (LinkedIn thread, April 2026) that plural-orchestrator coordination can be resolved by treating the holarchy as a structure over which events propagate in the W3C Document Object Model's capture/target/bubble pattern. Under this framing: the containing holon makes no expectations on child interiors (opacity is first-class); external events arrive at a holon and are either consumed, delegated to children via portals, or ignored after propagation completes; \"eventually ignored\" is a legitimate outcome rather than a failure mode. This is distinct from OQ8's tick proposal — event propagation is structural (who receives an event depends on the containment topology) rather than clock-triggered. The library today implements something DOM-adjacent via portal traversal and multi-hop path finding, but does not expose explicit event-dispatch semantics. Open questions surface immediately when mapping DOM to holons: DOM events are synchronous and the DOM is a strict tree, whereas a federated holarchy is asynchronous and a containment graph may have multiple portal paths between two holons. Whether to adopt the DOM framing as library architecture, as a mental model for explaining existing capabilities, or neither, remains open." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "990"^^xsd:integer ;
+    specl:sourceLine "1006"^^xsd:integer ;
     specl:owner spec:AG1 ;
     specl:recommendation "Before any implementation, verify whether the existing portal-traversal API strains under real use cases that DOM-style event dispatch would address more naturally. If strain emerges, the design question becomes: extend existing portal semantics with explicit event-phase hooks (capture/target/bubble), add a dedicated `dispatch_event` API parallel to `traverse`, or adopt the DOM model as framing while keeping the current API unchanged. The documentation at `docs/source/dom-comparison.md` establishes the mental-model mapping without committing to implementation. No release slot assigned; this may or may not be implemented." ;
     specl:resolutionStatus "deferred" .
@@ -1549,7 +1587,7 @@ spec:OQ10 a specl:OpenIssue ;
     dct:title "Upper-ontology alignment (BFO/CCO, gist)" ;
     dct:description "Upper-ontology alignment (BFO/CCO, gist). The CGA ontology's structural core (Holon, Portal, LayerGraph) is genuinely novel and does not reduce cleanly to existing upper-ontology categories. A holon is not a BFO Continuant, not an Occurrent, not a gist Content — it is a structural container with an inside/outside distinction, layer-scoped named graphs, and a membrane. Forcing it into an upper-ontology branch would misrepresent what it is. The governance vocabulary (DataDomain, BusinessProcess, ExternalSystem, Capability) maps more naturally to established categories (CCO Agent, CCO InformationBearingEntity, gist Organization). The recommended approach is alignment-not-import: ship optional alignment modules (`cga-bfo-alignment.ttl`, `cga-gist-alignment.ttl`) that downstream consumers load when interoperability with a specific upper ontology is required. The core ontology stays standalone, reasoner-free, and philosophically uncommitted. BFO/CCO alignment supports consumers in regulated industries (ISO 21838-2); gist alignment supports commercial enterprise consumers. Both can be developed in parallel without affecting the core." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "995"^^xsd:integer ;
+    specl:sourceLine "1011"^^xsd:integer ;
     specl:owner spec:AG1 ;
     specl:resolutionStatus "open" ;
     specl:recommendation "Develop alignment modules as separate Turtle files under `src/holonic/ontology/`. Use `skos:broadMatch` / `skos:closeMatch` in the core ontology for lightweight cross-referencing without owl:imports. Document the alignment rationale in `docs/source/ontology.md`. Gated on a concrete downstream consumer requesting BFO or gist compatibility." .
@@ -1559,7 +1597,7 @@ spec:OQ11 a specl:OpenIssue ;
     dct:title "SHACL target-class validation gap for fail-on-breach" ;
     dct:description "SHACL target-class validation gap for fail-on-breach. Standard SHACL `sh:targetClass` validates only instances of the target class; when no instances exist, validation reports conformant. This means `fail_on_breach=True` cannot detect the case where a portal injects data of the WRONG type (e.g. `bad:Wrong` instead of `good:Required`). The membrane reports INTACT because there are no `good:Required` instances to validate against. The `fail_on_breach` mechanism (R9.28) is correctly implemented for cases where SHACL does report violations. Closing this gap requires one of: (a) non-standard SHACL interpretation where boundary shapes assert minimum cardinality on target-class instances, not just properties; (b) a pre-validation check that verifies at least one instance of each `sh:targetClass` exists in the interior after injection; (c) custom SPARQL-based validation in addition to SHACL. Two tests in `test_verified_gaps.py` are marked `xfail` pending resolution. This is a critical design decision because it affects whether `fail_on_breach` provides meaningful protection against schema-mismatch errors, not just constraint violations within the correct schema." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "1000"^^xsd:integer ;
+    specl:sourceLine "1016"^^xsd:integer ;
     specl:owner spec:AG1 ;
     specl:resolutionStatus "resolved" ;
     specl:recommendation "Resolved in 0.9.0 by R3.7 (D-0.9.0-2) with a variant of approach (c) rather than (b). Option (b) fails a valid interior that has no instances of some class yet. Instead, membrane validation reports each typed node that no shape targets; a fail-closed traversal treats the nodes it injected as violations unless the holon permits their type, and the two tests in `test_verified_gaps.py` pass without `xfail`." .
@@ -1569,91 +1607,91 @@ spec:DN1 a specl:DesignNote ;
     dct:title "The dataset is the holarchy" ;
     dct:description "The dataset is the holarchy. Python methods are convenience over SPARQL, not a separate object model. Dataclasses returned from queries are ephemeral views, not persistent state." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "932"^^xsd:integer .
+    specl:sourceLine "948"^^xsd:integer .
 
 spec:DN2 a specl:DesignNote ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "Named graphs are hypergraphs" ;
     dct:description "Named graphs are hypergraphs. Recognizing this subsumes the RDF-vs-LPG distinction and makes the four-graph model a natural consequence of standard RDF 1.1 semantics." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "933"^^xsd:integer .
+    specl:sourceLine "949"^^xsd:integer .
 
 spec:DN3 a specl:DesignNote ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "SPARQL is the primary control surface" ;
     dct:description "SPARQL is the primary control surface. Python handles only what SPARQL cannot express (Dijkstra path ranking, template rendering, pipeline orchestration)." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "934"^^xsd:integer .
+    specl:sourceLine "950"^^xsd:integer .
 
 spec:DN4 a specl:DesignNote ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "Minimal dependencies" ;
     dct:description "Minimal dependencies. The hard deps are rdflib and pyshacl. Optional extras add jupyter, aiohttp (Fuseki), owlrl (entailment), and visualization widgets. pydantic was removed in 0.6.0; the library uses plain dataclasses with `_DictMixin.to_dict()` for serialization." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "935"^^xsd:integer .
+    specl:sourceLine "951"^^xsd:integer .
 
 spec:DN5 a specl:DesignNote ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "PROV-O for activity-level provenance" ;
     dct:description "PROV-O for activity-level provenance. Graph-to-graph derivation via `prov:wasDerivedFrom`. Holon-to-holon structural dependency via `cga:derivedFrom`. These are distinct concepts and both exist." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "936"^^xsd:integer .
+    specl:sourceLine "952"^^xsd:integer .
 
 spec:DN6 a specl:DesignNote ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "SHACL shapes, not OWL axioms, for constraint checking" ;
     dct:description "SHACL shapes, not OWL axioms, for constraint checking. Reasoner-free by design; entailment is optional via the `owlrl` extra." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "937"^^xsd:integer .
+    specl:sourceLine "953"^^xsd:integer .
 
 spec:DN7 a specl:DesignNote ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "Nested Turtle notation everywhere the library emits RDF" ;
     dct:description "Nested Turtle notation everywhere the library emits RDF. Predicates grouped with `;`, object lists with `,`. No verbose explicit-triple form in examples, fixtures, or docs." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "938"^^xsd:integer .
+    specl:sourceLine "954"^^xsd:integer .
 
 spec:C1 a specl:Comment ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "The four layers (interior, boundary, projection, context) are explicit in the…" ;
     dct:description "The four layers (interior, boundary, projection, context) are explicit in the ontology as `cga:LayerRole` individuals (`cga:InteriorRole`, `cga:BoundaryRole`, `cga:ProjectionRole`, `cga:ContextRole`) and as bridging properties (`cga:hasInterior` etc. as sub-properties of `cga:hasLayer`). The model accommodates multiple graphs per role." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "942"^^xsd:integer .
+    specl:sourceLine "958"^^xsd:integer .
 
 spec:C2 a specl:Comment ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "The registry graph (`urn:holarchy:registry`) in R9 proposals refers to a…" ;
     dct:description "The registry graph (`urn:holarchy:registry`) in R9 proposals refers to a cross-cutting catalog graph for holarchy-level declarations. It is distinct from per-holon layer graphs and is declared at the holarchy level, not the holon level." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "943"^^xsd:integer .
+    specl:sourceLine "959"^^xsd:integer .
 
 spec:C3 a specl:Comment ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "`holonic-console` is the primary downstream consumer driving the 0.3.1 API…" ;
     dct:description "`holonic-console` is the primary downstream consumer driving the 0.3.1 API additions. Its stage 2 work (sigma.js neighborhood view, portal browser, provenance feed) is the functional proof for R6." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "944"^^xsd:integer .
+    specl:sourceLine "960"^^xsd:integer .
 
 spec:C4 a specl:Comment ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "`specl` provides the SHACL validation of this SPEC itself" ;
     dct:description "`specl` provides the SHACL validation of this SPEC itself. The spec is dogfood: the library under development is specified using a tool whose ontology was co-designed with it." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "945"^^xsd:integer .
+    specl:sourceLine "961"^^xsd:integer .
 
 spec:C5 a specl:Comment ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "Cagle's \"The Graph as State Machine\" (*The Inference Engineer*, April 2026)…" ;
     dct:description "Cagle's \"The Graph as State Machine\" (*The Inference Engineer*, April 2026) frames a holonic graph as a graph-level state machine where the four layers map to Scene / Boundary / Event / Projection and `sh:SPARQLRule` is the transition function driven by a clock-triggered tick. The library today implements the four layers structurally but operates event-triggered (portal traversals invoked by callers) rather than clock-triggered. Whether to add a tick primitive is captured as OQ8." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "946"^^xsd:integer .
+    specl:sourceLine "962"^^xsd:integer .
 
 spec:P1 a specl:Persona ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "Knowledge engineer" ;
     dct:description "Knowledge engineer" ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "902"^^xsd:integer ;
+    specl:sourceLine "918"^^xsd:integer ;
     skos:prefLabel "knowledge engineer" ;
     skos:altLabel "ontologist" .
 
@@ -1662,7 +1700,7 @@ spec:P2 a specl:Persona ;
     dct:title "Systems integrator" ;
     dct:description "Systems integrator" ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "905"^^xsd:integer ;
+    specl:sourceLine "921"^^xsd:integer ;
     skos:prefLabel "systems integrator" .
 
 spec:P3 a specl:Persona ;
@@ -1670,7 +1708,7 @@ spec:P3 a specl:Persona ;
     dct:title "Operator-tool builder" ;
     dct:description "Operator-tool builder" ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "907"^^xsd:integer ;
+    specl:sourceLine "923"^^xsd:integer ;
     skos:prefLabel "operator-tool builder" ;
     skos:altLabel "console developer" .
 
@@ -1679,7 +1717,7 @@ spec:P4 a specl:Persona ;
     dct:title "Platform engineer" ;
     dct:description "Platform engineer" ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "910"^^xsd:integer ;
+    specl:sourceLine "926"^^xsd:integer ;
     skos:prefLabel "platform engineer" .
 
 spec:P5 a specl:Persona ;
@@ -1687,7 +1725,7 @@ spec:P5 a specl:Persona ;
     dct:title "Agent author" ;
     dct:description "Agent author" ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "912"^^xsd:integer ;
+    specl:sourceLine "928"^^xsd:integer ;
     skos:prefLabel "agent author" ;
     skos:altLabel "agent developer" .
 
@@ -1696,7 +1734,7 @@ spec:P6 a specl:Persona ;
     dct:title "Data steward" ;
     dct:description "Data steward" ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "915"^^xsd:integer ;
+    specl:sourceLine "931"^^xsd:integer ;
     skos:prefLabel "data steward" .
 
 spec:P7 a specl:Persona ;
@@ -1704,7 +1742,7 @@ spec:P7 a specl:Persona ;
     dct:title "Spec author" ;
     dct:description "Spec author" ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "917"^^xsd:integer ;
+    specl:sourceLine "933"^^xsd:integer ;
     skos:prefLabel "spec author" .
 
 spec:AG1 a specl:Agent ;
@@ -1712,7 +1750,7 @@ spec:AG1 a specl:Agent ;
     dct:title "Zach Welz" ;
     dct:description "Zach Welz" ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
-    specl:sourceLine "927"^^xsd:integer ;
+    specl:sourceLine "943"^^xsd:integer ;
     skos:prefLabel "zwelz3" .
 
 spec:component-040f5fe0 a specl:Component ;
@@ -1781,8 +1819,14 @@ spec:component-1d833c38 a specl:Component ;
 spec:component-21773f6b a specl:Component ;
     dct:identifier "holonic/client.py (dry_run)" .
 
+spec:component-250398c7 a specl:Component ;
+    dct:identifier "HolonicDataset.iter_portals_to" .
+
 spec:component-270c02a7 a specl:Component ;
     dct:identifier "holonic.client._parse_shacl_report" .
+
+spec:component-28ec10ca a specl:Component ;
+    dct:identifier "HolonicDataset.holarchy_summary" .
 
 spec:component-2bec2b91 a specl:Component ;
     dct:identifier "holonic/ontology/cga-shapes.ttl (cga:SealedPortalShape)" .
@@ -1871,6 +1915,9 @@ spec:component-585167d8 a specl:Component ;
 spec:component-5a8380d6 a specl:Component ;
     dct:identifier "cga.ttl" .
 
+spec:component-5ac60e0a a specl:Component ;
+    dct:identifier "HolonicDataset.list_portals" .
+
 spec:component-5d07e7d7 a specl:Component ;
     dct:identifier "pyproject.toml" .
 
@@ -1885,6 +1932,9 @@ spec:component-61e2b393 a specl:Component ;
 
 spec:component-64f20ac4 a specl:Component ;
     dct:identifier "NeighborhoodGraph.to_graphology" .
+
+spec:component-67d42ff7 a specl:Component ;
+    dct:identifier "HolonicDataset.find_portal" .
 
 spec:component-68dd67b4 a specl:Component ;
     dct:identifier "HolonicDataset.dry_run" .
@@ -1937,6 +1987,9 @@ spec:component-8bfb6671 a specl:Component ;
 spec:component-8cc28144 a specl:Component ;
     dct:identifier "holonic/model.py (PortalInfo)" .
 
+spec:component-9441f4a3 a specl:Component ;
+    dct:identifier "HolonicDataset.update_portal" .
+
 spec:component-9710af10 a specl:Component ;
     dct:identifier "HolonicDataset.remove_layer" .
 
@@ -1945,6 +1998,9 @@ spec:component-9a16b94b a specl:Component ;
 
 spec:component-9a191070 a specl:Component ;
     dct:identifier "holonic/sparql.py (DELETE_HOLON_STATEMENTS_OUTSIDE_PROV_TEMPLATE)" .
+
+spec:component-9a3b1052 a specl:Component ;
+    dct:identifier "HolonicDataset.get_portal" .
 
 spec:component-9a46116d a specl:Component ;
     dct:identifier "holonic/client.py (validate_iri)" .
@@ -2039,6 +2095,9 @@ spec:component-b3d4462b a specl:Component ;
 spec:component-b4e0a6bc a specl:Component ;
     dct:identifier "holonic/client.py (_validate_iri)" .
 
+spec:component-b58c67cb a specl:Component ;
+    dct:identifier "HolonicDataset.find_portals_to" .
+
 spec:component-b6861dc1 a specl:Component ;
     dct:identifier "HolonicDataset.add_portal_template" .
 
@@ -2125,6 +2184,9 @@ spec:component-eef96aaf a specl:Component ;
 
 spec:component-ef4c2b0e a specl:Component ;
     dct:identifier "holonic.plugins" .
+
+spec:component-f05b489f a specl:Component ;
+    dct:identifier "HolonicDataset.get_portal_template" .
 
 spec:component-f0c9c1bd a specl:Component ;
     dct:identifier "jupyterlite/" .
@@ -2243,6 +2305,9 @@ spec:test-1d19724b a specl:Test ;
 spec:test-20553f1e a specl:Test ;
     dct:identifier "src/holonic/test/test_portal.py::TestCapabilityDeclarations::test_a_portal_typed_only_portal_has_no_portal_type" .
 
+spec:test-23b3b90e a specl:Test ;
+    dct:identifier "src/holonic/test/test_portal.py::TestPortalTemplates::test_capability_stated_later_matches_only_in_a_declaring_graph" .
+
 spec:test-2499bda4 a specl:Test ;
     dct:identifier "src/holonic/test/test_projections.py::TestProjectToLPG::test_type_collapse" .
 
@@ -2254,6 +2319,12 @@ spec:test-2a22d069 a specl:Test ;
 
 spec:test-2a71d92a a specl:Test ;
     dct:identifier "src/holonic/test/test_portal.py::TestPortalTemplates::test_remove_holon_leaves_no_metadata_about_a_graph_it_empties" .
+
+spec:test-2ad2b385 a specl:Test ;
+    dct:identifier "src/holonic/test/test_portal.py::TestPortalTemplates::test_a_blocking_statement_outside_the_declaring_graphs_is_not_read" .
+
+spec:test-2c113cbf a specl:Test ;
+    dct:identifier "src/holonic/test/test_declaring_graph.py::TestUpdatePortal" .
 
 spec:test-2ce8c3e6 a specl:Test ;
     dct:identifier "src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_deactivated_shape_selects_nothing_and_is_not_evaluated" .
@@ -2339,11 +2410,11 @@ spec:test-52a39ce2 a specl:Test ;
 spec:test-533272ec a specl:Test ;
     dct:identifier "src/holonic/test/test_membrane.py::TestSparqlTargets::test_a_node_the_target_does_not_select_is_untargeted" .
 
+spec:test-545ee491 a specl:Test ;
+    dct:identifier "src/holonic/test/test_declaring_graph.py::TestTraversalOutputDeclaresNothing" .
+
 spec:test-592cb1bb a specl:Test ;
     dct:identifier "src/holonic/test/test_portal.py::TestDiscoveryOrderDoesNotFollowInsertion" .
-
-spec:test-5b62856b a specl:Test ;
-    dct:identifier "src/holonic/test/test_portal.py::TestPortalTemplates::test_capability_stated_later_in_a_declaring_graph_matches" .
 
 spec:test-5e0d491b a specl:Test ;
     dct:identifier "src/holonic/test/test_portal.py::TestPortalTemplates::test_remove_holon_keeps_an_iri_template_spelled_like_a_blank_node_it_offers" .
@@ -2389,6 +2460,9 @@ spec:test-6c178aad a specl:Test ;
 
 spec:test-6ce80784 a specl:Test ;
     dct:identifier "src/holonic/test/test_portal.py::TestCapabilityPortals::test_traverse_path_forwards_the_unscoped_opt_in" .
+
+spec:test-6d81de25 a specl:Test ;
+    dct:identifier "src/holonic/test/test_declaring_graph.py::TestAGraphThatDoesNotDeclareAPortalDoesNotChangeIt" .
 
 spec:test-6e816b28 a specl:Test ;
     dct:identifier "src/holonic/test/test_verified_gaps.py::TestPortalUpdate" .
@@ -2507,6 +2581,9 @@ spec:test-9234a80a a specl:Test ;
 spec:test-925e9e82 a specl:Test ;
     dct:identifier "src/holonic/test/test_portal.py::TestDirectTraversalChoosesAnOpenPortal" .
 
+spec:test-94d21493 a specl:Test ;
+    dct:identifier "src/holonic/test/test_declaring_graph.py::TestSealingBySubclassAxioms" .
+
 spec:test-94eccf12 a specl:Test ;
     dct:identifier "src/holonic/test/test_lifecycle.py::TestRemoveHolonSharedLayer" .
 
@@ -2518,6 +2595,9 @@ spec:test-984ddc78 a specl:Test ;
 
 spec:test-99557c9c a specl:Test ;
     dct:identifier "src/holonic/test/test_portal.py::test_a_blank_node_type_is_not_reported" .
+
+spec:test-9d0208a8 a specl:Test ;
+    dct:identifier "src/holonic/test/test_declaring_graph.py::TestTemplates" .
 
 spec:test-9df2df26 a specl:Test ;
     dct:identifier "src/holonic/test/test_portal.py::TestPathFinding::test_multi_hop_path" .
@@ -2627,6 +2707,9 @@ spec:test-c52f9b7a a specl:Test ;
 spec:test-c605f36b a specl:Test ;
     dct:identifier "src/holonic/test/test_ontology.py::TestPortalTemplateShape" .
 
+spec:test-c948e15f a specl:Test ;
+    dct:identifier "src/holonic/test/test_declaring_graph.py::TestTheDeclaringGraphsCombine" .
+
 spec:test-c9616d43 a specl:Test ;
     dct:identifier "(callback mechanism; exercised by downstream console EventBroker)" .
 
@@ -2734,4 +2817,7 @@ spec:test-fb95d12f a specl:Test ;
 
 spec:test-fc592fd1 a specl:Test ;
     dct:identifier "src/holonic/test/test_lifecycle.py::TestRemoveHolon::test_a_copied_declaration_in_a_deleted_graph_leaves_the_portal_it_copies" .
+
+spec:test-fed64b9e a specl:Test ;
+    dct:identifier "src/holonic/test/test_lifecycle.py::TestRegistryMirrorRule::test_statements_in_an_interior_keep_no_mirror" .
 

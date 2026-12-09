@@ -12,41 +12,59 @@ introduces. Sections are newest-first.
 holonic now reads a portal's or template's types, `cga:sourceHolon`,
 `cga:targetHolon`, `cga:sourceLayer`, `cga:constructQuery`, `rdfs:label`,
 `cga:servesCapability`, and `cga:isTraversable` only from the graphs that
-declare it (R4.8, D-0.9.0-16). A graph declares a portal when it states the
-portal's `cga:sourceHolon` and `cga:targetHolon`, and a template when it types
-it `cga:PortalTemplate` and states its `cga:sourceHolon`. A graph the registry
-binds as a holon's interior, projection, or context declares nothing. The
-registry declares a portal or template only when no other graph does, so the
-mirror that `add_portal` and `add_portal_template` write is not read for a
-portal they wrote.
+declare it (R4.8, D-0.9.0-17). Those graphs are the registry and each graph
+the registry binds with `cga:hasBoundary` to an owner of the portal or
+template. The owners of a template are the holons the registry states offer
+it with `cga:offersTemplate`. The owners of a portal, and of a template no
+holon offers, are its source holons. A graph the registry binds as a holon's
+interior, projection, or context declares nothing, and neither does another
+holon's boundary or a graph the registry binds to no holon. 0.8.x read these
+statements from every graph.
 
-A portal or template written by `add_portal` or `add_portal_template` reads
-as before. The following data reads differently:
+The following data reads differently:
 
-- A statement about a portal or template written into a holon's interior,
-  projection, or context, by hand or by a traversal, is no longer read. Such a
-  statement could widen a portal's scope with `cga:sourceLayer
-  cga:DatasetRole`, redirect it with a second `cga:sourceHolon`, replace its
-  query, seal or close it, or declare a portal of its own.
-- A statement added to the registry for a portal or template that a boundary
-  declares is no longer read.
-- `update_portal` in 0.6.0 to 0.8.x deleted the old query, label, or type from
-  every graph and wrote the new one to the registry only. The boundary of such
-  a portal now has no query, label, or type, and `traverse_portal` raises
-  `ValueError` for a portal left without a query. `update_portal` now writes to
-  every declaring graph and to the registry.
+- A statement about a portal or template in a graph that does not declare it
+  is no longer read. Such a statement could widen a portal's scope with
+  `cga:sourceLayer cga:DatasetRole`, redirect it with a second
+  `cga:sourceHolon`, replace its query, seal or close it, serve a capability,
+  or declare a portal of its own. This includes statements added by hand to
+  the boundary graph `add_portal` or `add_portal_template` wrote, when no
+  layer writer or `register_layer` has bound that graph to the owner.
+- A statement in the registry or in an owner's bound boundary is read as
+  before. The declaring graphs are read together: a sealed type or a
+  `cga:isTraversable` value other than `true` in any of them blocks the
+  portal.
+- Traversal raises `ValueError` and runs nothing when the declaring graphs
+  state more than one `cga:sourceHolon`, more than one IRI value of
+  `cga:sourceLayer`, or, in two of them, different sets of
+  `cga:constructQuery` values. In 0.8.x, store order chose the source holon
+  and the source layer, and the smallest query ran.
 - An `rdfs:subClassOf` axiom is read only from the registry and from
   `urn:holonic:ontology:cga`. A downstream class whose axiom is in another
   graph is an ordinary portal class, so a portal typed with a subclass of
   `cga:SealedPortal` declared there is traversed. An axiom passed in
   `extra_ttl` to `add_portal` is written to the registry and is still read.
-- Traversal raises `ValueError` and runs nothing when the declaring graphs
-  state more than one `cga:sourceHolon`, or more than one IRI value of
-  `cga:sourceLayer`, where store order chose one before.
+- `update_portal` in 0.6.0 to 0.8.x deleted the old query, label, or type from
+  every graph. It wrote a new query or label to the registry only. It wrote a
+  new type to the registry only in 0.6.0, and from 0.7.0 also to one other
+  graph that states the portal's `cga:sourceHolon`. The registry is a
+  declaring graph, so these values are read: a portal that `update_portal`
+  sealed stays sealed, and an updated query runs. `update_portal` now writes
+  to the registry and to every graph that states the portal's source and
+  target, other than interiors, projections, and contexts.
+- When `remove_holon` or `remove_layer` deletes the layer graph that declared
+  a portal, the registry mirror is now kept only when a graph that is not
+  deleted, not the registry, and not an interior, projection, or context
+  still states the declaration (R9.20, R9.45). In 0.8.x, a statement in any
+  other graph kept it.
+
+The statements that `add_portal`, `add_portal_template`, and `update_portal`
+write read as before. The three queries below find the data that
+reads differently. Each names the default registry graph,
+`urn:holarchy:registry`; replace that IRI where the store uses another.
 
 This query lists each statement about a portal or template that no graph
-declaring it states. It names the default registry graph,
-`urn:holarchy:registry`; replace that IRI where the store uses another:
+declaring it states:
 
 ```sparql
 PREFIX cga:  <urn:holonic:ontology:>
@@ -61,36 +79,126 @@ WHERE {
     }
     GRAPH ?graph { ?specification ?property ?value }
     FILTER EXISTS { GRAPH ?anywhere { ?specification cga:sourceHolon ?anySource } }
-    FILTER NOT EXISTS {
-        GRAPH ?declaring {
-            ?specification ?property ?value ; cga:sourceHolon ?source .
-            { ?specification cga:targetHolon ?target } UNION { ?specification a cga:PortalTemplate }
-        }
-        FILTER NOT EXISTS {
-            GRAPH <urn:holarchy:registry> { ?holon ?role ?declaring }
-            FILTER(?role IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
-        }
-        FILTER(?declaring != <urn:holarchy:registry> || NOT EXISTS {
-            GRAPH ?other {
-                ?specification cga:sourceHolon ?otherSource .
-                { ?specification cga:targetHolon ?otherTarget }
-                UNION { ?specification a cga:PortalTemplate }
+    MINUS {
+        { BIND(<urn:holarchy:registry> AS ?declaring) }
+        UNION
+        {
+            { GRAPH <urn:holarchy:registry> { ?owner cga:offersTemplate ?specification } }
+            UNION
+            {
+                { GRAPH <urn:holarchy:registry> { ?specification cga:sourceHolon ?owner } }
+                UNION
+                {
+                    GRAPH <urn:holarchy:registry> { ?owner cga:hasBoundary ?ownBoundary }
+                    GRAPH ?ownBoundary { ?specification cga:sourceHolon ?owner }
+                    FILTER NOT EXISTS {
+                        GRAPH <urn:holarchy:registry> { ?layerHolon ?layerRole ?ownBoundary }
+                        FILTER(?layerRole IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
+                    }
+                }
+                FILTER NOT EXISTS { GRAPH <urn:holarchy:registry> { ?offering cga:offersTemplate ?specification } }
             }
-            FILTER(?other != <urn:holarchy:registry>)
+            GRAPH <urn:holarchy:registry> { ?owner cga:hasBoundary ?declaring }
             FILTER NOT EXISTS {
-                GRAPH <urn:holarchy:registry> { ?otherHolon ?otherRole ?other }
-                FILTER(?otherRole IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
+                GRAPH <urn:holarchy:registry> { ?dataHolon ?dataRole ?declaring }
+                FILTER(?dataRole IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
             }
-        })
+        }
+        GRAPH ?declaring { ?specification ?property ?value }
     }
 }
 ORDER BY ?specification ?graph ?property
 ```
 
-For each row, copy the statement into the boundary graph that declares the
-portal or template if it should hold, or delete it. A row from the registry
-for a portal last changed by `update_portal` is the value to copy into the
-boundary.
+For each row, copy the statement into the registry or into the owner's
+boundary if it should hold, and delete it otherwise. A portal that only a
+non-declaring graph states is no longer a portal; declare it with
+`add_portal` if it should be one.
+
+This query lists each portal or template whose declaring graphs state more
+than one source holon or IRI source layer, or different CONSTRUCT queries, so
+that traversal raises `ValueError`:
+
+```sparql
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdf:  <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+
+SELECT DISTINCT ?specification ?property
+WHERE {
+    VALUES ?property { cga:sourceHolon cga:sourceLayer cga:constructQuery }
+    {
+        SELECT ?specification ?declaring
+        WHERE {
+            GRAPH ?anywhere { ?specification cga:sourceHolon ?anySource }
+            { BIND(<urn:holarchy:registry> AS ?declaring) }
+            UNION
+            {
+                { GRAPH <urn:holarchy:registry> { ?owner cga:offersTemplate ?specification } }
+                UNION
+                {
+                    { GRAPH <urn:holarchy:registry> { ?specification cga:sourceHolon ?owner } }
+                    UNION
+                    {
+                        GRAPH <urn:holarchy:registry> { ?owner cga:hasBoundary ?ownBoundary }
+                        GRAPH ?ownBoundary { ?specification cga:sourceHolon ?owner }
+                        FILTER NOT EXISTS {
+                            GRAPH <urn:holarchy:registry> { ?layerHolon ?layerRole ?ownBoundary }
+                            FILTER(?layerRole IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
+                        }
+                    }
+                    FILTER NOT EXISTS { GRAPH <urn:holarchy:registry> { ?offering cga:offersTemplate ?specification } }
+                }
+                GRAPH <urn:holarchy:registry> { ?owner cga:hasBoundary ?declaring }
+                FILTER NOT EXISTS {
+                    GRAPH <urn:holarchy:registry> { ?dataHolon ?dataRole ?declaring }
+                    FILTER(?dataRole IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
+                }
+            }
+        }
+    }
+    {
+        SELECT ?specification (?declaring AS ?other)
+        WHERE {
+            GRAPH ?anywhere { ?specification cga:sourceHolon ?anySource }
+            { BIND(<urn:holarchy:registry> AS ?declaring) }
+            UNION
+            {
+                { GRAPH <urn:holarchy:registry> { ?owner cga:offersTemplate ?specification } }
+                UNION
+                {
+                    { GRAPH <urn:holarchy:registry> { ?specification cga:sourceHolon ?owner } }
+                    UNION
+                    {
+                        GRAPH <urn:holarchy:registry> { ?owner cga:hasBoundary ?ownBoundary }
+                        GRAPH ?ownBoundary { ?specification cga:sourceHolon ?owner }
+                        FILTER NOT EXISTS {
+                            GRAPH <urn:holarchy:registry> { ?layerHolon ?layerRole ?ownBoundary }
+                            FILTER(?layerRole IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
+                        }
+                    }
+                    FILTER NOT EXISTS { GRAPH <urn:holarchy:registry> { ?offering cga:offersTemplate ?specification } }
+                }
+                GRAPH <urn:holarchy:registry> { ?owner cga:hasBoundary ?declaring }
+                FILTER NOT EXISTS {
+                    GRAPH <urn:holarchy:registry> { ?dataHolon ?dataRole ?declaring }
+                    FILTER(?dataRole IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
+                }
+            }
+        }
+    }
+    GRAPH ?declaring { ?specification ?property ?value }
+    GRAPH ?other { ?specification ?property ?otherValue }
+    FILTER(?value != ?otherValue)
+    FILTER(?property != cga:sourceLayer || (isIRI(?value) && isIRI(?otherValue)))
+    FILTER(?property != cga:constructQuery
+        || NOT EXISTS { GRAPH ?other { ?specification cga:constructQuery ?value } })
+}
+ORDER BY ?specification ?property
+```
+
+For each row, delete the values that should not hold from the registry or
+the boundary, or set the query with `update_portal`.
 
 This query lists the `rdfs:subClassOf` axioms toward a portal class that are
 stated outside the registry and the ontology graph:

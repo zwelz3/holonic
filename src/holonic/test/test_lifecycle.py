@@ -1846,7 +1846,7 @@ class TestRegistryMirrorRule:
         )
         with pytest.raises(ValueError, match="not found"):
             ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
-        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:tmpl:T2"}
+        assert ds.find_portals_from("urn:holon:S") == []
 
     @pytest.mark.parametrize("removal", sorted(REMOVALS))
     @pytest.mark.parametrize(

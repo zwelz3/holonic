@@ -3183,11 +3183,7 @@ class HolonicDataset:
     def summary(self) -> str:
         """Human-readable summary of the holarchy state."""
         holons = self.list_holons()
-        from holonic._portals import _declared
-
-        portals_rows = _declared(
-            self.backend.query(Q.ALL_PORTALS, registry=self._portals._registry())
-        )
+        portals_rows = self.backend.query(Q.ALL_PORTALS, registry=self._portals._registry())
         graphs = self.backend.list_named_graphs()
 
         lines = [
@@ -3363,7 +3359,8 @@ class HolonicDataset:
     def get_portal(self, portal_iri: str) -> PortalDetail | None:
         """Return the full portal descriptor including the CONSTRUCT body.
 
-        Returns None if no portal with that IRI is registered.
+        Returns None if no graph declares a portal with that IRI (R4.8).
+        Raises ``ValueError`` if ``portal_iri`` is not a valid IRI.
         """
         return self._console.get_portal(portal_iri)
 

@@ -334,12 +334,9 @@ class TestDatasetGraphsAreNeverLayers:
 
 
 class TestRegisterLayerTraversability:
-    """A ``cga:isTraversable`` value in a registered graph that declares the
-    portal blocks traversal (holonic#97, holonic#108).
-    """
+    """A ``cga:isTraversable`` value in a registered graph blocks traversal (holonic#97)."""
 
-    @staticmethod
-    def add_portal_and_layer(ds, layer_ttl):
+    def test_a_false_value_in_a_registered_boundary_blocks_the_portal(self, ds):
         for name in ("src", "dst"):
             ds.add_holon(f"urn:holon:{name}", name)
         ds.add_interior("urn:holon:src", "<urn:x> a <urn:T> .")
@@ -349,26 +346,12 @@ class TestRegisterLayerTraversability:
             "urn:holon:dst",
             "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
         )
-        ds.backend.put_graph(LAYER, graph_of(layer_ttl))
-        ds.register_layer("urn:holon:src", LAYER, "boundary")
+        ds.backend.put_graph(LAYER, graph_of(f'<urn:portal:p> <{CGA}isTraversable> "false" .'))
 
-    def test_a_false_value_in_a_registered_boundary_blocks_the_portal(self, ds):
-        self.add_portal_and_layer(
-            ds,
-            f"<urn:portal:p> <{CGA}sourceHolon> <urn:holon:src> ;\n"
-            f"    <{CGA}targetHolon> <urn:holon:dst> ;\n"
-            f'    <{CGA}isTraversable> "false" .',
-        )
+        ds.register_layer("urn:holon:src", LAYER, "boundary")
 
         assert [p.is_traversable for p in ds.find_portals_from("urn:holon:src")] == [False]
         with pytest.raises(SealedPortalError) as raised:
             ds.traverse("urn:holon:src", "urn:holon:dst")
         assert raised.value.declared_not_traversable
         assert not ds.backend.graph_exists("urn:holon:dst/interior")
-
-    def test_a_false_value_in_a_boundary_that_does_not_declare_the_portal_is_not_read(self, ds):
-        self.add_portal_and_layer(ds, f'<urn:portal:p> <{CGA}isTraversable> "false" .')
-
-        assert [p.is_traversable for p in ds.find_portals_from("urn:holon:src")] == [True]
-        ds.traverse("urn:holon:src", "urn:holon:dst", validate=False)
-        assert ds.backend.graph_exists("urn:holon:dst/interior")

@@ -152,8 +152,8 @@ class PortalInfo(_DictMixin):
     :func:`holonic.client.validate_iri` rejects.
 
     ``capabilities`` holds the IRIs the portal declares with
-    ``cga:servesCapability`` in a graph that states this source and
-    target, sorted. Every field is read from the graphs that declare the
+    ``cga:servesCapability`` in a declaring graph that states this
+    source and target, sorted. Every field is read from the graphs that declare the
     portal. ``portal_type`` is the smallest type IRI, other than
     ``cga:Portal``, that the registry or the ontology graph states as a
     subclass of ``cga:Portal``; else the smallest type IRI other than ``cga:Portal``;

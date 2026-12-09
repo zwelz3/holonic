@@ -4,34 +4,46 @@ All notable changes to this project will be documented in this file.
 
 ## [Unreleased]
 
+### Breaking
+
+- **`update_portal` writes to every graph that states the portal** (R4.8,
+  D-0.9.0-17). It writes a new query, label, or type to the registry and to
+  every graph that states the portal's `cga:sourceHolon` and
+  `cga:targetHolon`, other than a holon's interior, projection, or context.
+  In 0.6.0 to 0.8.x it wrote a new query or label to the registry only, and
+  a new type to the registry only in 0.6.0 and from 0.7.0 also to one other
+  graph that states the portal's `cga:sourceHolon`. A boundary graph that
+  declares the portal now holds the updated values.
+
 ### Changed
 
 - **A portal's statements are read only from the graphs that declare it**
-  (R4.8, R4.2, R4.5, R4.7, R9.24, D-0.9.0-16; holonic#83, holonic#107,
-  holonic#108). A graph declares a portal when it states its
-  `cga:sourceHolon` and `cga:targetHolon`, and a template when it types it
-  `cga:PortalTemplate` and states its `cga:sourceHolon`. A graph that the
-  registry binds as a holon's interior, projection, or context declares
-  nothing, and the registry declares a portal or template only when no other
-  graph does. Discovery, `holarchy_summary`, the walks of `resolve`,
+  (R4.8, R4.2, R4.5, R4.7, R9.20, R9.24, R9.45, D-0.9.0-17; holonic#83,
+  holonic#107, holonic#108). The graphs that declare a portal or template are
+  the registry and each graph the registry binds with `cga:hasBoundary` to
+  an owner: a holon that offers the template, or, for a portal and a template
+  no holon offers, its source holon. Interiors, projections, contexts, other
+  holons' boundaries, and graphs the registry binds to no holon declare
+  nothing. Discovery, `holarchy_summary`, the walks of `resolve`,
   `PortalInfo.is_traversable`, `traverse_portal`, `traverse`, `dry_run`,
   `traverse_template`, and `find_portal_templates` read a portal's types,
   source and target, `cga:sourceLayer`, `cga:constructQuery`, `rdfs:label`,
-  `cga:servesCapability`, and `cga:isTraversable` from those graphs only.
-  Before, a statement in any graph counted: a `cga:sourceLayer
+  `cga:servesCapability`, and `cga:isTraversable` from those graphs only, and
+  read them together, so a sealing or closing statement in any of them
+  blocks. Before, a statement in any graph counted: a `cga:sourceLayer
   cga:DatasetRole` triple in another holon's interior widened a portal to the
   whole dataset, a second `cga:sourceHolon` there redirected it, and a
   `cga:constructQuery` there replaced its query when it sorted first. An
   `rdfs:subClassOf` axiom now counts only in the registry or in
   `urn:holonic:ontology:cga`, where one axiom in any interior sealed or emptied
   every portal of a class. Traversal raises `ValueError` and runs nothing when
-  the declaring graphs state more than one source holon or more than one IRI
-  `cga:sourceLayer`, where store order chose one. `update_portal` writes to
-  every declaring graph and the registry, where it wrote the registry only.
-  The registry mirror of a portal is now removed with its layer graph unless
-  a graph that declares the portal remains. Data written by `add_portal` and
-  `add_portal_template` reads as before; MIGRATION.md gives the queries that
-  find statements no longer read.
+  the declaring graphs state more than one source holon, more than one IRI
+  `cga:sourceLayer`, or different CONSTRUCT queries, where store order or the
+  smallest query chose before. The registry mirror of a portal is now removed
+  with its layer graph unless a graph other than the registry, an interior, a
+  projection, or a context still states it. `get_portal` raises `ValueError`
+  for an IRI it cannot bind. MIGRATION.md gives the queries that find the
+  data that reads differently.
 - **Membrane validation applies SPARQL-based targets and runs no SHACL
   rules** (R3.4, R3.7, D-0.9.0-14). `validate_membrane`, `validate_all`,
   `dry_run`, and validation inside `traverse` run pyshacl with SHACL Advanced

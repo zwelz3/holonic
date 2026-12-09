@@ -101,7 +101,7 @@ class TraversalEngine:
         return scoped
 
     def _is_icon_portal(self, portal_iri: str) -> bool:
-        return bool(self._ds._portals._stated(Q.IS_ICON_PORTAL, portal_iri, "stated"))
+        return self._ds._portals._asks(Q.IS_ICON_PORTAL, portal_iri)
 
     def _run_specification(
         self,
@@ -113,23 +113,34 @@ class TraversalEngine:
         """Run a portal's or template's CONSTRUCT against its scoped source.
 
         The query, the source holon, and ``cga:sourceLayer`` are read from
-        the graphs that declare the specification. Where they state several
+        the graphs that declare the specification. Where they state the same
         CONSTRUCT queries, the smallest runs.
 
         ``kind`` ("Portal" or "Portal template") names the specification in
         error messages. Raises :class:`ValueError` when the specification has
-        no CONSTRUCT query, its source cannot be scoped, or the graphs that
-        declare it state more than one source holon or more than one IRI
+        no CONSTRUCT query, its source cannot be scoped, two graphs that
+        declare it state different sets of CONSTRUCT queries, or the graphs
+        that declare it state more than one source holon or more than one IRI
         value of ``cga:sourceLayer``.
         """
         from holonic.client import _bind_iri, _run_construct_on_graph
 
-        stated = self._ds._portals._stated
-        queries = stated(Q.GET_PORTAL_QUERY, specification_iri, "query")
-        if not queries:
+        portals = self._ds._portals
+        stated = portals._stated
+        queries_in: dict[str, set[str]] = {}
+        for row in self._ds.backend.query(
+            Q.GET_PORTAL_QUERY, **portals._bindings(specification_iri)
+        ):
+            queries_in.setdefault(str(row["declaredIn"]), set()).add(str(row["query"]))
+        if not queries_in:
             raise ValueError(f"{kind} {specification_iri} not found or has no CONSTRUCT query")
+        if len({frozenset(queries) for queries in queries_in.values()}) > 1:
+            raise ValueError(
+                f"{kind} {specification_iri} is declared with different CONSTRUCT queries "
+                f"in {', '.join(sorted(queries_in))}; nothing was run"
+            )
 
-        construct_query = min(str(q) for q in queries)
+        construct_query = min(next(iter(queries_in.values())))
 
         # Source layer scoping: determine what the CONSTRUCT runs against.
         #
@@ -277,10 +288,10 @@ class TraversalEngine:
         # portal types it sealed or marks it closed, so a dual-typed portal
         # (sealed AND, say, cga:TransformPortal) or one graph's
         # isTraversable true cannot outvote the declaration.
-        stated = self._ds._portals._stated
-        if stated(Q.IS_SEALED_PORTAL, portal_iri, "stated"):
+        asks = self._ds._portals._asks
+        if asks(Q.IS_SEALED_PORTAL, portal_iri):
             raise SealedPortalError(portal_iri)
-        if stated(Q.IS_CLOSED_PORTAL, portal_iri, "stated"):
+        if asks(Q.IS_CLOSED_PORTAL, portal_iri):
             raise SealedPortalError(portal_iri, declared_not_traversable=True)
         if self._is_icon_portal(portal_iri):
             return Graph()
@@ -675,12 +686,12 @@ class TraversalEngine:
                 f"Portal template {template_iri} not found: no graph types it "
                 "cga:PortalTemplate with a cga:sourceHolon"
             )
-        stated = self._ds._portals._stated
-        if stated(Q.IS_SEALED_PORTAL, template_iri, "stated"):
+        asks = self._ds._portals._asks
+        if asks(Q.IS_SEALED_PORTAL, template_iri):
             raise SealedPortalError(template_iri, template=True)
-        if stated(Q.IS_CLOSED_PORTAL, template_iri, "stated"):
+        if asks(Q.IS_CLOSED_PORTAL, template_iri):
             raise SealedPortalError(template_iri, declared_not_traversable=True, template=True)
-        if stated(Q.IS_ICON_PORTAL, template_iri, "stated"):
+        if asks(Q.IS_ICON_PORTAL, template_iri):
             raise ValueError(
                 f"Portal template {template_iri} is a cga:IconPortal; a template "
                 "carries a CONSTRUCT query and cannot be an icon portal"
