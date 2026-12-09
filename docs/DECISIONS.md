@@ -1516,6 +1516,8 @@ Specified as R9.45, with R9.20 amended.
 
 **Amended on 2026-12-06:** On a kept graph, `remove_layer` keeps the holon's PROV-O triples, as `remove_holon` keeps the removed holon's (D-0.9.0-6), and deletes every other triple whose subject is the holon, `cga:lastProjectionHash` included. Until this amendment `remove_layer` deleted the PROV-O triples as well, so a holon that still exists lost from `collect_audit_trail` a traversal into it that a shared context graph records once it unbound that graph; that choice is now alternative (i). `_release_layer_graph` applies one rule to a kept graph for both methods and takes no argument that distinguishes them, so from a graph that both keep, `remove_holon` and `remove_layer` delete the same triples whose subject is the holon, as the rationale states. A graph that no other registered holon binds is deleted as before.
 
+**Amended by D-0.9.0-16:** `remove_layer` raises `ValueError` and changes nothing when the graph is the registry graph or an ontology graph.
+
 ### D-0.9.0-12 -- Portal and template validation follows what the library refuses
 
 Amends D-0.9.0-5 and D-0.9.0-8.
@@ -1632,3 +1634,29 @@ Specified as R9.46.
 - A caller holding a large rdflib graph writes it with `backend.put_graph(graph_iri, graph)` and calls `register_layer(holon_iri, graph_iri, role)`. The graph is not serialized to Turtle.
 - The layer writers are unchanged, and the empty-Turtle idiom keeps working.
 - `register_layer` accepts every graph IRI that a layer writer accepts, including the registry graph and the ontology graphs. Neither refuses them.
+
+**Amended by D-0.9.0-16:** `register_layer` refuses the registry graph and the ontology graphs, so the last implication above no longer holds for it.
+
+### D-0.9.0-16 -- `register_layer` and `remove_layer` refuse the registry and the ontology graphs
+
+Amends D-0.9.0-11 and D-0.9.0-15.
+
+**Context.** `register_layer` accepted the IRI of the registry graph and the IRIs of the two ontology graphs that `_ontology_graphs` loads, `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes` (D-0.9.0-15). `remove_layer` deletes a layer graph that no other registered holon binds (D-0.9.0-11). After `register_layer(h, registry_iri, "interior")`, `remove_layer(h, registry_iri)` therefore deleted the registry, and with it every holon and every portal and template mirror the dataset recorded. The same calls with `urn:holonic:ontology:cga-shapes` deleted the shipped shapes graph (holonic#106). The layer writers `add_interior`, `add_boundary`, `add_projection`, and `add_context` write the same binding through their `graph_iri` argument, and `remove_holon` releases it as `remove_layer` does. Those five methods shipped before 0.9.0.
+
+**Decision.**
+
+- `register_layer` raises `ValueError` and writes nothing when `graph_iri` is the dataset's registry graph or one of the ontology graphs `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes`. The check compares string forms, as the registry check of `add_portal` and `add_portal_template` does (D-0.9.0-13), and runs after `_validate_iri` and before any write. The ontology graph IRIs are refused whether or not the dataset loaded the ontology.
+- `remove_layer` raises `ValueError` and changes nothing for the same IRIs, before it reads the registry, whichever writer bound the graph. A layer writer's binding to one of these graphs stays in the registry, and the graph is not deleted.
+- The private method `_refuse_a_dataset_graph` makes the check for both methods. The private mapping `_ONTOLOGY_GRAPH_FILES` names the ontology graphs and their files, and `_ontology_graphs` reads it.
+- The layer writers and `remove_holon` are unchanged. holonic#112 tracks them.
+
+Specified in R9.45 and R9.46.
+
+**Alternatives considered.** (a) Refuse the graphs in the layer writers as well. Not adopted in this record, because the layer writers are released methods and a refusal there is a Breaking change for the maintainer to decide in holonic#112. (b) Let `remove_layer` remove the binding and keep the graph, as it does for a graph another holon binds. Rejected, because the rule for a kept graph deletes from it every triple whose subject is the holon and whose predicate is outside the PROV-O namespace, and for the registry those triples are the holon's own registration. The rule would need an exception for the registry. A refusal can later be relaxed to an unbinding without breaking a caller; the reverse change would break one. (c) Make `_release_layer_graph` keep these graphs, which covers `remove_holon` as well. Not adopted, for the reason in (b), and because `remove_holon` is a released method whose change belongs with the layer writers in holonic#112. (d) Refuse every IRI in the `urn:holonic:ontology:` namespace. Rejected, because that namespace names ontology terms, and the dataset loads only the two graphs.
+
+**Rationale.** The registry holds every holon's registration, and the ontology graphs hold the vocabulary and shapes the dataset loads at construction. `Q.IS_SEALED_PORTAL` reads `rdfs:subClassOf` axioms from any named graph, which includes those of `cga.ttl`. A layer binding exposes a graph to deletion by `remove_layer`, so neither kind of graph is a layer. Both methods are new in 0.9.0, so the refusal changes no released behavior.
+
+**Implications.**
+
+- `add_boundary(h, "", graph_iri=registry_iri)` followed by `remove_holon(h)` still deletes the registry, as on 0.8.0. holonic#112 tracks it.
+- `remove_layer` cannot remove a layer writer's binding to one of these graphs. `HolonicDataset.update` can delete the binding triples.

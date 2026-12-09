@@ -1,5 +1,7 @@
 """Tests for ``HolonicDataset.register_layer`` (zwelz3/weft#101)."""
 
+import contextlib
+
 import pytest
 from rdflib import RDF, Graph, Literal, URIRef
 
@@ -253,6 +255,68 @@ class TestRegisterLayerRemoval:
         assert statements_about(ds, "urn:holon:dst", "urn:holon:dst/context") == {
             (f"{PROV}wasDerivedFrom", "urn:holon:src")
         }
+
+
+DATASET_GRAPHS = (
+    "urn:holarchy:registry",
+    "urn:holonic:ontology:cga",
+    "urn:holonic:ontology:cga-shapes",
+)
+
+
+def holons(ds):
+    """Return the IRIs the registry types ``cga:Holon``."""
+    rows = ds.query(f"SELECT ?h WHERE {{ GRAPH <{ds.registry_iri}> {{ ?h a <{CGA}Holon> }} }}")
+    return {str(row["h"]) for row in rows}
+
+
+class TestDatasetGraphsAreNeverLayers:
+    """The registry and ontology graphs are never bound or released as a layer (holonic#106)."""
+
+    @pytest.mark.parametrize("graph_iri", DATASET_GRAPHS)
+    @pytest.mark.parametrize("role", ROLES)
+    def test_register_layer_refuses_a_dataset_graph_and_writes_nothing(self, ds, graph_iri, role):
+        ds.add_holon("urn:holon:h", "h")
+        before = all_quads(ds)
+
+        with pytest.raises(ValueError, match="never a holon's layer"):
+            ds.register_layer("urn:holon:h", graph_iri, role)
+
+        assert all_quads(ds) == before
+
+    def test_register_layer_refuses_a_configured_registry(self):
+        ds = HolonicDataset(RdflibBackend(), registry_iri="urn:my:registry")
+        ds.add_holon("urn:holon:h", "h")
+        before = all_quads(ds)
+
+        with pytest.raises(ValueError, match="registry graph"):
+            ds.register_layer("urn:holon:h", URIRef("urn:my:registry"), "interior")
+
+        assert all_quads(ds) == before
+
+    def test_registering_and_removing_the_registry_keeps_every_holon(self, ds):
+        ds.add_holon("urn:holon:h", "h")
+        ds.add_holon("urn:holon:other", "other")
+
+        with contextlib.suppress(ValueError):
+            ds.register_layer("urn:holon:h", ds.registry_iri, "interior")
+        with contextlib.suppress(ValueError):
+            ds.remove_layer("urn:holon:h", ds.registry_iri)
+
+        assert holons(ds) == {"urn:holon:h", "urn:holon:other"}
+
+    @pytest.mark.parametrize("graph_iri", DATASET_GRAPHS)
+    def test_remove_layer_refuses_a_dataset_graph_a_layer_writer_bound(self, ds, graph_iri):
+        ds.add_holon("urn:holon:h", "h")
+        ds.add_holon("urn:holon:other", "other")
+        ds.add_boundary("urn:holon:h", "", graph_iri=graph_iri)
+        before = all_quads(ds)
+
+        with pytest.raises(ValueError, match="never a holon's layer"):
+            ds.remove_layer("urn:holon:h", graph_iri)
+
+        assert all_quads(ds) == before
+        assert holons(ds) == {"urn:holon:h", "urn:holon:other"}
 
 
 class TestRegisterLayerTraversability:
