@@ -74,7 +74,9 @@ later are the layer's. Registering the same graph in the same role again
 adds no binding or typing triple, and an unknown role raises
 `ValueError` before any write. So do the registry graph and the ontology
 graphs `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes`,
-which are never a holon's layer (D-0.9.0-16).
+which `register_layer()` does not bind and `remove_layer()` does not
+release (D-0.9.0-16). The layer writers still bind them
+([#112](https://github.com/zwelz3/holonic/issues/112)).
 `remove_holon()` and `remove_layer()` release the graph as they release
 one a layer writer registered (D-0.9.0-15).
 

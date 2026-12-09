@@ -271,7 +271,11 @@ def holons(ds):
 
 
 class TestDatasetGraphsAreNeverLayers:
-    """The registry and ontology graphs are never bound or released as a layer (holonic#106)."""
+    """``register_layer`` does not bind, and ``remove_layer`` does not release, a dataset graph.
+
+    A dataset graph is the registry or an ontology graph (holonic#106). The
+    layer writers still bind them (holonic#112).
+    """
 
     @pytest.mark.parametrize("graph_iri", DATASET_GRAPHS)
     @pytest.mark.parametrize("role", ROLES)
@@ -279,8 +283,18 @@ class TestDatasetGraphsAreNeverLayers:
         ds.add_holon("urn:holon:h", "h")
         before = all_quads(ds)
 
-        with pytest.raises(ValueError, match="never a holon's layer"):
+        with pytest.raises(ValueError, match="register_layer does not bind"):
             ds.register_layer("urn:holon:h", graph_iri, role)
+
+        assert all_quads(ds) == before
+
+    @pytest.mark.parametrize("graph_iri", DATASET_GRAPHS[1:])
+    def test_register_layer_refuses_an_ontology_graph_given_as_a_uriref(self, ds, graph_iri):
+        ds.add_holon("urn:holon:h", "h")
+        before = all_quads(ds)
+
+        with pytest.raises(ValueError, match="an ontology graph"):
+            ds.register_layer("urn:holon:h", URIRef(graph_iri), "boundary")
 
         assert all_quads(ds) == before
 
@@ -312,7 +326,7 @@ class TestDatasetGraphsAreNeverLayers:
         ds.add_boundary("urn:holon:h", "", graph_iri=graph_iri)
         before = all_quads(ds)
 
-        with pytest.raises(ValueError, match="never a holon's layer"):
+        with pytest.raises(ValueError, match="register_layer does not bind"):
             ds.remove_layer("urn:holon:h", graph_iri)
 
         assert all_quads(ds) == before

@@ -817,7 +817,10 @@ class HolonicDataset:
             kind = "an ontology graph"
         else:
             return
-        raise ValueError(f"{graph_iri} is {kind} of the dataset, which is never a holon's layer")
+        raise ValueError(
+            f"{graph_iri} is {kind} of the dataset, which register_layer does not bind "
+            "and remove_layer does not release"
+        )
 
     def register_layer(self, holon_iri: str, graph_iri: str, role: str) -> str:
         """Register a named graph as one of a holon's layers without writing to it.
