@@ -72,7 +72,11 @@ ds.register_layer("urn:holon:x", "urn:holon:x/interior/model", "interior")
 The graph may be empty or absent from the store; triples written to it
 later are the layer's. Registering the same graph in the same role again
 adds no binding or typing triple, and an unknown role raises
-`ValueError` before any write.
+`ValueError` before any write. So do the registry graph and the ontology
+graphs `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes`,
+which `register_layer()` does not bind and `remove_layer()` does not
+release (D-0.9.0-16). The layer writers still bind them
+([#112](https://github.com/zwelz3/holonic/issues/112)).
 `remove_holon()` and `remove_layer()` release the graph as they release
 one a layer writer registered (D-0.9.0-15).
 
@@ -104,8 +108,8 @@ projection even when it is unchanged, and binds the graph to the holon
 again. The holon's PROV-O triples stay, as after
 `remove_holon()`, so `collect_audit_trail` still reports a traversal
 into the holon that a shared context graph records. It raises
-`ValueError` when the holon does not bind the graph, and records no
-provenance.
+`ValueError` when the holon does not bind the graph, and when the graph
+is the registry graph or an ontology graph, and records no provenance.
 
 **Portal lifecycle.** `HolonicDataset.add_portal(iri, source_iri,
 target_iri, construct_query=None, *, portal_type="cga:TransformPortal",

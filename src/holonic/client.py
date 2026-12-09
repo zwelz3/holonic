@@ -405,6 +405,12 @@ def _health_from_report(
     return MembraneHealth.INTACT
 
 
+_ONTOLOGY_GRAPH_FILES = {
+    "urn:holonic:ontology:cga": "cga.ttl",
+    "urn:holonic:ontology:cga-shapes": "cga-shapes.ttl",
+}
+
+
 @lru_cache(maxsize=1)
 def _ontology_graphs() -> tuple[tuple[str, Graph], ...]:
     """Parse the bundled CGA ontology + shapes once, process-wide.
@@ -416,12 +422,9 @@ def _ontology_graphs() -> tuple[tuple[str, Graph], ...]:
     returned graphs are treated as read-only and must not be mutated.
     """
     ontology_dir = Path(__file__).parent / "ontology"
-    sources = (
-        ("urn:holonic:ontology:cga", ontology_dir / "cga.ttl"),
-        ("urn:holonic:ontology:cga-shapes", ontology_dir / "cga-shapes.ttl"),
-    )
     graphs: list[tuple[str, Graph]] = []
-    for graph_iri, path in sources:
+    for graph_iri, file_name in _ONTOLOGY_GRAPH_FILES.items():
+        path = ontology_dir / file_name
         if not path.exists():
             continue
         g = Graph()
@@ -805,6 +808,20 @@ class HolonicDataset:
         self._maybe_refresh(graph_iri)
         return graph_iri
 
+    def _refuse_a_dataset_graph(self, graph_iri: str) -> None:
+        """Raise ``ValueError`` if ``graph_iri`` names the registry or an ontology graph."""
+        # Either IRI may be an rdflib URIRef or Literal, which never equals a str.
+        if str(graph_iri) == str(self.registry_iri):
+            kind = "the registry graph"
+        elif str(graph_iri) in _ONTOLOGY_GRAPH_FILES:
+            kind = "an ontology graph"
+        else:
+            return
+        raise ValueError(
+            f"{graph_iri} is {kind} of the dataset, which register_layer does not bind "
+            "and remove_layer does not release"
+        )
+
     def register_layer(self, holon_iri: str, graph_iri: str, role: str) -> str:
         """Register a named graph as one of a holon's layers without writing to it.
 
@@ -838,8 +855,10 @@ class HolonicDataset:
             ``graph_iri``.
 
         Raises:
-            ValueError: If either IRI is invalid or ``role`` is not one of
-                the four roles. Nothing is written.
+            ValueError: If either IRI is invalid, ``role`` is not one of
+                the four roles, or ``graph_iri`` is the registry graph or one
+                of the ontology graphs ``urn:holonic:ontology:cga`` and
+                ``urn:holonic:ontology:cga-shapes``. Nothing is written.
 
         When ``metadata_updates="eager"``, the metadata of ``graph_iri`` is
         refreshed.
@@ -848,6 +867,7 @@ class HolonicDataset:
         """
         _validate_iri(holon_iri, "holon_iri")
         _validate_iri(graph_iri, "graph_iri")
+        self._refuse_a_dataset_graph(graph_iri)
         predicate = self._ROLE_PREDICATE_MAP.get(role) if isinstance(role, str) else None
         if predicate is None:
             roles = ", ".join(map(repr, self._ROLE_PREDICATE_MAP))
@@ -1307,8 +1327,11 @@ class HolonicDataset:
             registered holon binds it and it was kept.
 
         Raises:
-            ValueError: If either IRI is invalid, or if the registry holds
-                no layer binding from ``holon_iri`` to ``graph_iri``. The
+            ValueError: If either IRI is invalid, if the registry holds
+                no layer binding from ``holon_iri`` to ``graph_iri``, or if
+                ``graph_iri`` is the registry graph or one of the ontology
+                graphs ``urn:holonic:ontology:cga`` and
+                ``urn:holonic:ontology:cga-shapes``. Nothing is changed. The
                 registry need not type ``holon_iri`` ``cga:Holon``.
 
         When ``metadata_updates="eager"``, the metadata of the registry
@@ -1317,6 +1340,7 @@ class HolonicDataset:
 
         .. versionadded:: 0.9.0
         """
+        self._refuse_a_dataset_graph(graph_iri)
         bound = self.backend.ask(
             Q.HOLON_BINDS_LAYER_GRAPH,
             registry=_bind_iri(self.registry_iri, "registry_iri"),

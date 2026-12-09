@@ -157,7 +157,11 @@ All notable changes to this project will be documented in this file.
   the registry's binding and typing triples and the graph unchanged. An
   unknown role or an invalid IRI raises `ValueError` before any write.
   `remove_holon` and `remove_layer` release the graph by the rules they apply
-  to a graph a layer writer registers.
+  to a graph a layer writer registers. The registry graph and the ontology
+  graphs `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes` are
+  refused with `ValueError` before any write, so a later `remove_layer`
+  cannot delete them ([#106](https://github.com/zwelz3/holonic/issues/106),
+  D-0.9.0-16).
 - **`MembraneResult.focus_node_counts`** (R3.8, D-0.9.0-14). Maps the IRI of
   each boundary node shape that has a target, an implicit class target
   included, to the number of focus nodes its targets select, `0` included, so
@@ -222,7 +226,10 @@ All notable changes to this project will be documented in this file.
   traversal into the holon that a shared context graph records, as after
   `remove_holon`. The method then returns `False`. It raises `ValueError` when the registry
   holds no layer binding from the holon to the graph, and records nothing in
-  provenance (D-0.9.0-11).
+  provenance (D-0.9.0-11). It also raises `ValueError` and changes nothing
+  when the graph is the registry graph or one of the ontology graphs, whichever
+  writer bound it, so it never deletes them
+  ([#106](https://github.com/zwelz3/holonic/issues/106), D-0.9.0-16).
 - **`cga:servesCapability` links a portal to the capability it serves**
   ([#57](https://github.com/zwelz3/holonic/issues/57), R4.6). The new object
   property has domain `cga:TraversalSpecification`, so it applies to a portal
@@ -654,6 +661,11 @@ All notable changes to this project will be documented in this file.
 
 ### Known issues
 
+- The layer writers `add_interior`, `add_boundary`, `add_projection`, and
+  `add_context` still accept the registry graph and the ontology graphs as
+  `graph_iri`, and `remove_holon` then deletes the graph, as on 0.8.0
+  ([#112](https://github.com/zwelz3/holonic/issues/112)). `register_layer` and
+  `remove_layer` refuse them.
 - Four parser warnings remain, all one upstream limitation: specl 1.0 cannot
   express a `urn:` vocabulary namespace, so the CGA terms under `governs:`
   emit as literals instead of IRIs. Reported upstream. Until it is resolved,

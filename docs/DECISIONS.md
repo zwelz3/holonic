@@ -1228,7 +1228,7 @@ Only the `xsd:boolean` value `false` of `cga:isTraversable` blocks a portal. A p
 
 **Amended by D-0.9.0-9:** `traverse` and `dry_run` choose a direct portal that is neither sealed nor marked `cga:isTraversable false` before they fall back to `find_portal`, so a blocked portal between the pair no longer hides an open one. `find_path` reads `Q.ALL_PORTALS` and removes the portals that are not traversable. It reads the blocked portals with `Q.BLOCKED_AMONG_TEMPLATE`, which lists the portals, when the portals it read, restricted to those serving `capability` when one is given, include at most ten a query can name, and with `Q.BLOCKED_PORTALS` otherwise. The two queries replace `Q.TRAVERSABLE_PORTALS`. Without `include_blocked`, `find_path` reads `Q.ALL_PORTALS` and one blocked-portal query, two queries where it read one. With a `capability` it also reads `Q.PORTALS_SERVING_CAPABILITY`, three queries where it read two. It reads no blocked-portal query when none of the portals it read, restricted to those serving `capability` when one is given, can be named by a query.
 
-**Amended by D-0.9.0-16:** The sealed and icon types and the `cga:isTraversable` values of a portal are read only from the graphs that declare it, so a statement in any other graph no longer blocks it.
+**Amended by D-0.9.0-17.**
 
 ### D-0.9.0-4 -- A portal names the capability it serves
 
@@ -1346,7 +1346,7 @@ Specified in R4.5 and R9.24.
 
 **Amended by D-0.9.0-13:** `add_portal`, `bulk_load`, and `add_portal_template` raise `ValueError` when their Turtle states a `cga:isTraversable` value that is not an `xsd:boolean` with a valid lexical form. `add_portal` and `add_portal_template` then write nothing; `bulk_load` does not write the refused portal or the items after it, and the holons and earlier portals of the call stay written (holonic#98). Traversal no longer reads `cga:isTraversable` as this record states. A portal or template is blocked when any graph states for it a `cga:isTraversable` value other than the `xsd:boolean` `true`, so the reading that only the `xsd:boolean` `false` blocks no longer holds, and alternative (f) is superseded: the plain literal `"false"`, the integer `0`, and every other value outside the range of `cga:isTraversable` now block. `Q.IS_CLOSED_PORTAL` changes with `Q.BLOCKED_PORTALS`, so the statement that it is unchanged no longer holds. `cga:IsTraversableShape` still reports such a value at Violation.
 
-**Amended by D-0.9.0-16:** The type triple is read from the graphs that declare the portal, and the subclass axioms only from the registry and `urn:holonic:ontology:cga`. The statements above that read both from any named graph no longer hold, and an axiom in a holon's interior no longer seals or empties every portal of its class. The open question in the Implications is settled.
+**Amended by D-0.9.0-17.**
 
 ### D-0.9.0-8 -- A portal template holds one query, honors blocking declarations, and is removed with the holon that offers it
 
@@ -1384,7 +1384,7 @@ Specified in R4.7 and R9.20. This supersedes two implications of D-0.9.0-5: a te
 
 **Amended by D-0.9.0-13:** `cga:PortalTemplateShape` also reports at Violation a template typed with a class whose `rdfs:subClassOf` chain to `cga:IconPortal` the validated graph states. A template typed with a subclass of `cga:Portal` or `cga:TransformPortal` is still not reported by it. The implication that `add_portal_template` does not check the triples of `extra_ttl` is out of date. Under D-0.9.0-10 it refuses a `cga:servesCapability` value there that is not an IRI, and a `cga:sourceHolon` or `cga:targetHolon` stated there for another subject that is not one IRI or that a graph already declares with another value, and under D-0.9.0-13 it refuses a `cga:isTraversable` value there that is not an `xsd:boolean`. It still writes a second `cga:constructQuery` stated there with the template. A template marked with any `cga:isTraversable` value other than the `xsd:boolean` `true` is blocked, so the statement of the amendment by D-0.9.0-12 that a template marked with a value other than the `xsd:boolean` `false` is traversed no longer holds.
 
-**Amended by D-0.9.0-16:** `traverse_template` reads the template's types and `cga:isTraversable` values from the graphs that declare it, so the statement that each declaration counts in any graph no longer holds. The reads of the `cga:PortalTemplate` type that tell a template from a portal still read every graph (holonic#116).
+**Amended by D-0.9.0-17.**
 
 ### D-0.9.0-9 -- Traversal chooses an open portal and reads `cga:sourceLayer` by IRI
 
@@ -1435,7 +1435,7 @@ A specification with several IRI values of `cga:sourceLayer` is scoped by one of
 
 **Amended by D-0.9.0-10:** `Q.FIND_PORTALS_DIRECT` selects the portals between a pair in a subquery ordered by IRI, and `Q.FIND_PORTAL_DIRECT` is its first page of one, so `find_portal` returns the portal with the smallest IRI and `find_traversable_portal` the open portal with the smallest IRI, which `TestDirectTraversalTakesTheSmallestOpenIri` pins for `traverse`. `find_path` reads `Q.PORTAL_CAPABILITIES` on every call, where it read `Q.PORTALS_SERVING_CAPABILITY` only with a `capability`, so each count above for `find_path` without a `capability` gains one SELECT query. Each count above gains one SELECT query, `Q.PORTAL_CLASSES_AMONG_TEMPLATE`, when a portal the call returns, or for `traverse` and `dry_run` the portal they run, has more than one type other than `cga:Portal`. `TestDirectTraversalClassifiesOnlyItsPortal` pins that `traverse` and `dry_run` read none beside a sealed portal with two types.
 
-**Amended by D-0.9.0-16:** A portal or template whose declaring graphs state more than one IRI value of `cga:sourceLayer` raises `ValueError` and runs nothing, so the statement that store order chooses one no longer holds.
+**Amended by D-0.9.0-17.**
 
 ### D-0.9.0-10 -- A capability is checked on write and matched per declaration
 
@@ -1489,7 +1489,7 @@ Specified in R4.2 and R4.6.
 - On rdflib at `b4b22fa`, two parts of `Q.FIND_PORTALS_FROM` account for the difference. `ORDER BY` makes the store evaluate the subquery, with its `cga:PortalTemplate` check, for every portal of the holon before `LIMIT` applies: the subquery alone took 0.37 s ordered and 0.01 s without `ORDER BY`. The store also evaluates the outer pattern for every portal of the holon before it joins the page, so the whole query took 0.59 s without `ORDER BY` and 0.72 s with it. Jena's cost was not measured.
 - The maintainer accepted this cost for now, and holonic#89 tracks the research into a page that does not read every portal of the holon.
 
-**Amended by D-0.9.0-16:** `portal_type` reads a type's chain to `cga:Portal` from the registry and `urn:holonic:ontology:cga` only, and the types, labels, queries, and capabilities from the graphs that declare the portal. `Q.GET_PORTAL_QUERY` returns the queries those graphs state.
+**Amended by D-0.9.0-17.**
 
 ### D-0.9.0-11 -- `remove_layer` unbinds one layer graph from a holon that stays
 
@@ -1526,7 +1526,9 @@ Specified as R9.45, with R9.20 amended.
 
 **Amended on 2026-12-06:** On a kept graph, `remove_layer` keeps the holon's PROV-O triples, as `remove_holon` keeps the removed holon's (D-0.9.0-6), and deletes every other triple whose subject is the holon, `cga:lastProjectionHash` included. Until this amendment `remove_layer` deleted the PROV-O triples as well, so a holon that still exists lost from `collect_audit_trail` a traversal into it that a shared context graph records once it unbound that graph; that choice is now alternative (i). `_release_layer_graph` applies one rule to a kept graph for both methods and takes no argument that distinguishes them, so from a graph that both keep, `remove_holon` and `remove_layer` delete the same triples whose subject is the holon, as the rationale states. A graph that no other registered holon binds is deleted as before.
 
-**Amended by D-0.9.0-16:** A graph that the registry binds as a holon's interior, projection, or context declares no portal or template, so it no longer keeps a registry mirror.
+**Amended by D-0.9.0-16:** `remove_layer` raises `ValueError` and changes nothing when the graph is the registry graph or an ontology graph.
+
+**Amended by D-0.9.0-17.**
 
 ### D-0.9.0-12 -- Portal and template validation follows what the library refuses
 
@@ -1555,7 +1557,7 @@ Specified in R4.1 and R4.7.
 
 **Amended by D-0.9.0-13:** `add_portal_template` refuses the registry graph as `add_portal` does, for `graph_iri` and for its `<holon_iri>/boundary` default, so the implication that it accepts the registry no longer holds. `cga:PortalTemplateShape` reports a template typed with a subclass of `cga:IconPortal` at Violation when the validated graph states the chain. `add_portal` and `add_portal_template` refuse `cga:isTraversable "false"` in `extra_ttl`. The decision that `traverse_template` keeps traversing a template marked `cga:isTraversable "false"` is reversed: traversal blocks a portal or a template marked with any `cga:isTraversable` value other than the `xsd:boolean` `true`, so a template is still read as a portal is, and alternative (d) is adopted in a wider form. `TestPortalTemplates::test_a_string_false_suspends_a_template` replaces `test_a_string_false_does_not_suspend_a_template` and pins the new result.
 
-**Amended by D-0.9.0-16:** `traverse_template` reads a subclass chain only from the registry and `urn:holonic:ontology:cga`, so the implication that it reads a chain any one named graph states no longer holds. `cga:PortalTemplateShape` and `traverse_template` agree when the registry holds the axioms.
+**Amended by D-0.9.0-17.**
 
 ### D-0.9.0-13 -- Templates refuse the registry graph, icon subclasses are reported, and `cga:isTraversable` is written as a boolean and read failing closed
 
@@ -1647,54 +1649,30 @@ Specified as R9.46.
 - The layer writers are unchanged, and the empty-Turtle idiom keeps working.
 - `register_layer` accepts every graph IRI that a layer writer accepts, including the registry graph and the ontology graphs. Neither refuses them.
 
-**Amended by D-0.9.0-16:** A `cga:isTraversable` value written with `put_graph` or `post_graph` blocks traversal only in a graph that declares the portal or template and that the registry does not bind as an interior, projection, or context.
+**Amended by D-0.9.0-16:** `register_layer` refuses the registry graph and the ontology graphs, so the last implication above no longer holds for it.
 
-### D-0.9.0-16 -- A portal's statements are read only from the graphs that declare it
+**Amended by D-0.9.0-17.**
 
-**Context.** holonic read the statements about a portal or template from every named graph. A holon's interior receives what traversals into that holon deliver, so one holon's data could change another holon's portal. A `cga:sourceLayer cga:DatasetRole` triple in any interior widened a portal or template to the whole dataset, and a second `cga:sourceHolon` there redirected its scope, with the outcome chosen by store order (holonic#83). A `cga:constructQuery` in an unrelated interior replaced a portal's query when it sorted first (D-0.9.0-10). One `rdfs:subClassOf` axiom from a portal class to `cga:SealedPortal` or `cga:IconPortal` in any interior sealed or emptied every portal of that class (holonic#107, D-0.9.0-7, Implications). holonic#108 asked which graphs may declare a portal or template. The maintainer chose option B, the declaring graph, on 2026-12-08.
+### D-0.9.0-16 -- `register_layer` and `remove_layer` refuse the registry and the ontology graphs
+
+Amends D-0.9.0-11 and D-0.9.0-15.
+
+**Context.** `register_layer` accepted the IRI of the registry graph and the IRIs of the two ontology graphs that `_ontology_graphs` loads, `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes` (D-0.9.0-15). `remove_layer` deletes a layer graph that no other registered holon binds (D-0.9.0-11). After `register_layer(h, registry_iri, "interior")`, `remove_layer(h, registry_iri)` therefore deleted the registry, and with it every holon and every portal and template mirror the dataset recorded. The same calls with `urn:holonic:ontology:cga-shapes` deleted the shipped shapes graph (holonic#106). The layer writers `add_interior`, `add_boundary`, `add_projection`, and `add_context` write the same binding through their `graph_iri` argument, and `remove_holon` releases it as `remove_layer` does. Those five methods shipped before 0.9.0.
 
 **Decision.**
 
-- A graph declares a portal when it states the portal's `cga:sourceHolon` and `cga:targetHolon`. A graph declares a template when it types the template `cga:PortalTemplate` and states its `cga:sourceHolon`. These are the patterns discovery already used to recognize each.
-- A graph that the registry binds to a holon with `cga:hasInterior`, `cga:hasProjection`, or `cga:hasContext` declares nothing, whatever other binding it has. The bindings are read from the registry graph only.
-- The registry graph declares a portal or template only when no other graph declares it. `add_portal` and `add_portal_template` write the declaration to a boundary graph or to `graph_iri`, and the same statements to the registry, so the registry's copy of what they wrote is a mirror that holonic does not read for scope, query, sealing, closure, or capability. The rule holds per portal: one other graph that declares the portal, toward any target, takes the registry out of its declaring graphs.
-- Discovery (`find_portals_from`, `iter_portals_from`, `find_portals_to`, `iter_portals_to`, `find_portal`, `find_traversable_portal`, `find_path`, `find_portal_templates`, `get_portal_template`, `list_portals`, `get_portal`, `holon_neighborhood`, `summary`), the portal count of `holarchy_summary`, the portal walks of `resolve`, `is_traversable`, `traverse_portal`, `traverse`, `dry_run`, and `traverse_template` read a portal's or template's `rdf:type` values, `cga:sourceHolon`, `cga:targetHolon`, `cga:sourceLayer`, `cga:constructQuery`, `rdfs:label`, `cga:servesCapability`, and `cga:isTraversable` only from its declaring graphs.
-- A type counts as a subclass of `cga:Portal`, `cga:SealedPortal`, or `cga:IconPortal` only through an `rdfs:subClassOf` chain that the registry graph or `urn:holonic:ontology:cga` states, matched within one of the two as D-0.9.0-7 matches it within one graph. The portal's types come from its declaring graphs.
-- When the declaring graphs state more than one `cga:sourceHolon`, or more than one IRI value of `cga:sourceLayer`, `traverse_portal`, `traverse`, `dry_run`, and `traverse_template` raise `ValueError` naming the values and run no query. Where they state several CONSTRUCT queries, the smallest runs, as D-0.9.0-10 states.
-- `update_portal` writes each new query, label, and type to every declaring graph and to the registry. It wrote them to the registry only, after deleting the old values from every graph.
-- The registry mirror rule of D-0.9.0-6 and D-0.9.0-11 follows: a graph the registry binds as an interior, projection, or context no longer keeps a mirror when the layer graph that declared the portal is deleted.
-- The reads of the `cga:PortalTemplate` type by which `traverse_portal` and `remove_portal` refuse a template, `add_portal` and `add_portal_template` refuse an IRI, and discovery excludes a template, are unchanged and still read every graph (holonic#116).
+- `register_layer` raises `ValueError` and writes nothing when `graph_iri` is the dataset's registry graph or one of the ontology graphs `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes`. The check compares string forms, as the registry check of `add_portal` and `add_portal_template` does (D-0.9.0-13), and runs after `_validate_iri` and before any write. The ontology graph IRIs are refused whether or not the dataset loaded the ontology.
+- `remove_layer` raises `ValueError` and changes nothing for the same IRIs, before it reads the registry, whichever writer bound the graph. A layer writer's binding to one of these graphs stays in the registry, and the graph is not deleted.
+- The private method `_refuse_a_dataset_graph` makes the check for both methods. The private mapping `_ONTOLOGY_GRAPH_FILES` names the ontology graphs and their files, and `_ontology_graphs` reads it.
+- The layer writers and `remove_holon` are unchanged. holonic#112 tracks them.
 
-**Evaluation.** The registry is a declaring graph only when no other graph declares the portal, an existence check that SPARQL states with `NOT EXISTS`. On rdflib, `GRAPH ?g` with a bound subject visits every named graph, so a check per row costs one pass over the named graphs. The queries keep that cost to one pass in four ways.
+Specified in R9.45 and R9.46.
 
-- `Q.ALL_PORTALS`, `Q.PORTAL_CAPABILITIES`, `Q.BLOCKED_PORTALS`, and `Q.BLOCKED_AMONG_TEMPLATE` return the registry's rows with `?inRegistry` true, and `_portals._declared` drops them for a portal that another row's graph declares.
-- The queries about one portal or template (`Q.DECLARING_GRAPHS`, `Q.IS_SEALED_PORTAL`, `Q.IS_CLOSED_PORTAL`, `Q.IS_ICON_PORTAL`, `Q.GET_PORTAL_QUERY`, `Q.GET_PORTAL_SOURCES`, `Q.GET_PORTAL_SOURCE_LAYERS`) return a row per declaring graph with `?inRegistry`, and `_portals._in_declaring_graphs` keeps the registry's rows only when no other row is present. The three `IS_` queries are `SELECT` queries for this reason.
-- The paged discovery queries, the template queries, `Q.GET_PORTAL`, and the walks need the check in SPARQL, because `LIMIT` and `OFFSET` count rows the store returns. A `MINUS` drops, in one pass, each registry row that another declaring graph repeats with the same variables, which is every mirror `add_portal` writes. `FILTER(IF(sameTerm(?g, ?registry), NOT EXISTS {...}, true))` then checks the registry rows that remain. rdflib evaluates both operands of `||` before it tests either, and only the chosen branch of `IF`.
-- The interior, projection, and context bindings are a `FILTER NOT EXISTS` on the registry graph with the graph bound, which reads the registry's index rather than the named graphs.
+**Alternatives considered.** (a) Refuse the graphs in the layer writers as well. Not adopted in this record, because the layer writers are released methods and a refusal there is a Breaking change for the maintainer to decide in holonic#112. (b) Let `remove_layer` remove the binding and keep the graph, as it does for a graph another holon binds. Rejected, because the rule for a kept graph deletes from it every triple whose subject is the holon and whose predicate is outside the PROV-O namespace, and for the registry those triples are the holon's own registration. The rule would need an exception for the registry. A refusal can later be relaxed to an unbinding without breaking a caller; the reverse change would break one. (c) Make `_release_layer_graph` keep these graphs, which covers `remove_holon` as well. Not adopted, for the reason in (b), and because `remove_holon` is a released method whose change belongs with the layer writers in holonic#112. (d) Refuse every IRI in the `urn:holonic:ontology:` namespace. Rejected, because that namespace names ontology terms, and the dataset loads only the two graphs.
 
-On the store of D-0.9.0-9 (805 named graphs, 5 portals out of `urn:holon:src`, 800 other portals, a third sealed and a third closed), each call took the following times. Each cell gives the median of three calls in each of two rounds, with `main` at `75afdac` and this change alternating in separate processes on a machine shared with other work, at a one-minute load average between 8 and 14.
-
-| Call | `main` | This change |
-|------|--------|-------------|
-| `find_portals_from(src)` | 861 ms, 1043 ms | 736 ms, 1167 ms |
-| `find_portals_from(src, limit=5)` | 764 ms, 962 ms | 695 ms, 1066 ms |
-| `find_path(src, t3)` | 1936 ms, 3787 ms | 2536 ms, 3181 ms |
-| `traverse_portal(src-1)` | 324 ms, 404 ms | 453 ms, 559 ms |
-| `is_traversable` of a sealed portal | 0 ms, 2 ms | 27 ms, 39 ms |
-
-`is_traversable` reads every declaring graph where an `ASK` stopped at the first match. The other differences are within the spread between rounds.
-
-Specified in R4.8, with R4.2, R4.5, R4.7, R9.20, R9.24, R9.45, and R9.46 amended.
-
-**Alternatives considered.** (a) Declaring graphs are the registry and the boundary graphs that the registry binds to the portal's source holon or the template's offering holon, as the comment of 2026-12-07 on holonic#108 stated option B; rejected because it reads the registry beside the boundary, with the consequence (c) describes, and because `add_portal` and `add_portal_template` accept a `graph_iri` that no holon binds, whose declarations D-0.9.0-6 and D-0.9.0-11 already treat as the portal's. The rule above excludes the graphs that traversals and projections write, which are the graphs holonic#83 and holonic#107 found. (b) Exclude only interiors; rejected because a projection is written by `project_holon` and a context by every traversal's provenance, so each carries another holon's data as an interior does. (c) Read the registry mirror as one more declaring graph; rejected because `add_portal` writes `extra_ttl` to the registry, so every portal would have two declaring graphs and a statement added to the registry by hand would count, which holonic#108's comment of 2026-12-08 names as the condition for B. (d) Read subclass axioms only from `urn:holonic:ontology:cga`; rejected because D-0.4.2-5 invites downstream portal classes and R4.5 recognizes them, and their axioms then have no graph to live in. (e) Read subclass axioms from the declaring graph; rejected because an axiom states a class, not a portal, and one boundary's axiom would then reach every portal of the class that boundary declares while not reaching the same class elsewhere. (f) Raise when the declaring graphs state several CONSTRUCT queries, as the review comment of 2026-12-07 proposed; rejected because `add_portal_template` writes a second query given in `extra_ttl` (R4.7), so data holonic's writers produced would stop traversing, and `cga:PortalTemplateShape` already reports it. (g) Apply the rule per declaration, as R4.6 decides capabilities; rejected because the registry fallback then depends on which pair a query asks about, and a portal IRI names one pair for every writer. (h) Check the registry fallback with `FILTER(!sameTerm(?g, ?registry) || NOT EXISTS {...})` on every row; rejected for its cost: `Q.FIND_PORTALS_FROM` alone took 1.3 s to 1.6 s on the store above, against 0.3 s to 0.4 s without the rule.
-
-**Rationale.** A portal is structure, and D-0.3.3-1 places structure in graphs that holonic's writers own. Interiors, projections, and contexts hold data that traversals deliver, so no holon's data decides another holon's portal. Reading each statement from the graph that also states the portal's endpoints keeps a portal's declaration in one place, and the mirror stays a copy for registry validation and discovery of what no boundary holds.
+**Rationale.** The registry holds every holon's registration, and the ontology graphs hold the vocabulary and shapes the dataset loads at construction. `Q.IS_SEALED_PORTAL` reads `rdfs:subClassOf` axioms from any named graph, which includes those of `cga.ttl`. A layer binding exposes a graph to deletion by `remove_layer`, so `register_layer` does not bind either kind of graph and `remove_layer` does not release one. The layer writers still bind them, and holonic#112 holds that path. Both methods are new in 0.9.0, so the refusal changes no released behavior.
 
 **Implications.**
 
-- Data written by `add_portal` and `add_portal_template` reads as before. Statements in an interior, projection, or context, statements added to the registry for a portal a boundary declares, and subclass axioms outside the registry and the ontology graph are no longer read. MIGRATION.md gives the queries that list them.
-- A portal that `update_portal` changed before this version has its query, label, or type in the registry only. Its boundary declares it without them, so `traverse_portal` raises `ValueError` for a missing query until the statement is copied into the boundary.
-- A portal stated only in the registry keeps working, with the registry as its declaring graph.
-- `find_portals_to` and the inbound walk of `resolve` read the same declarations as outbound discovery, so which portals point at a holon changes only for declarations in interiors, projections, and contexts.
-- `cga:PortalTemplateShape`, `cga:SealedPortalShape`, and the other shapes still validate the registry, which holds the mirror. A shape result therefore describes the mirror, and the mirror and a boundary that disagree are not reported.
-- The layer bindings that scope a traversal are still read from every graph. holonic#116 tracks them with the other readers left out of this record.
+- `add_boundary(h, "", graph_iri=registry_iri)` followed by `remove_holon(h)` still deletes the registry, as on 0.8.0. holonic#112 tracks it.
+- `remove_layer` cannot remove a layer writer's binding to one of these graphs. `HolonicDataset.update` can delete the binding triples.
