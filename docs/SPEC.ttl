@@ -1125,13 +1125,14 @@ spec:R9.27 a specl:Requirement ;
 spec:R9.28 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "`traverse()` MUST accept `fail_on_breach: bool = False`" ;
-    dct:description "`traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST roll back injected triples and raise `MembraneBreachError`. Rollback restores a pre-injection snapshot of the target interior." ;
+    dct:description "`traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST roll back injected triples and raise `MembraneBreachError`. When True and validation raises an exception instead of returning a result, it MUST roll back the injected triples before the exception propagates. Rollback restores a pre-injection snapshot of the target interior. `traverse_template()` MUST do the same." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
     specl:sourceLine "701"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-040f5fe0 ;
-    specl:acceptanceCriterion "Given a traversal that produces COMPROMISED validation, when `fail_on_breach=True`, then `MembraneBreachError` is raised and the target interior is unchanged. Injected nodes of a type no shape targets compromise the membrane (R3.7)." ;
+    specl:constrains spec:component-08714979 ;
+    specl:acceptanceCriterion "Given a traversal that produces COMPROMISED validation, when `fail_on_breach=True`, then `MembraneBreachError` is raised and the target interior is unchanged. Injected nodes of a type no shape targets compromise the membrane (R3.7). Given a target boundary whose shape's targets cannot be evaluated, when `traverse()` or `traverse_template()` is called with `fail_on_breach=True`, then `ShapeTargetError` is raised and the target interior is unchanged; when validation raises any other exception, then that exception is raised and the target interior is unchanged." ;
     specl:verifiedBy spec:test-f9074661 .
 
 spec:R9.29 a specl:Requirement ;
@@ -1739,6 +1740,9 @@ spec:component-07cee919 a specl:Component ;
 
 spec:component-0828f80f a specl:Component ;
     dct:identifier "holonic/sparql.py (HOLON_BINDS_LAYER_GRAPH)" .
+
+spec:component-08714979 a specl:Component ;
+    dct:identifier "holonic/_traversal.py (_deliver)" .
 
 spec:component-0878f2d1 a specl:Component ;
     dct:identifier "HolonicDataset.find_portal_templates" .

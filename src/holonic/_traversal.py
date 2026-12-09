@@ -451,6 +451,8 @@ class TraversalEngine:
 
         Raises :class:`MembraneBreachError` when ``fail_on_breach`` is True
         and validation reports COMPROMISED, after removing what it injected.
+        When ``fail_on_breach`` is True and validation raises, removes what it
+        injected and propagates the exception.
         """
         if fail_on_breach:
             validate = True
@@ -482,26 +484,32 @@ class TraversalEngine:
 
         membrane_result = None
         if validate:
-            if fail_on_breach:
-                # Check the injected nodes for untargeted types at Violation
-                # severity by default (holonic#50): SHACL passes a node no
-                # shape targets, so a portal injecting the wrong type would
-                # otherwise leave the membrane INTACT.
-                membrane_result = self._ds._membrane.validate_membrane(
-                    target_iri, injected=injected_delta if injected_delta is not None else Graph()
-                )
-            else:
-                membrane_result = self._ds.validate_membrane(target_iri)
-
-            # Fail-closed: remove exactly what this call injected and raise.
-            # The projection hash is written *after* this check (below), so a
-            # rolled-back breach never poisons the no-op cache (E2): a retry
-            # after fixing the boundary re-injects instead of reporting a
-            # phantom no-op.
-            if fail_on_breach and membrane_result.health == MembraneHealth.COMPROMISED:
+            # Fail-closed: a breach, or a validation that raises instead of
+            # reporting (holonic#101), removes exactly what this call injected
+            # and propagates. Without fail_on_breach no snapshot was taken, so
+            # injected_delta is None and the injection stays. The projection
+            # hash is written *after* this block (below), so a rolled-back
+            # traversal never poisons the no-op cache (E2): a retry after
+            # fixing the boundary re-injects instead of reporting a phantom
+            # no-op.
+            try:
+                if fail_on_breach:
+                    # Check the injected nodes for untargeted types at Violation
+                    # severity by default (holonic#50): SHACL passes a node no
+                    # shape targets, so a portal injecting the wrong type would
+                    # otherwise leave the membrane INTACT.
+                    membrane_result = self._ds._membrane.validate_membrane(
+                        target_iri,
+                        injected=injected_delta if injected_delta is not None else Graph(),
+                    )
+                    if membrane_result.health == MembraneHealth.COMPROMISED:
+                        raise MembraneBreachError(membrane_result)
+                else:
+                    membrane_result = self._ds.validate_membrane(target_iri)
+            except BaseException:
                 if target_interior and injected_delta is not None:
                     self._rollback_injection(target_interior, injected_delta)
-                raise MembraneBreachError(membrane_result)
+                raise
 
         # Persist the projection hash only once validation has passed (E2).
         if inject and target_interior and proj_hash and agent_iri and not is_noop:
@@ -596,7 +604,9 @@ class TraversalEngine:
             If True, validate the target membrane after injection.
         fail_on_breach :
             If True and validation returns COMPROMISED, roll back the
-            injected triples and raise :class:`MembraneBreachError`.
+            injected triples and raise :class:`MembraneBreachError`. If
+            True and validation raises, such as :class:`ShapeTargetError`,
+            roll back the injected triples and propagate the exception.
             Implies ``validate=True``. Injected nodes whose types no
             boundary shape targets also compromise the membrane, at the
             target's declared ``cga:untargetedTypeSeverity`` or

@@ -568,6 +568,65 @@ class TestFailClosedTraversal:
             "(a whole-graph put_graph rollback would clobber it)."
         )
 
+    @staticmethod
+    def _setup_traversal_whose_validation_raises(ds):
+        """Target boundary holds a shape whose ``sh:target`` has no type (holonic#101)."""
+        ds.add_holon("urn:holon:src", "Src")
+        ds.add_interior("urn:holon:src", "<urn:thing:1> a <urn:T> ; <urn:p> 1 .")
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", "<urn:existing> <urn:p> 2 .")
+        ds.add_boundary(
+            "urn:holon:tgt",
+            "<urn:shapes:S> a sh:NodeShape ; sh:target [ <urn:p> 1 ] ;"
+            " sh:property [ sh:path <urn:p> ; sh:minCount 1 ] .",
+        )
+        ds.add_portal(
+            "urn:portal:all",
+            "urn:holon:src",
+            "urn:holon:tgt",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+        ds.add_portal_template(
+            "urn:template:all",
+            "urn:holon:src",
+            "urn:holon:src",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+
+    @pytest.mark.parametrize("by", ["portal", "template"])
+    def test_fail_on_breach_rolls_back_when_validation_raises(self, ds, by):
+        from holonic import ShapeTargetError
+
+        self._setup_traversal_whose_validation_raises(ds)
+        before = self.backend_nt(ds, "urn:holon:tgt/interior")
+        with pytest.raises(ShapeTargetError):
+            if by == "portal":
+                ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+            else:
+                ds.traverse_template("urn:template:all", "urn:holon:tgt", fail_on_breach=True)
+        assert self.backend_nt(ds, "urn:holon:tgt/interior") == before
+
+    def test_fail_on_breach_rolls_back_when_validation_raises_any_error(self, ds, monkeypatch):
+        self._setup_traversal_whose_validation_raises(ds)
+        before = self.backend_nt(ds, "urn:holon:tgt/interior")
+
+        def raise_runtime_error(*args, **kwargs):
+            raise RuntimeError("validation failed to run")
+
+        monkeypatch.setattr(ds._membrane, "validate_membrane", raise_runtime_error)
+        with pytest.raises(RuntimeError, match="validation failed to run"):
+            ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+        assert self.backend_nt(ds, "urn:holon:tgt/interior") == before
+
+    def test_a_raise_without_fail_on_breach_keeps_the_injection(self, ds):
+        from holonic import ShapeTargetError
+
+        self._setup_traversal_whose_validation_raises(ds)
+        with pytest.raises(ShapeTargetError):
+            ds.traverse("urn:holon:src", "urn:holon:tgt")
+        interior = ds.backend.get_graph("urn:holon:tgt/interior")
+        assert any(s == URIRef("urn:thing:1") for s, _, _ in interior)
+
     def test_breach_does_not_poison_noop_cache(self, ds):
         # E2: a rolled-back breach must NOT persist the projection hash, so a
         # retry (after fixing the boundary) re-injects instead of no-op'ing.

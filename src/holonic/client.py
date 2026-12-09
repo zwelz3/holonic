@@ -2237,7 +2237,9 @@ class HolonicDataset:
             If True, validate the target membrane after injection.
         fail_on_breach :
             If True and validation returns COMPROMISED, roll back the
-            injected triples and raise :class:`MembraneBreachError`.
+            injected triples and raise :class:`MembraneBreachError`. If
+            True and validation raises, such as :class:`ShapeTargetError`,
+            roll back the injected triples and propagate the exception.
             Implies ``validate=True``.
         agent_iri :
             If provided, record PROV-O provenance.
@@ -2322,7 +2324,9 @@ class HolonicDataset:
             If True, validate the target membrane after injection.
         fail_on_breach :
             If True and validation returns COMPROMISED, remove the injected
-            triples and raise :class:`MembraneBreachError`. Implies
+            triples and raise :class:`MembraneBreachError`. If True and
+            validation raises, such as :class:`ShapeTargetError`, remove the
+            injected triples and propagate the exception. Implies
             ``validate=True``.
         agent_iri :
             If provided, record a PROV-O traversal activity in the target's

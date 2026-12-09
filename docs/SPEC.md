@@ -698,11 +698,11 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - acceptance: Given 2 holons, when `validate_all()` is called, then a dict with 2 entries is returned, each value a `MembraneResult`.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestValidateAll
 
-- R9.28 `traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST roll back injected triples and raise `MembraneBreachError`. Rollback restores a pre-injection snapshot of the target interior.
+- R9.28 `traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST roll back injected triples and raise `MembraneBreachError`. When True and validation raises an exception instead of returning a result, it MUST roll back the injected triples before the exception propagates. Rollback restores a pre-injection snapshot of the target interior. `traverse_template()` MUST do the same.
   - priority: MUST
   - implementation: verified
-  - constrains: holonic/client.py (traverse)
-  - acceptance: Given a traversal that produces COMPROMISED validation, when `fail_on_breach=True`, then `MembraneBreachError` is raised and the target interior is unchanged. Injected nodes of a type no shape targets compromise the membrane (R3.7).
+  - constrains: holonic/client.py (traverse), holonic/_traversal.py (_deliver)
+  - acceptance: Given a traversal that produces COMPROMISED validation, when `fail_on_breach=True`, then `MembraneBreachError` is raised and the target interior is unchanged. Injected nodes of a type no shape targets compromise the membrane (R3.7). Given a target boundary whose shape's targets cannot be evaluated, when `traverse()` or `traverse_template()` is called with `fail_on_breach=True`, then `ShapeTargetError` is raised and the target interior is unchanged; when validation raises any other exception, then that exception is raised and the target interior is unchanged.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestFailClosedTraversal
 
 - R9.29 `update_portal()` MUST update portal properties in-place without requiring remove+add. Uses per-graph SPARQL DELETE for old values and Turtle parse for new values.

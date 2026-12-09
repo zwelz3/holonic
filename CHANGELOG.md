@@ -311,6 +311,15 @@ All notable changes to this project will be documented in this file.
 
 ### Fixed
 
+- **A traversal with `fail_on_breach=True` removes what it injected when
+  validation raises** ([#101](https://github.com/zwelz3/holonic/issues/101),
+  R9.28). `traverse` and `traverse_template` removed the injected triples
+  when validation reported COMPROMISED, and kept them when validation raised
+  instead of reporting, for example `ShapeTargetError` for a boundary shape
+  whose targets cannot be evaluated, or any error pyshacl raises. They now
+  remove them before the exception propagates, by the rollback a breach
+  uses, so the target interior is unchanged. Without `fail_on_breach` an
+  injection is kept whether validation reports or raises, as before.
 - **`cga-shapes.ttl` declares the `cga` prefix its SPARQL queries use**
   (R3.7, D-0.9.0-14). `cga:ArchivedHolonShape`'s `sh:SPARQLTarget` and the
   `sh:sparql` constraints of the cross-holon and pipeline shapes used `cga:`
