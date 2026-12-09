@@ -698,7 +698,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - acceptance: Given 2 holons, when `validate_all()` is called, then a dict with 2 entries is returned, each value a `MembraneResult`.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestValidateAll
 
-- R9.28 `traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST raise `MembraneBreachError`. When True and validation raises an exception instead of returning a result, `KeyboardInterrupt` included, it MUST propagate the exception. In both cases the call MUST write nothing to the target interior, so the interior holds the triples it held before the call, blank-node triples included. `traverse_template()` MUST do the same.
+- R9.28 `traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST raise `MembraneBreachError`. When True and membrane validation fails or raises, `KeyboardInterrupt` included, the projection MUST NOT be written and the target interior MUST be unchanged. `traverse_template()` MUST do the same.
   - priority: MUST
   - implementation: verified
   - constrains: holonic/client.py (traverse), holonic/client.py (traverse_template), holonic/_traversal.py (_deliver)

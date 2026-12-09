@@ -1125,7 +1125,7 @@ spec:R9.27 a specl:Requirement ;
 spec:R9.28 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "`traverse()` MUST accept `fail_on_breach: bool = False`" ;
-    dct:description "`traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST raise `MembraneBreachError`. When True and validation raises an exception instead of returning a result, `KeyboardInterrupt` included, it MUST propagate the exception. In both cases the call MUST write nothing to the target interior, so the interior holds the triples it held before the call, blank-node triples included. `traverse_template()` MUST do the same." ;
+    dct:description "`traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST raise `MembraneBreachError`. When True and membrane validation fails or raises, `KeyboardInterrupt` included, the projection MUST NOT be written and the target interior MUST be unchanged. `traverse_template()` MUST do the same." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
     specl:sourceLine "701"^^xsd:integer ;
     specl:priority "MUST" ;
