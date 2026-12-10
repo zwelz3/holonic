@@ -361,15 +361,26 @@ def _declaring_graphs(specification: str, graph: str) -> str:
 def _declares(graph: str, specification: str) -> str:
     """Return a filter that holds when ``graph`` declares the portal or template
     ``specification``, both bound before it.
-
-    ``IF`` evaluates only the branch it selects, so a row from the registry
-    reads nothing more.
     """
     owner = f"{graph}Owner"
+    name = graph.lstrip("?")
+    # Each test sits in an IF or an EXISTS so that rdflib evaluates it with the
+    # row's bindings and only when the branch before it does not decide. As a
+    # join, rdflib evaluates the ownership pattern for every portal of the store.
     return f"""FILTER(IF(sameTerm({graph}, ?registry), true, EXISTS {{
         GRAPH ?registry {{ {owner} cga:hasBoundary {graph} }}
         {_not_a_data_layer(graph)}
-        {_owns(specification, owner)}
+        FILTER(IF(
+            EXISTS {{
+                GRAPH ?registry {{ ?{name}AnyOffering cga:offersTemplate {specification} }}
+            }},
+            EXISTS {{ GRAPH ?registry {{ {owner} cga:offersTemplate {specification} }} }},
+            IF(
+                EXISTS {{ GRAPH {graph} {{ {specification} cga:sourceHolon {owner} }} }},
+                true,
+                EXISTS {{ {_owns(specification, owner)} }}
+            )
+        ))
     }}))"""
 
 

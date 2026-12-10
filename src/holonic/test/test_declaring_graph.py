@@ -146,6 +146,13 @@ class TestAGraphThatDoesNotDeclareAPortalDoesNotChangeIt:
         stores.traverse("urn:holon:s", "urn:holon:t", validate=False)
         assert PUBLIC in delivered(stores)
 
+    def test_an_icon_type_does_not_empty_the_traversal(self, stores, kind):
+        state_in(stores, non_declaring_graph(stores, kind), "<urn:portal:p> a cga:IconPortal .")
+
+        stores.traverse("urn:holon:s", "urn:holon:t", validate=False)
+
+        assert PUBLIC in delivered(stores)
+
     def test_a_capability_is_not_served(self, stores, kind):
         state_in(
             stores,
@@ -193,6 +200,42 @@ class TestAGraphThatDoesNotDeclareAPortalDoesNotChangeIt:
         ]
         assert stores.find_path("urn:holon:s", "urn:holon:x") is None
         assert stores.get_portal("urn:portal:p").target_iri == "urn:holon:t"
+
+    def test_the_details_come_from_a_declaring_graph(self, stores, kind):
+        state_in(
+            stores, "urn:holon:s/boundary", "<urn:portal:p> cga:servesCapability <urn:cap:c> ."
+        )
+        label = stores.find_portal("urn:holon:s", "urn:holon:t").label
+        state_in(
+            stores,
+            non_declaring_graph(stores, kind),
+            f"""<urn:portal:p> cga:sourceHolon <urn:holon:s> ;
+                cga:targetHolon <urn:holon:t> ;
+                <http://www.w3.org/2000/01/rdf-schema#label> "a" ;
+                cga:constructQuery "{INJECTED}" .""",
+        )
+
+        for found in [
+            *stores.find_portals_from("urn:holon:s"),
+            *stores.find_portals_from("urn:holon:s", capability="urn:cap:c"),
+            *stores.find_portals_to("urn:holon:t"),
+            stores.find_portal("urn:holon:s", "urn:holon:t"),
+        ]:
+            assert (found.label, found.construct_query) == (label, COPY_ALL)
+
+    def test_a_declaration_does_not_take_a_page(self, stores, kind):
+        """``urn:portal:a`` sorts before ``urn:portal:p``."""
+        state_in(
+            stores,
+            non_declaring_graph(stores, kind),
+            f"""<urn:portal:a> cga:sourceHolon <urn:holon:s> ;
+                cga:targetHolon <urn:holon:t> ;
+                cga:constructQuery "{COPY_ALL}" .""",
+        )
+
+        assert [p.iri for p in stores.find_portals_from("urn:holon:s", limit=1)] == ["urn:portal:p"]
+        assert [p.iri for p in stores.find_portals_to("urn:holon:t", limit=1)] == ["urn:portal:p"]
+        assert stores.find_portal("urn:holon:s", "urn:holon:t").iri == "urn:portal:p"
 
     @pytest.mark.parametrize(
         "start,rogue",
@@ -405,6 +448,27 @@ class TestTemplates:
         offered.traverse_template("urn:template:t", "urn:holon:run", validate=False)
 
         assert delivered(offered, "urn:holon:run") == {("urn:rec:1", RDF_TYPE, "urn:ex:Input")}
+
+    def test_the_details_come_from_a_declaring_graph(self, offered):
+        state_in(
+            offered, offered.registry_iri, "<urn:template:t> cga:servesCapability <urn:cap:c> ."
+        )
+        state_in(
+            offered,
+            "urn:holon:records/boundary",
+            f"""<urn:template:t> a cga:PortalTemplate ;
+                cga:sourceHolon <urn:holon:records> ;
+                cga:servesCapability <urn:cap:c>, <urn:cap:d> ;
+                cga:constructQuery "{INJECTED}" .""",
+        )
+
+        assert offered.find_portal_templates(capability="urn:cap:d") == []
+        for found in [
+            *offered.find_portal_templates(),
+            *offered.find_portal_templates(capability="urn:cap:c"),
+            offered.get_portal_template("urn:template:t"),
+        ]:
+            assert found.construct_query == TEMPLATE_QUERY
 
     def test_a_template_another_holons_boundary_declares_is_not_discovered(self, offered):
         offered.add_holon("urn:holon:other", "other")
