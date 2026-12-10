@@ -545,10 +545,9 @@ its mirror, and triples about a portal in any other graph are not deleted.
 
 `project_holon()`, `apply_pipeline()`, and `run_projection()` raise
 `ValueError` for a `store_as` that `validate_iri()` rejects, `run_projection()`
-for such an `agent_iri`, `traverse_portal()` for such an `inject_into`, and
-`traverse()`, `traverse_template()`, and `traverse_path()` for such an
-`agent_iri`. Each raises before it writes anything. Three kinds of call that
-returned before 0.9.0 now raise:
+for such an `agent_iri`, and `traverse_portal()` for such an `inject_into`.
+Each raises before it writes anything. Two kinds of call that returned in
+0.8.x now raise:
 
 - `project_holon()`, `apply_pipeline()`, and `run_projection()` with an unsafe
   `store_as`, and `traverse_portal()` with an unsafe `inject_into`, when
@@ -558,9 +557,6 @@ returned before 0.9.0 now raise:
 - `run_projection()` with an unsafe `agent_iri`. It recorded a relative value
   such as `agent with space` as a `file://` IRI resolved against the working
   directory, and an absolute value such as `urn:agent with space` verbatim.
-- A traversal that records nothing, such as `traverse()` through a
-  `cga:IconPortal` with `validate=False`, with an unsafe `agent_iri`, which it
-  did not use.
 
 An empty value still means none. Percent-encode an unsafe character instead,
 as for every `add_*` method.

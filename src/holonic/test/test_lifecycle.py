@@ -1731,6 +1731,22 @@ class TestADeletedLayerGraphLosesOnlyItsOwnRegistryTriples:
         assert ds.get_graph_metadata("urn:holon:a").triple_count == 1
         assert ds.get_holon("urn:holon:b").interior_graphs == ["urn:holon:a"]
 
+    def test_a_binding_stated_in_another_interior_keeps_the_graphs_typing_and_metadata(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        for name in ("a", "b", "c"):
+            ds.add_holon(f"urn:holon:{name}", name.upper())
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:holon:a")
+        ds.add_interior("urn:holon:c", binding("urn:holon:b", "hasContext", "urn:holon:a"))
+
+        assert ds.remove_holon("urn:holon:a") is True
+
+        remaining = registry_triples_about(ds, "urn:holon:a")
+        assert (RDF_TYPE, f"{CGA}HolonicGraph") in remaining
+        assert without_graph_typing_and_metadata(remaining) == set()
+        assert ds.backend.graph_exists("urn:holon:a")
+        assert ds.get_holon("urn:holon:a") is None
+        assert ds.get_graph_metadata("urn:holon:a").triple_count == 1
+
     def test_a_graph_named_by_an_inventory_record_leaves_the_records_refresh_time(self):
         ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
         ds.add_holon("urn:holon:a", "A")

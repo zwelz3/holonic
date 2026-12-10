@@ -191,19 +191,16 @@ on a clause listed under Known issues.
 - **Writers check the graph and agent IRIs they write before writing**
   (R9.41, R4.4; holonic#128). `project_holon`, `apply_pipeline`, and
   `run_projection` raise `ValueError` for a `store_as` that `validate_iri`
-  rejects, `run_projection` for such an `agent_iri`, `traverse_portal` for
-  such an `inject_into`, and `traverse`, `traverse_template`, and
-  `traverse_path` for such an `agent_iri`, before anything is written. Three
-  kinds of call that returned in 0.8.x now raise. With
+  rejects, `run_projection` for such an `agent_iri`, and `traverse_portal`
+  for such an `inject_into`, before anything is written. Two kinds of call
+  that returned in 0.8.x now raise. With
   `metadata_updates="off"`, the projection writers and `traverse_portal`
   wrote an unsafe `store_as` or `inject_into` unchecked; under the default
   eager metadata they wrote the graph and then raised from the metadata
   refresh. `run_projection` recorded an unsafe `agent_iri` in its activity: a
   relative value such as `agent with space` as a `file://` IRI resolved
   against the working directory, and an absolute value such as
-  `urn:agent with space` verbatim. A traversal that recorded nothing, such
-  as `traverse` through a `cga:IconPortal` with `validate=False`, accepted an
-  unsafe `agent_iri` it did not use. An empty value still means none.
+  `urn:agent with space` verbatim. An empty value still means none.
   MIGRATION section: "Writers check the graph and agent IRIs they write
   before writing".
 
@@ -564,7 +561,7 @@ on a clause listed under Known issues.
   `remove_holon` of a holon whose IRI names a graph another holon binds
   now keeps that graph's typing and metadata (R9.20). A deleted graph's IRI
   that names a `cga:ClassInstanceCount` record leaves the record's
-  `cga:refreshedAt`.
+  `cga:refreshedAt`, and with it the deleted graph's own value.
 - **Two values of `cga:untargetedTypeSeverity` refuse membrane validation**
   ([#128](https://github.com/zwelz3/holonic/issues/128), R3.7, D-0.9.0-20).
   The severity was read with `Graph.value` over the holon's boundary graphs.
