@@ -33,6 +33,8 @@ import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from rdflib import URIRef
+
 from holonic import sparql as Q
 from holonic.model import (
     AuditTrail,
@@ -171,8 +173,13 @@ class ProvenanceLog:
         return activity_iri
 
     def _build_surface_report(self, holon_iri: str) -> SurfaceReport | None:
-        """Build a surface report from a holon's boundary shapes."""
-        from holonic.client import _bind_iri
+        """Build a surface report from a holon's boundary shapes.
+
+        Raises ``ValueError`` if :func:`holonic.client.validate_iri` rejects
+        ``holon_iri``, and leaves out a boundary graph whose IRI holds a
+        character a SPARQL IRIREF excludes.
+        """
+        from holonic.client import _bind_iri, _is_iriref
 
         boundary_rows = self._ds.backend.query(Q.GET_HOLON_BOUNDARIES, holon=_bind_iri(holon_iri))
         if not boundary_rows:
@@ -181,22 +188,27 @@ class ProvenanceLog:
         # Query the shapes for required/optional fields
         report = SurfaceReport(holon_iri=holon_iri)
         for row in boundary_rows:
-            shape_rows = self._ds.backend.query(f"""
+            if not _is_iriref(row["graph"]):
+                continue
+            shape_rows = self._ds.backend.query(
+                """
                 PREFIX sh: <http://www.w3.org/ns/shacl#>
                 SELECT ?shape ?target_class ?path ?min_count ?severity
-                WHERE {{
-                    GRAPH <{row["graph"]}> {{
+                WHERE {
+                    GRAPH ?boundary {
                         ?shape a sh:NodeShape .
-                        OPTIONAL {{ ?shape sh:targetClass ?target_class }}
-                        OPTIONAL {{
+                        OPTIONAL { ?shape sh:targetClass ?target_class }
+                        OPTIONAL {
                             ?shape sh:property ?prop .
                             ?prop sh:path ?path .
-                            OPTIONAL {{ ?prop sh:minCount ?min_count }}
-                            OPTIONAL {{ ?prop sh:severity ?severity }}
-                        }}
-                    }}
-                }}
-            """)
+                            OPTIONAL { ?prop sh:minCount ?min_count }
+                            OPTIONAL { ?prop sh:severity ?severity }
+                        }
+                    }
+                }
+                """,
+                boundary=URIRef(row["graph"]),
+            )
             for sr in shape_rows:
                 if sr.get("target_class"):
                     tc = sr["target_class"]
@@ -227,7 +239,10 @@ class ProvenanceLog:
 
         Queries all PROV-O activities across every context graph in the
         dataset, correlates traversals with validations, and builds
-        surface reports from boundary shapes.
+        surface reports from boundary shapes. A holon whose IRI
+        :func:`holonic.client.validate_iri` rejects has no surface report,
+        and a boundary graph whose IRI holds a character a SPARQL IRIREF
+        excludes adds nothing to one.
 
         Parameters
         ----------
@@ -260,7 +275,7 @@ class ProvenanceLog:
             into the ``FILTER``. A malformed value now raises
             ``ValueError`` rather than reaching the SPARQL engine.
         """
-        from holonic.client import _xsd_datetime_literal
+        from holonic.client import _is_safe_iri, _xsd_datetime_literal
 
         traversals = []
         validations = []
@@ -335,7 +350,7 @@ class ProvenanceLog:
             participating.add(t.target_iri)
 
         surfaces: dict[str, SurfaceReport] = {}
-        for holon_iri in participating:
+        for holon_iri in filter(_is_safe_iri, participating):
             report = self._build_surface_report(holon_iri)
             if report:
                 surfaces[holon_iri] = report
@@ -357,8 +372,13 @@ class ProvenanceLog:
         See note in ``sparql.py`` PORTAL_TRAVERSAL_HISTORY_TEMPLATE --
         scoped by (source, target) pair, since the current provenance
         schema does not store the portal IRI as a structured triple.
-        Returns an empty list if the portal is not registered.
+        Returns an empty list if the portal is not registered. Raises
+        ``ValueError`` if :func:`holonic.client.validate_iri` rejects the
+        portal's IRI, or its source or target holds a character a SPARQL
+        IRIREF excludes.
         """
+        from holonic.client import _bind_stored_iri
+
         portal = self._ds.get_portal(portal_iri)
         if portal is None:
             return []
@@ -367,6 +387,8 @@ class ProvenanceLog:
         # pull the full audit history.
         safe_limit = max(1, min(int(limit), 10_000))
 
+        _bind_stored_iri(portal.source_iri, "source_iri")
+        _bind_stored_iri(portal.target_iri, "target_iri")
         q = Q.PORTAL_TRAVERSAL_HISTORY_TEMPLATE.format(
             source_iri=portal.source_iri,
             target_iri=portal.target_iri,
@@ -517,25 +539,29 @@ class ProvenanceLog:
         Walks the ``prov:wasDerivedFrom`` chain backward from
         ``holon_iri`` to find all holons that contributed data
         (directly or transitively) via portal traversals. Returns
-        a list of holon IRIs (most direct source first).
+        a list of holon IRIs (most direct source first). Raises
+        ``ValueError`` if ``holon_iri`` or an IRI on the chain holds a
+        character a SPARQL IRIREF excludes.
 
         .. versionadded:: 0.6.0
         """
+        from holonic.client import _bind_stored_iri
+
         chain: list[str] = []
         visited = {holon_iri}
         frontier = [holon_iri]
 
         while frontier:
             current = frontier.pop(0)
-            q = f"""
+            rows = self._ds.backend.query(
+                """
                 PREFIX prov: <http://www.w3.org/ns/prov#>
-                SELECT DISTINCT ?source WHERE {{
-                    GRAPH ?g {{
-                        <{current}> prov:wasDerivedFrom ?source .
-                    }}
-                }}
-            """
-            rows = self._ds.backend.query(q)
+                SELECT DISTINCT ?source WHERE {
+                    GRAPH ?g { ?current prov:wasDerivedFrom ?source . }
+                }
+                """,
+                current=_bind_stored_iri(current, "holon_iri"),
+            )
             for r in rows:
                 src = r["source"]
                 if src not in visited:

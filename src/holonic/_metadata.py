@@ -155,7 +155,13 @@ class MetadataRefresher:
     # ── internals ─────────────────────────────────────────────
 
     def _compute(self, graph_iri: str) -> _GraphStats:
-        """Count triples and class instances in the target graph."""
+        """Count triples and class instances in the target graph.
+
+        A class whose IRI holds a character a SPARQL IRIREF excludes is
+        left out of the class inventory; its triples are still counted.
+        """
+        from holonic.client import _is_iriref
+
         count_rows = self._backend.query(
             sparql.COUNT_GRAPH_TRIPLES_TEMPLATE.format(graph_iri=graph_iri)
         )
@@ -165,7 +171,9 @@ class MetadataRefresher:
             sparql.COUNT_GRAPH_TYPES_TEMPLATE.format(graph_iri=graph_iri)
         )
         classes = [
-            ClassInstanceCount(class_iri=str(r["class"]), count=int(r["n"])) for r in type_rows
+            ClassInstanceCount(class_iri=str(r["class"]), count=int(r["n"]))
+            for r in type_rows
+            if _is_iriref(str(r["class"]))
         ]
         return _GraphStats(graph_iri=graph_iri, triple_count=n, classes=classes)
 

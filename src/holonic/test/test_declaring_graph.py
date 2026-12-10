@@ -4,6 +4,7 @@ holonic#83, holonic#107, holonic#108 (D-0.9.0-17).
 """
 
 import pytest
+from rdflib.plugins.parsers.notation3 import BadSyntax
 
 from holonic.model import SealedPortalError
 
@@ -738,6 +739,30 @@ class TestUpdatePortal:
 
         with pytest.raises(SealedPortalError):
             stores.traverse_portal("urn:portal:p")
+
+    @pytest.mark.parametrize(
+        ("portal_type", "error"),
+        [("ext:NeuralPortal", BadSyntax), ("not a type", ValueError)],
+    )
+    def test_a_refused_type_leaves_a_sealed_portal_unchanged(self, stores, portal_type, error):
+        """holonic#128 item 3: the old type was deleted before the new one was checked."""
+        stores.update_portal("urn:portal:p", portal_type="cga:SealedPortal")
+
+        with pytest.raises(error):
+            stores.update_portal(
+                "urn:portal:p",
+                construct_query=INJECTED,
+                label="relabelled",
+                portal_type=portal_type,
+            )
+
+        assert not stores.find_portal("urn:holon:s", "urn:holon:t").is_traversable
+        with pytest.raises(SealedPortalError):
+            stores.traverse_portal("urn:portal:p")
+        assert delivered(stores) == set()
+        detail = stores.get_portal("urn:portal:p")
+        assert detail.construct_query == COPY_ALL
+        assert detail.label != "relabelled"
 
 
 class TestGetPortal:

@@ -528,7 +528,9 @@ class FusekiClient:
         """Check existence of a named graph.
         Uses a lightweight ASK SPARQL query to avoid heavy graph transfers.
         """
-        ask = f"ASK {{ GRAPH <{graph_uri}> {{ ?s ?p ?o }} }}"
+        from holonic.client import _bind_stored_iri
+
+        ask = f"ASK {{ GRAPH {_bind_stored_iri(graph_uri, 'graph_uri').n3()} {{ ?s ?p ?o }} }}"
         result = await self.query_sparql(ask, accept="application/sparql-results+json")
         # expect JSON with boolean field "boolean"
         boolean = result.get("boolean", False)
