@@ -573,26 +573,31 @@ each run instead of `add_portal()`, `traverse()`, and `remove_portal()`.
 ### `cga:Portal` is disjoint with `cga:PortalTemplate` (#69)
 
 `cga.ttl` now states `cga:Portal owl:disjointWith cga:PortalTemplate`. An
-OWL reasoner reports a graph inconsistent when it types one resource both
-`cga:PortalTemplate` and `cga:Portal`. The second type can be stated
-directly, follow from a type that is a subclass of `cga:Portal`, or follow
-from a property whose domain is `cga:Portal`: `cga:targetHolon`,
-`cga:portalType`, `cga:usesAlignment`, `cga:sourceRealizes`,
-`cga:targetRealizes`, and `cga:activationEvent`. `add_portal()` and
+OWL reasoner reports a graph inconsistent when it infers that one resource is
+both a `cga:PortalTemplate` and a `cga:Portal`. `add_portal()` and
 `add_portal_template()` refuse an IRI that a graph declares as the other
 kind, so the library's writers do not produce such a resource. Data written
 by other means can.
 
 The following query returns each resource that a graph types
-`cga:PortalTemplate` and that is also a portal in one of three ways. A
-graph types it with a class that the ontology graph states is `cga:Portal`
-or a subclass of it. A graph types it with a class whose `rdfs:subClassOf`
-chain the registry states to such a class. A graph states for it a
-property whose domain the ontology graph states is such a class. The query
-reads the registry at `urn:holarchy:registry`; replace that IRI where the
-dataset uses another `registry_iri`. It does not follow a subclass axiom
-stated in any other graph, such as an interior, which a reasoner run over
-every graph would count.
+`cga:PortalTemplate` and for which one of these is stated:
+
+- A graph types it `cga:Portal`, or a class that the ontology graph
+  `urn:holonic:ontology:cga` states, through `rdfs:subClassOf` statements, is
+  a subclass of `cga:Portal`.
+- A graph types it with a class whose `rdfs:subClassOf` chain the registry
+  states to `cga:Portal` or to a class of the previous item.
+- A graph states for it `cga:targetHolon`, `cga:portalType`,
+  `cga:usesAlignment`, `cga:sourceRealizes`, `cga:targetRealizes`, or
+  `cga:activationEvent`, the six properties whose domain `cga.ttl` states is
+  `cga:Portal`.
+
+The query reads the registry at `urn:holarchy:registry`; replace that IRI
+where the dataset uses another `registry_iri`. The query is not a complete
+check. A reasoner infers that a resource is a portal from other statements as
+well, for example the range of `cga:exposesPortal`, a subproperty of one of
+the six properties, a subclass chain split between the ontology graph and the
+registry, or a subclass axiom stated in any other graph.
 
 ```sparql
 PREFIX cga:  <urn:holonic:ontology:>
@@ -608,13 +613,32 @@ SELECT DISTINCT ?resource WHERE {
             GRAPH <urn:holonic:ontology:cga> { ?portalClass rdfs:subClassOf* cga:Portal }
         }
     } UNION {
-        GRAPH <urn:holonic:ontology:cga> {
-            ?property rdfs:domain ?domain .
-            ?domain rdfs:subClassOf* cga:Portal .
+        VALUES ?property {
+            cga:targetHolon cga:portalType cga:usesAlignment
+            cga:sourceRealizes cga:targetRealizes cga:activationEvent
         }
         GRAPH ?propertyGraph { ?resource ?property ?value }
     }
 }
+```
+
+The complete check computes the RDFS closure of the union of the store's
+graphs and returns each resource that the closure types both `cga:Portal` and
+`cga:PortalTemplate`. It needs owlrl, which the `entailment` extra installs,
+and it holds a copy of every graph in memory. For a `HolonicDataset` `ds`:
+
+```python
+import owlrl
+from rdflib import RDF, Graph, Namespace
+
+CGA = Namespace("urn:holonic:ontology:")
+union = Graph()
+for graph_iri in ds.backend.list_named_graphs():
+    union += ds.backend.get_graph(graph_iri)
+owlrl.DeductiveClosure(owlrl.RDFS_Semantics).expand(union)
+both = set(union.subjects(RDF.type, CGA.Portal)) & set(
+    union.subjects(RDF.type, CGA.PortalTemplate)
+)
 ```
 
 Remove such a resource and declare it again with `add_portal()` or

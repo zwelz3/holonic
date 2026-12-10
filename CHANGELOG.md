@@ -141,8 +141,8 @@ on a clause listed under Known issues.
 - **`cga:Portal` is disjoint with `cga:PortalTemplate`, and
   `cga:PortalSourceExistsShape` checks templates** (R4.7, D-0.9.0-8;
   holonic#69). `cga.ttl` states `cga:Portal owl:disjointWith
-  cga:PortalTemplate`, so an OWL reasoner reports a graph that types one
-  resource as both inconsistent. `cga:PortalSourceExistsShape` targets
+  cga:PortalTemplate`, so an OWL reasoner reports a graph inconsistent when it
+  infers that one resource is both. `cga:PortalSourceExistsShape` targets
   `cga:PortalTemplate` as well as `cga:Portal`, and its message reads "Portal
   or template source holon does not exist in the holarchy." where it read
   "Portal source holon does not exist in the holarchy.". The SPARQL-based

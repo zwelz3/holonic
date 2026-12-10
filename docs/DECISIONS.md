@@ -1765,3 +1765,21 @@ Specified in R9.28.
 - A portal stored under an IRI the check rejects is not removed by `remove_holon`, and `remove_portal` rejects its IRI, so only a store-level delete removes it. Discovery returns such a portal with `is_traversable` false, because a query cannot name it (D-0.9.0-9), so `find_path` and `traverse` do not use it.
 - holonic#87 expects `remove_holon` to refuse such a portal before it changes the store. Under this record it skips the portal and removes the holon.
 - A layer graph the check rejects still makes `remove_holon` raise part-way, as in holonic#87's second case, because the layer removal binds the graph with `_bind_iri` after it has removed the holon's portals.
+
+### D-0.9.0-22 -- The ontology's version follows the package version
+
+**Context.** The ontology header of `cga.ttl` states `owl:versionInfo` and `dcterms:modified`, and the header comments of `cga.ttl` and `cga-shapes.ttl` name a version. Earlier releases set these values inconsistently. 0.3.0 and 0.4.3 set them to the release. 0.4.0 and 0.4.2 changed `cga.ttl`, and 0.7.0 changed `cga-shapes.ttl`, without changing them, so 0.5.0 to 0.8.0 shipped files that named 0.4.3. 0.9.0 changes both files (holonic#128). The maintainer stated the rule below in holonic#139, comment 7599991159.
+
+**Decision.**
+
+- From 0.9.0 on, `owl:versionInfo` in `cga.ttl` and the version in the header comments of `cga.ttl` and `cga-shapes.ttl` are the package version of the release.
+- For 0.9.0, `dcterms:modified` in `cga.ttl` is the release date. When the 0.9.0 tag lands after 2026-12-10, the release commit changes it to that date without a further confirmation.
+
+**Alternatives considered.** (a) Set the values to the last release that changed the ontology, as 0.4.3 did. Not adopted, because the maintainer's rule ties them to the package version. (b) Leave the values as they were. Not adopted, because the files would go on naming a release whose ontology they do not hold.
+
+**Rationale.** `_load_ontology` keeps an ontology graph that a store already holds, so a persistent store keeps the ontology of the release that loaded it. When the version follows the package version, the `owl:versionInfo` that a store's `urn:holonic:ontology:cga` graph states names that release, and the upgrade steps in `docs/MIGRATION.md` can be matched against it.
+
+**Implications.**
+
+- A release that changes no term still changes `owl:versionInfo` and the two header comments.
+- holonic#139, comment 7599991159, does not state whether `dcterms:modified` changes in a release that leaves the ontology unchanged.
