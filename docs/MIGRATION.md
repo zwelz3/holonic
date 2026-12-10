@@ -228,6 +228,31 @@ ORDER BY ?graph ?class
 Copy the axioms that should hold into the registry, with
 `ds.backend.parse_into(ds.registry_iri, ttl)`.
 
+### `update_portal` removes a stored type that is a blank node or a literal
+
+`update_portal(portal_iri, portal_type=...)` removes every `rdf:type` value of
+the portal other than `cga:Portal`, in every graph that states one, before it
+writes the new type. In 0.8.x it removed only the IRI values, so a blank node
+or a literal stated as the portal's type stayed after the call. A literal
+that holds a space made the call raise `ParseException` after it had removed
+the IRI types it reached before that literal. Which types those were depends on
+the order of the query's rows, and can be none.
+
+Code that states a type of this kind on a portal and expects it to survive a
+type change states it again after `update_portal` returns. This query lists
+the portals that state such a type, and the graphs that state it:
+
+```sparql
+PREFIX cga: <urn:holonic:ontology:>
+
+SELECT DISTINCT ?graph ?portal ?type
+WHERE {
+    GRAPH ?declaring { ?portal cga:sourceHolon ?source ; cga:targetHolon ?target }
+    GRAPH ?graph { ?portal a ?type FILTER(!isIRI(?type)) }
+}
+ORDER BY ?graph ?portal
+```
+
 ### Shapes with SPARQL-based targets apply, and SHACL rules do not run
 
 Membrane validation now runs pyshacl with SHACL Advanced Features. A boundary
@@ -648,6 +673,17 @@ such an IRI could not be traversed. Percent-encode the character instead
 by discovery with `is_traversable` false, and `find_path()` routes around it.
 `remove_portal()` rejects its IRI too, so delete its triples through the store
 and add the portal again under an encoded IRI.
+
+0.8.x accepted the controls U+007F to U+009F, so a 0.8.x store can hold a
+holon or a layer graph whose IRI holds one. The reads that check a holon's IRI
+with `validate_iri` now refuse such a holon. `get_holon()` and
+`remove_holon()` raise `ValueError` for it. `holarchy_to_yfiles(show_internals=True)`
+leaves it out, and `collect_audit_trail()` leaves out its surface report.
+With the default `metadata_updates="eager"`, a traversal into an interior
+graph whose IRI holds such a control writes the projection, then raises
+`ValueError`, and records no activity (#148). To keep such a holon or graph
+usable, percent-encode the control (`%C2%85` for U+0085), copy its triples to
+the encoded IRI, and delete the old IRI's triples through the store.
 
 ### `remove_holon` keeps layer graphs other holons register (#59)
 

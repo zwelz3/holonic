@@ -39,6 +39,18 @@ on a clause listed under Known issues.
   a new type to the registry only in 0.6.0 and from 0.7.0 also to one other
   graph that states the portal's `cga:sourceHolon`. A boundary graph that
   declares the portal now holds the updated values.
+- **`update_portal` removes a stored type that is a blank node or a literal**
+  ([#128](https://github.com/zwelz3/holonic/issues/128), item 1). With
+  `portal_type`, it removes every `rdf:type` value of the portal other than
+  `cga:Portal` from every graph that states one, and then writes the new type.
+  In 0.8.x it placed each stored type between `<` and `>` in a `DELETE DATA`
+  update, which removed an IRI type and left a blank-node or literal type in
+  place. A literal type that holds a space made it raise `ParseException`
+  after it had removed the IRI types it reached before that literal. Which
+  types those were depends on the order of the query's rows, and can be none.
+  MIGRATION
+  section: "`update_portal` removes a stored type that is a blank node or a
+  literal".
 - **Shapes with SPARQL-based targets apply, and SHACL rules do not run**
   (R3.4, R3.7, D-0.9.0-14). A boundary shape with an `sh:SPARQLTarget`, or
   with an instance of an `sh:SPARQLTargetType`, was skipped in 0.8.x and now
@@ -155,8 +167,18 @@ on a clause listed under Known issues.
   matches the `cga:` terms exactly".
 - **IRIs containing `|`, `^`, a backtick, or a control character are
   rejected** (R9.41, D-0.9.0-9; holonic#70). `validate_iri` and every
-  `add_*` method that validates an IRI raise `ValueError` for them. MIGRATION
-  section: "IRIs containing `|`, `^`, or a backtick are rejected".
+  `add_*` method that validates an IRI raise `ValueError` for them. A holon
+  whose IRI holds a control from U+007F to U+009F, which 0.8.x accepted and
+  stored, is now refused by the reads that check its IRI with
+  `validate_iri`. `get_holon` and `remove_holon` raise `ValueError` for it,
+  where 0.8.x returned and removed it. `holarchy_to_yfiles(show_internals=True)`
+  leaves it out, and `collect_audit_trail` leaves out its surface report,
+  where 0.8.x read it (holonic#142). With the default
+  `metadata_updates="eager"`, a traversal into an interior graph whose IRI
+  holds such a control writes the projection, then raises `ValueError`, and
+  records no activity (holonic#148). With `metadata_updates="off"` it
+  completes as in 0.8.x. MIGRATION section: "IRIs containing `|`, `^`, or a
+  backtick are rejected".
 - **`remove_holon` keeps a layer graph another registered holon binds**
   (R9.20, D-0.9.0-6; holonic#59, holonic#68, holonic#84). It removes the
   removed holon's binding to the graph, the triples in it whose subject is the
@@ -909,6 +931,67 @@ on a clause listed under Known issues.
 - `scripts/spec_compliance_check.py` no longer treats a compound check id such
   as `R9.4-predicates` as its own requirement, which had reported spurious
   implementation drift.
+- **An IRI read back from the store is checked before holonic places it in
+  query, update, or Turtle text** ([#128](https://github.com/zwelz3/holonic/issues/128),
+  item 1; D-0.9.0-21). Caller Turtle can store an IRI that holds a character
+  `validate_iri` rejects, such as `>`, by writing it as a `\u` escape, and
+  0.8.0's fix for second-order injection (S3) did not reach every site that
+  reads such an IRI back. The metadata refresh placed each class IRI of a
+  graph in its update, `remove_holon` placed each portal IRI stated with the
+  holon as source or target in the updates that remove the portal,
+  `update_portal` placed each stored type of the portal in the update that
+  removes it, and a traversal placed the target's stored interior graph in
+  the registry Turtle that binds it. The surface reports of
+  `collect_audit_trail`, `derivation_chain`, `portal_traversal_history`,
+  `get_holon` as the expanded holarchy view calls it for each holon
+  `list_holons` returns, `CustomSPARQL`, and `FusekiBackend.graph_exists`
+  placed a stored IRI in query text. With the default
+  `metadata_updates="eager"`, such an IRI in a holon's interior changed the
+  text of an update against the registry. Each of these sites now checks the
+  stored IRI for a character that a SPARQL IRIREF excludes: `<`, `>`, `"`,
+  `{`, `}`, `|`, `^`, a backtick, a backslash, or U+0000 to U+0020. An IRI
+  that holds a control from U+007F to U+009F passes this check, so each of
+  these sites gives it the outcome it gave before this change. The outcomes
+  that changed for such an IRI since 0.8.x come from holonic#70 and are
+  listed in its entry under Breaking. Where the IRI
+  is one item of a read or removal over many, holonic leaves it out: the
+  class inventory leaves out such a class, `remove_holon` skips such a
+  portal and keeps its triples (as it already skipped a template IRI that
+  `validate_iri` rejects), and a surface report leaves out such a boundary
+  graph. Where the IRI is what the call reads or writes, holonic raises
+  `ValueError`: `derivation_chain`, `portal_traversal_history`, `get_holon`,
+  `CustomSPARQL`, `FusekiBackend.graph_exists`, and a traversal whose target
+  interior is such an IRI, which raises before it writes anything. Every
+  layer binding holonic writes to the registry checks both of its IRIs.
+  `collect_audit_trail` and `holarchy_to_yfiles(show_internals=True)` now
+  leave out a holon whose IRI `validate_iri` rejects and continue. For an
+  IRI that holds a character a SPARQL IRIREF excludes, such as `>`, 0.8.x
+  raised for the whole call: `ValueError` from `collect_audit_trail` and
+  pyparsing's `ParseException` from `holarchy_to_yfiles`. For an IRI that
+  holds a control from U+007F to U+009F, 0.8.x read the holon, holonic#70
+  made both calls raise `ValueError` for the whole call, and they now leave
+  the holon out, as the holonic#70 entry under Breaking states.
+  `update_portal`, `remove_portal`, and `remove_portal_template` remove the
+  stored values with a graph pattern and name no stored IRI.
+- **The pipeline methods and the `store_as` of `project_holon` and
+  `apply_pipeline` validate IRIs at entry, and `remove_holon` checks its
+  IRI** ([#128](https://github.com/zwelz3/holonic/issues/128)).
+  `attach_pipeline`, `register_pipeline`, `list_pipelines`, `get_pipeline`,
+  and `run_projection` placed the caller's IRIs in registry Turtle,
+  context-graph Turtle, or query text without `validate_iri`. Each now raises
+  `ValueError` for an IRI `validate_iri` rejects, before it writes anything,
+  and so do `project_holon` and `apply_pipeline` for such a `store_as`.
+  `remove_holon` placed its `iri` in its updates, and now raises `ValueError`
+  before it changes anything when `iri` holds a character a SPARQL IRIREF
+  excludes.
+- **`update_portal` checks every argument before its first write**
+  ([#128](https://github.com/zwelz3/holonic/issues/128), item 3). It removed
+  the portal's types before it checked the new type, and wrote a new query
+  or label passed in the same call before that. A `portal_type` that is
+  neither an IRI nor a prefixed name raised `ValueError`, and one with a
+  prefix other than `cga:` raised rdflib's `BadSyntax`; either left a
+  `cga:SealedPortal` untyped and traversable. Both now raise before
+  anything is removed or written, so a refused call changes nothing.
 
 ### Known issues
 
