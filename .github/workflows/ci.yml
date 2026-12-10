@@ -222,7 +222,7 @@ jobs:
       - name: Install holonic with its test extra
         run: |
           python -m pip install --upgrade pip
-          python -m pip install ".[test]" ${{ matrix.pins }}
+          python -m pip install ".[test,fuseki]" ${{ matrix.pins }}
 
       - name: Run the unit suite
         run: pytest
