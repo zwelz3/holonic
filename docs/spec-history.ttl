@@ -50,3 +50,51 @@
     specl:cleanCount 7 ;
     specl:totalCount 7 .
 
+<https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z> a specl:MaturityAssessment ;
+    prov:generatedAtTime "2026-12-10T00:00:00Z"^^xsd:dateTime ;
+    specl:assessed <https://zwelz3.github.io/holonic/spec.ttl> ;
+    specl:maturityScore 100 ;
+    specl:progressScore 87 ;
+    specl:subscore <https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-agent> ;
+    specl:subscore <https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-comment> ;
+    specl:subscore <https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-designnote> ;
+    specl:subscore <https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-openissue> ;
+    specl:subscore <https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-persona> ;
+    specl:subscore <https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-requirement> ;
+    specl:subscore <https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-userstory> .
+
+<https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-agent> a specl:ClassSubscore ;
+    specl:itemClass "Agent" ;
+    specl:cleanCount 1 ;
+    specl:totalCount 1 .
+
+<https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-comment> a specl:ClassSubscore ;
+    specl:itemClass "Comment" ;
+    specl:cleanCount 6 ;
+    specl:totalCount 6 .
+
+<https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-designnote> a specl:ClassSubscore ;
+    specl:itemClass "DesignNote" ;
+    specl:cleanCount 7 ;
+    specl:totalCount 7 .
+
+<https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-openissue> a specl:ClassSubscore ;
+    specl:itemClass "OpenIssue" ;
+    specl:cleanCount 10 ;
+    specl:totalCount 11 .
+
+<https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-persona> a specl:ClassSubscore ;
+    specl:itemClass "Persona" ;
+    specl:cleanCount 7 ;
+    specl:totalCount 7 .
+
+<https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-requirement> a specl:ClassSubscore ;
+    specl:itemClass "Requirement" ;
+    specl:cleanCount 94 ;
+    specl:totalCount 94 .
+
+<https://zwelz3.github.io/holonic/spec.ttl#assessment-20261210T000000Z-userstory> a specl:ClassSubscore ;
+    specl:itemClass "UserStory" ;
+    specl:cleanCount 7 ;
+    specl:totalCount 7 .
+

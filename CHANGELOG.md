@@ -16,7 +16,12 @@ on a clause listed under Known issues.
   boundary, or a graph the registry binds to no holon is not read when holonic
   discovers, lists, checks, or traverses the portal or template. In 0.8.x
   such a statement could widen, redirect, seal, or close a portal, replace its
-  query, or declare a portal. Traversal raises `ValueError` and runs nothing
+  query, or declare a portal. A traversal can still write such a statement
+  into a declaring graph or make a graph a holon's boundary, because the layer
+  bindings that select a traversal's target interior and a holon's boundaries
+  are read from every graph (holonic#116, holonic#121), so data delivered or
+  stored for one holon can still change another's portal or membrane (Known
+  issues). Traversal raises `ValueError` and runs nothing
   when the declaring graphs state more than one `cga:sourceHolon`, more than
   one IRI `cga:sourceLayer`, or different CONSTRUCT queries. An
   `rdfs:subClassOf` axiom toward a portal class counts only in the registry
@@ -24,10 +29,7 @@ on a clause listed under Known issues.
   deletes the graph that declared a portal, the registry mirror is kept only
   when a remaining graph other than the registry, an interior, a projection,
   or a context still states the declaration, so a copy in another holon's
-  boundary or in an unbound graph still keeps it. For `remove_layer`, the
-  exclusion of interiors, projections, and contexts rests on an R9.45
-  sentence listed for the maintainer's confirmation on holonic#125. MIGRATION
-  section: "A
+  boundary or in an unbound graph still keeps it. MIGRATION section: "A
   portal's statements are read only from the graphs that declare it".
 - **`update_portal` writes to every graph that states the portal** (R4.8,
   D-0.9.0-17). It writes a new query, label, or type to the registry and to
@@ -99,8 +101,9 @@ on a clause listed under Known issues.
   with a subclass of `cga:IconPortal` returns an empty graph where it raised
   `ValueError`. The `rdfs:subClassOf` chain counts when the registry or
   `urn:holonic:ontology:cga` states it within that one graph. A persistent
-  store keeps the `cga-shapes.ttl` an earlier version loaded until the graph
-  `urn:holonic:ontology:cga-shapes` is deleted. MIGRATION section:
+  store keeps the `cga.ttl` and `cga-shapes.ttl` an earlier version loaded
+  until the graphs `urn:holonic:ontology:cga` and
+  `urn:holonic:ontology:cga-shapes` are both deleted. MIGRATION section:
   "Subclasses of sealed and icon portals are honored".
 - **A traversal activity records its portal or template** (R5.5, R9.34,
   D-0.9.0-5, D-0.9.0-12; holonic#60, holonic#75). The activity carries a
@@ -123,14 +126,23 @@ on a clause listed under Known issues.
   no earlier release emitted. Provisional: the domain of
   `cga:constructQuery`. MIGRATION section: "Traversal activities use their
   portal or template".
+- **`cga:Portal` is disjoint with `cga:PortalTemplate`, and
+  `cga:PortalSourceExistsShape` checks templates** (R4.7, D-0.9.0-8;
+  holonic#69). `cga.ttl` states `cga:Portal owl:disjointWith
+  cga:PortalTemplate`, so an OWL reasoner reports a graph that types one
+  resource as both inconsistent. `cga:PortalSourceExistsShape` targets
+  `cga:PortalTemplate` as well as `cga:Portal`, and its message reads "Portal
+  or template source holon does not exist in the holarchy." where it read
+  "Portal source holon does not exist in the holarchy.". The SPARQL-based
+  shapes of `cga-shapes.ttl` also declare the `cga` prefix with
+  `sh:prefixes` (Fixed). MIGRATION section: "`cga:Portal` is disjoint with
+  `cga:PortalTemplate`".
 - **Removing a layer graph removes the registry mirror of its portals**
   (R9.20, R9.45, D-0.9.0-11; holonic#74). `remove_holon` and `remove_layer`
   remove the registry mirror of a portal or template that states its
   `cga:sourceHolon` in a deleted layer graph, unless a remaining graph other
   than the registry, an interior, a projection, or a context states what
-  discovery reads for it. For `remove_layer`, the exclusion of interiors,
-  projections, and contexts rests on an R9.45 sentence listed for the
-  maintainer's confirmation on holonic#125. A portal between two other holons
+  discovery reads for it. A portal between two other holons
   written
   with `graph_iri` into the removed holon's boundary is no longer found after
   the removal. MIGRATION section: "Removing a layer graph removes the
@@ -208,7 +220,10 @@ on a clause listed under Known issues.
   blocks. Before, a statement in any graph counted: a `cga:sourceLayer
   cga:DatasetRole` triple in another holon's interior widened a portal to the
   whole dataset, a second `cga:sourceHolon` there redirected it, and a
-  `cga:constructQuery` there replaced its query when it sorted first. An
+  `cga:constructQuery` there replaced its query when it sorted first. A
+  traversal can still deliver such a statement into a declaring graph, or
+  make a graph a holon's boundary, because the layer bindings it reads are
+  read from every graph (Known issues). An
   `rdfs:subClassOf` axiom now counts only in the registry or in
   `urn:holonic:ontology:cga`, where one axiom in any interior sealed or emptied
   every portal of a class. Traversal raises `ValueError` and runs nothing when
@@ -309,13 +324,23 @@ on a clause listed under Known issues.
     three of them without even a warning — so none of that content reached the
     graph.
   - Every requirement gained an `implementation:` annotation, which drives
-    specl's new Progress score (**84%**, distinct from the 92% maturity score:
-    one is how much is built, the other how completely it is written).
+    specl's new Progress score, distinct from the maturity score: one is
+    how much is built, the other how completely it is written.
   - **Removed six `verifiedBy: none` annotations** (R1.4, R5.2, R5.3, R5.4,
     R9.2, R9.44). `none` was not a null — it minted a real
     `spec:test-none a specl:Test` node, so six unverified requirements were
     passing the verification check by pointing at a fake artifact. They now
     warn honestly.
+- **rdflib 7.4 is the lowest supported version** (`pyproject.toml`;
+  holonic#128). The dependency was `rdflib>=7,<8`. The audit in holonic#128
+  found that with rdflib 7.0.0 and pyshacl 0.25.0, 45 tests failed and
+  `find_portals_from` reported a portal closed by `cga:isTraversable false`
+  as traversable, and that one test failed on rdflib 7.1.4 and 7.2.1. It is
+  now `rdflib>=7.4,<8`; rdflib 7.3 was not tested. The floor of `pyshacl`
+  stays 0.25. The new `dependency-range` job in `.github/workflows/ci.yml`
+  installs `rdflib==7.4.0` and `pyshacl==0.25.0` on Python 3.11 and runs the
+  unit suite, and runs it again on Python 3.14 with the newest releases,
+  which the classifiers list and no job tested before.
 - **Spec validation runs in CI** for the first time (`.github/workflows/ci.yml`),
   gating on SHACL Violations. Warnings become blocking automatically when the
   spec declares `status: production` — the threshold lives in the spec, not the
@@ -432,6 +457,17 @@ on a clause listed under Known issues.
   refuse a literal or blank-node value when they write it (#72); the shape
   checks values written by other means when a caller validates the registry
   against `cga-shapes.ttl`.
+- **Ontology terms `cga:offersTemplate`, `cga:OffersTemplateShape`, and
+  `cga:IsTraversableShape`** (R4.7, R9.24, D-0.9.0-7, D-0.9.0-8;
+  holonic#69, holonic#71). `cga.ttl` declares the object property
+  `cga:offersTemplate`, with domain `cga:Holon` and range
+  `cga:PortalTemplate`, which `add_portal_template` writes to the registry.
+  `cga-shapes.ttl` declares `cga:OffersTemplateShape`, which reports a
+  `cga:offersTemplate` value that is not an IRI typed `cga:PortalTemplate`
+  as a Violation, and `cga:IsTraversableShape`, which reports a
+  `cga:isTraversable` value that is not an `xsd:boolean` as a Violation. The
+  Fixed entries for holonic#69 and holonic#71 describe the behavior that
+  uses them.
 - **`traverse_path` takes `capability` and `unscoped_portals_allowed`**
   ([#70](https://github.com/zwelz3/holonic/issues/70), R9.30). It passes
   `capability` to `find_path`, so it traverses only portals serving that
@@ -494,16 +530,19 @@ on a clause listed under Known issues.
   `OQ1`–`OQ11` open questions); the README's `## Roadmap` section duplicated it
   by hand and had already drifted, still citing `OQ1`–`OQ10`.
 - **`docs/spec-history.ttl`** — spec maturity recorded as `specl:MaturityAssessment`
-  activities, seeded with a 0.9.0 baseline (maturity 99%, progress 86%). Written
+  activities, seeded with a baseline on 2026-08-20 and given the 0.9.0
+  assessment on 2026-12-10 (maturity 100%, progress 87%, 94 of 94
+  requirements clean). Written
   at release cadence by `spec-history`, deliberately not in CI: the file is
   append-only and must be committed to persist, so a CI job would have to push it
   back. Scores before this point are not comparable — they were produced under
   graph contract 1 against different shapes.
 - **`test_ontology_utilization.py` — an accounting audit for the CGA ontology.**
-  Every one of the 118 declared terms is either *live* or listed in a registry
+  Every declared term is either *live* or listed in a registry
   with a stated reason; a term that is neither fails the build, as does a
-  registry entry for a term that has since become live or been deleted. Current
-  split: 74 live (63%), 44 declarative, 0 unaccounted.
+  registry entry for a term that has since become live or been deleted. At
+  2026-12-10, of 125 declared terms, 82 are live (66%), 43 declarative, and 0
+  unaccounted.
 
   Liveness is established three ways because no one way suffices. Static source
   matching alone reports false deaths for interpolated IRIs — membrane health is
@@ -675,9 +714,11 @@ on a clause listed under Known issues.
   `cga:IconPortal` raised `ValueError`. The query that selects the blocked
   portals for `find_path` and discovery, `Q.IS_SEALED_PORTAL`, and
   `Q.IS_ICON_PORTAL` now match the portal's types through
-  `rdfs:subClassOf*`, reading the type and the subclass chain each from any
-  named graph, and require no inference regime on the store. A subclass is
-  recognized only when one named graph states its whole chain.
+  `rdfs:subClassOf*`, reading the type from the graphs that declare the
+  portal and the subclass chain from the registry or
+  `urn:holonic:ontology:cga` (R4.8), and require no inference regime on the
+  store. A subclass is recognized only when one of those two graphs states
+  its whole chain; an axiom in a holon's boundary or interior is not read.
   The new `cga:IsTraversableShape` in `cga-shapes.ttl` reports a
   `cga:isTraversable` value that is not an `xsd:boolean` as a Violation.
   Traversal blocks a portal marked with such a value (D-0.9.0-13).
@@ -800,10 +841,11 @@ on a clause listed under Known issues.
   portals. A portal with two types took two places in a page and was returned
   twice. `find_portal` returns the portal with the smallest IRI between the
   pair, and a blank-node portal only when no IRI portal joins the pair. Of
-  several types, a `PortalInfo` reports the smallest that a named graph
+  several types, a `PortalInfo` reports the smallest that one graph
   states as a subclass of `cga:Portal`, else the smallest other than
   `cga:Portal`, and `None` for a portal typed only `cga:Portal`; a blank
-  node is never reported as a type. Of several labels or queries it reports
+  node is never reported as a type. The subclass chain is read from the
+  registry or `urn:holonic:ontology:cga`, as for sealed portals. Of several labels or queries it reports
   the smallest, and `traverse`, `traverse_portal`, and `traverse_template`
   run the smallest query, where they ran the first the store returned.
   `add_portal` raises `ValueError` and writes nothing when a graph already
@@ -858,8 +900,8 @@ on a clause listed under Known issues.
   entrypoint. The image's entrypoint installs a `shiro.ini` that requires
   admin credentials for the `/data` and `/update` endpoints. Fuseki's default
   `shiro.ini` leaves dataset endpoints anonymous.
-- **`docs/SPEC.md` reports zero SHACL warnings** (was 11), maturity 99%,
-  Requirement subscore 85/85. Open issues gained accountability metadata: OQ6
+- **`docs/SPEC.md` reports zero SHACL warnings** (was 11). On 2026-12-10
+  its maturity is 100% and its Requirement subscore 94/94. Open issues gained accountability metadata: OQ6
   a recommendation and owner (and lost a duplicated `status:` line), OQ10 and
   OQ11 an owner. OQ4 moved to `resolved` — its lazy-mode gate was usage
   evidence that never arrived, and the absence of usage was itself the
@@ -874,10 +916,11 @@ on a clause listed under Known issues.
   without the maintainer's first-hand confirmation that rule 6 of
   `AGENTS.md` requires. `docs/SPEC.md` marks each requirement with a nested
   bullet that begins "Provisional (C6)", and each is to be confirmed in
-  0.10.0.
+  0.10.0 ([#137](https://github.com/zwelz3/holonic/issues/137)).
   - R3.4: running pyshacl with SHACL Advanced Features, leaving out the
-    boundary's `sh:rule` triples with no option to run them, not writing the
-    interior, and applying the same rule in `dry_run()`.
+    boundary's `sh:rule` triples with no option to run them, logging a
+    warning that gives their number and names the shapes that declare them,
+    not writing the interior, and applying the same rule in `dry_run()`.
   - R3.6: the whole requirement.
   - R3.7: the whole requirement, including the conditions under which
     `ShapeTargetError` is raised and the ontology terms `cga:permitsType` and
@@ -895,8 +938,9 @@ on a clause listed under Known issues.
   - R9.35: the scopes `cga:DatasetRole` and `cga:InteriorRole` select,
     matching only the three IRIs, and the same rule for `traverse_template`.
   - The domain of `cga:constructQuery`, the union of
-    `cga:TraversalSpecification` and `cga:ProjectionPipelineStep`
-    (D-0.9.0-5). No requirement states it.
+    `cga:TraversalSpecification` and `cga:ProjectionPipelineStep`. This
+    item is an ontology change, which rule 6 covers and D-0.9.0-5 records,
+    rather than a SPEC clause, so `docs/SPEC.md` marks nothing for it.
 - **Decision records that depart from the append-only rule** (rule 7 of
   `AGENTS.md`, holonic#110). D-0.9.0-6 and D-0.9.0-11 were rewritten in place
   on 2026-12-06: each states the amended rule in its decision text and lists
@@ -906,8 +950,8 @@ on a clause listed under Known issues.
   ([#124](https://github.com/zwelz3/holonic/issues/124)). The entries stand
   as written in 0.9.0. D-0.9.0-6, D-0.9.0-11, and D-0.4.2-2 record the
   rules of R9.20 and R9.45. The maintainer confirmed R9.20 on holonic#117,
-  and confirmed R9.45 there except one sentence changed afterwards, which is
-  listed for confirmation on holonic#125. D-0.4.2-3's note records that
+  and confirmed R9.45 there except one sentence changed afterwards, which
+  the maintainer confirmed on holonic#125. D-0.4.2-3's note records that
   `ask()` is part of the store contract, which no requirement states.
 - **Open paths by which one holon's data or operations change another's**
   (rule 3 of `AGENTS.md`). Each is an open issue:
@@ -934,6 +978,58 @@ on a clause listed under Known issues.
   - A layer graph that `remove_holon` keeps because of a binding stated
     outside the registry outlives every holon that bound it
     ([#94](https://github.com/zwelz3/holonic/issues/94)).
+  - Data delivered or stored for one holon can change another holon's
+    membrane or portal on a default configuration, because the layer
+    bindings are read from every graph (#116) and a traversal writes into
+    the graph they select (#121). In the first path, a traversal into a
+    target whose interior and boundary are separate graphs delivers an
+    untyped statement that binds the target's interior as one of its
+    boundaries. The untargeted check reads only typed nodes, so the delivery
+    passes, and statements delivered with it then act as boundary
+    statements: they can deactivate a shape or permit a type, and a later
+    `fail_on_breach=True` traversal writes data the target's shapes reject
+    and reports INTACT. In the second path, a statement in one holon's
+    interior binds the registry as another holon's interior, so a
+    traversal into that holon writes its projection into the registry,
+    which declares every portal (R4.8), and a statement in the projection
+    can widen or redirect a third holon's portal. `record_traversal` and
+    `record_validation` also accept the registry or another holon's interior
+    as `context_graph`
+    ([#112](https://github.com/zwelz3/holonic/issues/112),
+    [#121](https://github.com/zwelz3/holonic/issues/121)).
+- **Defects tracked for a later release.** Each is an open issue:
+  - `MembraneResult.conforms` is true when a node shape declared at
+    `sh:Info` has a property shape that reports a Violation, though health
+    is COMPROMISED (R3.6; [#126](https://github.com/zwelz3/holonic/issues/126)).
+  - A `fail_on_breach=True` traversal into a holon whose boundary graphs
+    hold no triples, or that has no boundary, writes a typed node that no
+    shape targets, where one unrelated triple in the boundary makes the same
+    traversal raise `MembraneBreachError` (R3.7; [#130](https://github.com/zwelz3/holonic/issues/130)).
+  - A projection that states its nodes' type a subclass of a class the
+    target's boundary names with `cga:permitsType` exempts those nodes from
+    the untargeted check, and the axiom stays in the target interior (R3.7;
+    [#131](https://github.com/zwelz3/holonic/issues/131)).
+  - `rollback_traversal` re-runs the portal's or template's current
+    CONSTRUCT and removes every resulting triple from every interior of the
+    target, including triples the target held before the traversal or
+    another traversal delivered, and leaves `cga:lastProjectionHash`, so
+    the same traversal run again injects nothing (R9.34;
+    [#129](https://github.com/zwelz3/holonic/issues/129)).
+  - On the rdflib backend, `add_holon` or a layer writer whose Turtle fails
+    to parse leaves the statements before the error written, where the
+    Fuseki backend writes nothing ([#132](https://github.com/zwelz3/holonic/issues/132)).
+  - `get_activity` returns `None` for every validation activity, which
+    `collect_audit_trail` reports ([#133](https://github.com/zwelz3/holonic/issues/133)).
+  - `traverse(inject=False, agent_iri=...)` records a traversal activity and
+    `prov:wasDerivedFrom` although it writes nothing to the target
+    ([#134](https://github.com/zwelz3/holonic/issues/134)).
+  - `classify_sparql` returns `'select'` for an update whose `WHERE` clause
+    holds a subquery, and raises `ValueError` for a one-line query whose
+    prefix IRI contains `#` ([#135](https://github.com/zwelz3/holonic/issues/135)).
+  - `validate_iri` and the writers accept a relative IRI, which the Turtle
+    writers resolve against the working directory and the SPARQL reads do
+    not, so `get_holon` does not find a holon added under a relative IRI
+    ([#136](https://github.com/zwelz3/holonic/issues/136)).
 - `add_portal` and `add_portal_template` write the default boundary graph
   `<holon>/boundary` without binding it to the holon, so a statement added to
   that graph by hand is not read, where 0.8.x read it. Whether the writers
@@ -948,6 +1044,27 @@ on a clause listed under Known issues.
 - OQ10 remains `open`, capping the OpenIssue subscore at 10/11. It is a
   genuine unresolved design question, not a missing annotation. OQ11 was
   resolved by R3.7.
+
+### Consumer requests disposition
+
+Requests from Weft, a consumer of holonic. Each shipped request is stated as
+the requirements listed, and an open one is not in 0.9.0.
+
+| Request | Requirements | Disposition |
+|---------|--------------|-------------|
+| Link a portal to the capability it serves ([#57](https://github.com/zwelz3/holonic/issues/57)) | R4.6 | **Shipped**; Provisional |
+| Honor sealed, non-traversable, and icon portals in `find_path` and `traverse` ([#58](https://github.com/zwelz3/holonic/issues/58)) | R4.5, R9.24 | **Shipped** |
+| Keep a layer graph another holon registers when `remove_holon` removes a holon ([#59](https://github.com/zwelz3/holonic/issues/59)) | R9.20 | **Shipped** |
+| Traverse a portal template into a target bound per run ([#60](https://github.com/zwelz3/holonic/issues/60)) | R4.7, R5.5 | **Shipped** |
+| Unregister one layer graph from a holon that stays ([#74](https://github.com/zwelz3/holonic/issues/74)) | R9.45 | **Shipped** |
+| Apply SPARQL-based targets in membrane validation and count each shape's focus nodes (zwelz3/weft#39, zwelz3/weft#90; pull request [#100](https://github.com/zwelz3/holonic/pull/100)) | R3.4, R3.8 | **Shipped**; R3.4 Provisional |
+| Bind a graph the store already holds as a layer (zwelz3/weft#101; pull request [#104](https://github.com/zwelz3/holonic/pull/104)) | R9.46 | **Shipped** |
+| A query helper that requires a version scope ([#52](https://github.com/zwelz3/holonic/issues/52)) | None | Open |
+| A backend that reads model versions from Flexo MMS ([#53](https://github.com/zwelz3/holonic/issues/53)) | None | Open |
+| Let `traverse` choose the target interior that receives a projection ([#65](https://github.com/zwelz3/holonic/issues/65)) | None | Open |
+| Report untargeted injected nodes at Violation without `fail_on_breach` ([#66](https://github.com/zwelz3/holonic/issues/66)) | None | Open |
+| Render complex SHACL result paths in `ShapeViolation.path` ([#67](https://github.com/zwelz3/holonic/issues/67)) | None | Open |
+| `add_holon` accepting more than one holon type ([#105](https://github.com/zwelz3/holonic/issues/105)) | None | Open question, 0.10.0 milestone |
 
 ## [0.8.0] - 2026-08-12
 

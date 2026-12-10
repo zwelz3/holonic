@@ -9,7 +9,7 @@
 @prefix schema:  <https://schema.org/> .
 
 # ══════════════════════════════════════════════════════════════
-# Context-Graph Architecture (CGA) Ontology  v0.4.3
+# Context-Graph Architecture (CGA) Ontology  v0.9.0
 #
 # Six concerns:
 #   1. Structure    — holons, layers, portals, holarchies
@@ -28,9 +28,9 @@ cga: a owl:Ontology ;
         holarchies (nested holon systems).  Extended with governance,
         process binding, lifecycle management, and operational metadata
         for enterprise deployment.""" ;
-    owl:versionInfo "0.4.3" ;
+    owl:versionInfo "0.9.0" ;
     dcterms:created  "2026-04-03"^^xsd:date ;
-    dcterms:modified "2026-04-22"^^xsd:date ;
+    dcterms:modified "2026-12-10"^^xsd:date ;
     rdfs:seeAlso <https://zwelz3.github.io/holonic/> ;
     rdfs:seeAlso <http://www.w3.org/ns/prov#> ;
     rdfs:seeAlso <http://www.w3.org/ns/shacl#> ;
