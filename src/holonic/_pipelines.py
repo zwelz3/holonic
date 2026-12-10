@@ -328,7 +328,6 @@ class PipelineManager:
             transform_version,
         )
 
-        _validate_iri(holon_iri, "holon_iri")
         if store_as:
             _validate_iri(store_as, "store_as")
         if agent_iri:

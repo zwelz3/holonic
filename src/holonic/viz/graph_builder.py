@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from rdflib import Graph
+from rdflib import Graph, URIRef
 
 from holonic.projections import (
     ProjectedGraph,
@@ -158,7 +158,6 @@ def holon_to_yfiles(
     label_fn :
         Node label formatter.  Default: compartmented.
     """
-    from holonic.client import _bind_iri
     from holonic.sparql import (
         GET_HOLON_BOUNDARIES,
         GET_HOLON_INTERIORS,
@@ -207,7 +206,7 @@ def holon_to_yfiles(
             continue
 
         q = query_tmpl.replace("<HOLON>", "?holon")
-        rows = ds.backend.query(q, holon=_bind_iri(holon_iri, "holon_iri"))
+        rows = ds.backend.query(q, holon=URIRef(holon_iri))
         if not rows:
             continue
 
@@ -282,7 +281,9 @@ def _holarchy_expanded(
     all_nodes: list[dict] = []
     all_edges: list[dict] = []
 
-    holons = ds.list_holons()
+    from holonic.client import _is_iriref
+
+    holons = [h for h in ds.list_holons() if _is_iriref(h.iri)]
     for holon_info in holons:
         h_nodes, h_edges = holon_to_yfiles(
             ds,
@@ -335,6 +336,8 @@ def holarchy_to_yfiles(
         A HolonicDataset instance.
     show_internals :
         If True, expand each holon to show its layer contents.
+        A holon whose IRI holds a character a SPARQL IRIREF excludes
+        is left out.
         If False, show holons as single nodes with portal edges.
     layers :
         When show_internals=True, which layers to display.

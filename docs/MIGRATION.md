@@ -224,6 +224,30 @@ ORDER BY ?graph ?class
 Copy the axioms that should hold into the registry, with
 `ds.backend.parse_into(ds.registry_iri, ttl)`.
 
+### `update_portal` removes a stored type that is a blank node or a literal
+
+`update_portal(portal_iri, portal_type=...)` removes every `rdf:type` value of
+the portal other than `cga:Portal`, in every graph that states one, before it
+writes the new type. In 0.8.x it removed only the IRI values, so a blank node
+or a literal stated as the portal's type stayed after the call. A literal
+that holds a space made the call raise `ParseException` after it had removed
+the portal's other types.
+
+Code that states a type of this kind on a portal and expects it to survive a
+type change states it again after `update_portal` returns. This query lists
+the portals that state such a type, and the graphs that state it:
+
+```sparql
+PREFIX cga: <urn:holonic:ontology:>
+
+SELECT DISTINCT ?graph ?portal ?type
+WHERE {
+    GRAPH ?declaring { ?portal cga:sourceHolon ?source ; cga:targetHolon ?target }
+    GRAPH ?graph { ?portal a ?type FILTER(!isIRI(?type)) }
+}
+ORDER BY ?graph ?portal
+```
+
 ### Shapes with SPARQL-based targets apply, and SHACL rules do not run
 
 Membrane validation now runs pyshacl with SHACL Advanced Features. A boundary

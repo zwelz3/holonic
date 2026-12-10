@@ -33,6 +33,8 @@ import uuid
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING
 
+from rdflib import URIRef
+
 from holonic import sparql as Q
 from holonic.model import (
     AuditTrail,
@@ -171,16 +173,24 @@ class ProvenanceLog:
         return activity_iri
 
     def _build_surface_report(self, holon_iri: str) -> SurfaceReport | None:
-        """Build a surface report from a holon's boundary shapes."""
-        from holonic.client import _bind_iri
+        """Build a surface report from a holon's boundary shapes.
 
-        boundary_rows = self._ds.backend.query(Q.GET_HOLON_BOUNDARIES, holon=_bind_iri(holon_iri))
+        Raises ``ValueError`` if ``holon_iri`` holds a character a SPARQL
+        IRIREF excludes, and leaves out a boundary graph whose IRI holds one.
+        """
+        from holonic.client import _bind_stored_iri, _is_iriref
+
+        boundary_rows = self._ds.backend.query(
+            Q.GET_HOLON_BOUNDARIES, holon=_bind_stored_iri(holon_iri, "holon_iri")
+        )
         if not boundary_rows:
             return None
 
         # Query the shapes for required/optional fields
         report = SurfaceReport(holon_iri=holon_iri)
         for row in boundary_rows:
+            if not _is_iriref(row["graph"]):
+                continue
             shape_rows = self._ds.backend.query(
                 """
                 PREFIX sh: <http://www.w3.org/ns/shacl#>
@@ -198,7 +208,7 @@ class ProvenanceLog:
                     }
                 }
                 """,
-                boundary=_bind_iri(row["graph"], "boundary_graph"),
+                boundary=URIRef(row["graph"]),
             )
             for sr in shape_rows:
                 if sr.get("target_class"):
@@ -230,7 +240,9 @@ class ProvenanceLog:
 
         Queries all PROV-O activities across every context graph in the
         dataset, correlates traversals with validations, and builds
-        surface reports from boundary shapes.
+        surface reports from boundary shapes. A holon or boundary graph
+        whose IRI holds a character a SPARQL IRIREF excludes has no
+        surface report and adds nothing to one.
 
         Parameters
         ----------
@@ -263,7 +275,7 @@ class ProvenanceLog:
             into the ``FILTER``. A malformed value now raises
             ``ValueError`` rather than reaching the SPARQL engine.
         """
-        from holonic.client import _xsd_datetime_literal
+        from holonic.client import _is_iriref, _xsd_datetime_literal
 
         traversals = []
         validations = []
@@ -338,7 +350,7 @@ class ProvenanceLog:
             participating.add(t.target_iri)
 
         surfaces: dict[str, SurfaceReport] = {}
-        for holon_iri in participating:
+        for holon_iri in filter(_is_iriref, participating):
             report = self._build_surface_report(holon_iri)
             if report:
                 surfaces[holon_iri] = report
@@ -362,9 +374,10 @@ class ProvenanceLog:
         schema does not store the portal IRI as a structured triple.
         Returns an empty list if the portal is not registered. Raises
         ``ValueError`` if :func:`holonic.client.validate_iri` rejects the
-        portal's IRI, source, or target.
+        portal's IRI, or its source or target holds a character a SPARQL
+        IRIREF excludes.
         """
-        from holonic.client import _validate_iri
+        from holonic.client import _bind_stored_iri
 
         portal = self._ds.get_portal(portal_iri)
         if portal is None:
@@ -374,8 +387,8 @@ class ProvenanceLog:
         # pull the full audit history.
         safe_limit = max(1, min(int(limit), 10_000))
 
-        _validate_iri(portal.source_iri, "source_iri")
-        _validate_iri(portal.target_iri, "target_iri")
+        _bind_stored_iri(portal.source_iri, "source_iri")
+        _bind_stored_iri(portal.target_iri, "target_iri")
         q = Q.PORTAL_TRAVERSAL_HISTORY_TEMPLATE.format(
             source_iri=portal.source_iri,
             target_iri=portal.target_iri,
@@ -527,12 +540,12 @@ class ProvenanceLog:
         ``holon_iri`` to find all holons that contributed data
         (directly or transitively) via portal traversals. Returns
         a list of holon IRIs (most direct source first). Raises
-        ``ValueError`` if :func:`holonic.client.validate_iri` rejects
-        ``holon_iri`` or an IRI on the chain.
+        ``ValueError`` if ``holon_iri`` or an IRI on the chain holds a
+        character a SPARQL IRIREF excludes.
 
         .. versionadded:: 0.6.0
         """
-        from holonic.client import _bind_iri
+        from holonic.client import _bind_stored_iri
 
         chain: list[str] = []
         visited = {holon_iri}
@@ -547,7 +560,7 @@ class ProvenanceLog:
                     GRAPH ?g { ?current prov:wasDerivedFrom ?source . }
                 }
                 """,
-                current=_bind_iri(current, "holon_iri"),
+                current=_bind_stored_iri(current, "holon_iri"),
             )
             for r in rows:
                 src = r["source"]

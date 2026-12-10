@@ -286,6 +286,27 @@ STORED_GT = "\\u003E"
 CGA = "urn:holonic:ontology:"
 
 
+SHAPE_ON_T = """
+@prefix sh: <http://www.w3.org/ns/shacl#> .
+<urn:shape:t> a sh:NodeShape ; sh:targetClass <urn:T> .
+"""
+
+
+def _traversed(ds):
+    """Holons a and b, with one traversal from a to b recorded."""
+    ds.add_holon("urn:holon:a", "A")
+    ds.add_holon("urn:holon:b", "B")
+    ds.add_interior("urn:holon:a", "<urn:s> a <urn:T> .")
+    ds.add_boundary("urn:holon:b", SHAPE_ON_T)
+    ds.add_portal(
+        "urn:portal:p",
+        "urn:holon:a",
+        "urn:holon:b",
+        "CONSTRUCT { ?s a <urn:T> } WHERE { ?s a <urn:T> }",
+    )
+    ds.traverse("urn:holon:a", "urn:holon:b", agent_iri="urn:agent:x", validate=False)
+
+
 def _types_of(ds, subject):
     rows = ds.backend.query(f"SELECT ?t WHERE {{ GRAPH ?g {{ <{subject}> a ?t }} }}")
     return {str(r["t"]) for r in rows}
@@ -295,6 +316,20 @@ class TestStoredIriSplices:
     """holonic#128 item 1: an IRI read back from the store is not spliced into
     query, update, or Turtle text unless :func:`validate_iri` accepts it.
     """
+
+    @pytest.fixture
+    def textual(self, ds, monkeypatch):
+        """``ds`` with bindings substituted into the query text, as ``FusekiBackend`` does."""
+        from holonic.backends._bindings import substitute_bindings
+
+        for name in ("query", "ask"):
+            original = getattr(ds.backend, name)
+
+            def substituted(sparql, _original=original, **bindings):
+                return _original(substitute_bindings(sparql, bindings))
+
+            monkeypatch.setattr(ds.backend, name, substituted)
+        return ds
 
     def test_metadata_refresh_leaves_an_unsafe_class_out_of_the_inventory(self, ds):
         ds.add_holon("urn:holon:a", "A")
@@ -330,6 +365,16 @@ class TestStoredIriSplices:
         with pytest.raises(ValueError):
             ds.remove_holon(payload)
 
+    def test_update_portal_keeps_a_stated_cga_portal_type(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_portal("urn:portal:p", "urn:holon:a", "urn:holon:b")
+        ds.backend.parse_into("urn:holon:a/boundary", f"<urn:portal:p> a <{CGA}Portal> .", "turtle")
+
+        ds.update_portal("urn:portal:p", portal_type="cga:SealedPortal")
+
+        assert _types_of(ds, "urn:portal:p") == {f"{CGA}Portal", f"{CGA}SealedPortal"}
+
     def test_update_portal_removes_a_stored_type_with_an_unsafe_iri(self, ds):
         ds.add_holon("urn:holon:a", "A")
         ds.add_holon("urn:holon:b", "B")
@@ -342,16 +387,56 @@ class TestStoredIriSplices:
 
         assert _types_of(ds, "urn:portal:p") == {f"{CGA}SealedPortal"}
 
-    def test_surface_report_refuses_an_unsafe_boundary_graph(self, ds):
+    def test_surface_report_leaves_out_an_unsafe_boundary_graph(self, textual):
+        ds = textual
         ds.add_holon("urn:holon:a", "A")
+        ds.add_boundary("urn:holon:a", SHAPE_ON_T)
         ds.backend.parse_into(
             "urn:holon:a/interior",
             f"<urn:holon:a> <{CGA}hasBoundary> <urn:graph:bad{STORED_GT}x> .",
             "turtle",
         )
 
-        with pytest.raises(ValueError):
-            ds._build_surface_report("urn:holon:a")
+        report = ds._build_surface_report("urn:holon:a")
+        assert report.target_classes == ["urn:T"]
+
+    def test_audit_trail_leaves_out_an_unsafe_boundary_graph(self, textual):
+        ds = textual
+        _traversed(ds)
+        ds.backend.parse_into(
+            "urn:holon:a/interior",
+            f"<urn:holon:b> <{CGA}hasBoundary> <urn:graph:bad{STORED_GT}x> .",
+            "turtle",
+        )
+
+        trail = ds.collect_audit_trail()
+        assert sorted(trail.surfaces) == ["urn:holon:b"]
+
+    def test_audit_trail_leaves_out_an_unsafe_participating_holon(self, ds):
+        _traversed(ds)
+        ds.backend.parse_into(
+            "urn:holon:b/context",
+            "<urn:activity:x> a <http://www.w3.org/ns/prov#Activity> ;\n"
+            f"    <http://www.w3.org/ns/prov#used> <urn:holon:bad{STORED_GT}x> ;\n"
+            "    <http://www.w3.org/ns/prov#generated> <urn:holon:b> .\n"
+            "<urn:holon:b> <http://www.w3.org/ns/prov#wasDerivedFrom> "
+            f"<urn:holon:bad{STORED_GT}x> .",
+            "turtle",
+        )
+
+        trail = ds.collect_audit_trail()
+        assert sorted(trail.surfaces) == ["urn:holon:b"]
+
+    def test_expanded_holarchy_view_leaves_out_an_unsafe_holon(self, ds):
+        from holonic.viz.graph_builder import holarchy_to_yfiles
+
+        ds.add_holon("urn:holon:a", "A")
+        ds.backend.parse_into(
+            "urn:holon:a/interior", f"<urn:holon:bad{STORED_GT}x> a <{CGA}Holon> .", "turtle"
+        )
+
+        nodes, _ = holarchy_to_yfiles(ds, show_internals=True)
+        assert {n["id"] for n in nodes if n["properties"].get("type") == "holon"} == {"urn:holon:a"}
 
     def test_derivation_chain_refuses_an_unsafe_source(self, ds):
         ds.add_holon("urn:holon:a", "A")
@@ -364,6 +449,17 @@ class TestStoredIriSplices:
 
         with pytest.raises(ValueError):
             ds.derivation_chain("urn:holon:a")
+
+    def test_portal_traversal_history_refuses_an_unsafe_source(self, ds):
+        ds.add_holon("urn:holon:t", "T")
+        ds.register_pipeline_ttl(
+            f"@prefix cga: <{CGA}> .\n<urn:portal:r> a cga:TransformPortal ;\n"
+            f"    cga:sourceHolon <urn:holon:bad{STORED_GT}x> ; cga:targetHolon <urn:holon:t> ."
+        )
+        assert ds.get_portal("urn:portal:r").source_iri == "urn:holon:bad>x"
+
+        with pytest.raises(ValueError):
+            ds.portal_traversal_history("urn:portal:r")
 
     def test_portal_traversal_history_refuses_an_unsafe_target(self, ds):
         ds.add_holon("urn:holon:a", "A")
@@ -448,6 +544,139 @@ class TestStoredIriSplices:
         assert sent == []
 
 
+# A control from U+007F to U+009F: legal in a SPARQL and Turtle IRIREF, and
+# accepted by validate_iri before 0.9.0, so a store written by 0.8.x can hold it.
+C1 = "\u0085"
+C1_TTL = "\\u0085"
+
+
+class TestStoredIriWithAC1Control:
+    """The read-back sites handle an IRI holding a C1 control as ``main`` at
+    ``c06a056`` does (holonic#142 review).
+    """
+
+    def test_remove_holon_removes_an_incident_portal(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        declaration = (
+            f"@prefix cga: <{CGA}> .\n<urn:portal:p{C1_TTL}q> a cga:TransformPortal ;\n"
+            "    cga:sourceHolon <urn:holon:a> ; cga:targetHolon <urn:holon:b> ."
+        )
+        for graph in (ds.registry_iri, "urn:holon:a/boundary"):
+            ds.backend.parse_into(graph, declaration, "turtle")
+
+        assert ds.remove_holon("urn:holon:a") is True
+        assert _types_of(ds, f"urn:portal:p{C1}q") == set()
+
+    def test_remove_traversal_specification_removes_it(self, ds):
+        ds.backend.parse_into(
+            "urn:holon:a/boundary", f"<urn:portal:p{C1_TTL}q> a <{CGA}TransformPortal> .", "turtle"
+        )
+
+        assert ds._portals.remove_traversal_specification(f"urn:portal:p{C1}q") is True
+        assert _types_of(ds, f"urn:portal:p{C1}q") == set()
+
+    def test_remove_holon_of_an_unknown_holon_returns_false(self, ds):
+        assert ds.remove_holon(f"urn:holon:x{C1}y") is False
+
+    def test_the_class_inventory_records_the_class(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_interior("urn:holon:a", f"<urn:s> a <urn:class:x{C1_TTL}y> .")
+
+        metadata = ds.get_graph_metadata("urn:holon:a/interior")
+        assert [c.class_iri for c in metadata.class_inventory] == [f"urn:class:x{C1}y"]
+
+    def test_derivation_chain_returns_the_source(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.backend.parse_into(
+            "urn:holon:a/context",
+            f"<urn:holon:a> <http://www.w3.org/ns/prov#wasDerivedFrom> <urn:holon:b{C1_TTL}c> .",
+            "turtle",
+        )
+
+        assert ds.derivation_chain("urn:holon:a") == [f"urn:holon:b{C1}c"]
+
+    def test_the_surface_report_reads_the_boundary_graph(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.backend.parse_into(f"urn:graph:b{C1}c", SHAPE_ON_T, "turtle")
+        ds.backend.parse_into(
+            ds.registry_iri,
+            f"<urn:holon:a> <{CGA}hasBoundary> <urn:graph:b{C1_TTL}c> .",
+            "turtle",
+        )
+
+        assert ds._build_surface_report("urn:holon:a").target_classes == ["urn:T"]
+
+    def test_portal_traversal_history_reads_the_target(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_boundary(
+            "urn:holon:a",
+            f"@prefix cga: <{CGA}> .\n<urn:portal:p> a cga:TransformPortal ;\n"
+            f"    cga:sourceHolon <urn:holon:a> ; cga:targetHolon <urn:holon:b{C1_TTL}c> .",
+        )
+
+        assert ds.portal_traversal_history("urn:portal:p") == []
+
+    def test_get_holon_of_an_unknown_holon_returns_none(self, ds):
+        assert ds.get_holon(f"urn:holon:x{C1}y") is None
+
+    def test_custom_sparql_evaluates_the_candidate(self, ds):
+        from holonic import CustomSPARQL
+
+        predicate = CustomSPARQL("ASK { GRAPH ?g { <{holon_iri}> ?p ?o } }")
+        assert predicate.matches(ds.backend, f"urn:holon:x{C1}y", ds.registry_iri) is False
+
+    def test_traverse_writes_into_the_stored_interior(self):
+        from holonic import HolonicDataset, RdflibBackend
+
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="off")
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:s> a <urn:T> .")
+        ds.add_portal(
+            "urn:portal:p",
+            "urn:holon:a",
+            "urn:holon:b",
+            "CONSTRUCT { ?s a <urn:T> } WHERE { ?s a <urn:T> }",
+        )
+        ds.backend.parse_into(
+            "urn:holon:a/interior",
+            f"<urn:holon:b> <{CGA}hasInterior> <urn:graph:b{C1_TTL}c> .",
+            "turtle",
+        )
+
+        ds.traverse("urn:holon:a", "urn:holon:b", validate=False)
+
+        assert len(ds.backend.get_graph(f"urn:graph:b{C1}c")) == 1
+        rows = ds.backend.query(
+            f"SELECT ?g WHERE {{ GRAPH <{ds.registry_iri}> "
+            f"{{ <urn:holon:b> <{CGA}hasInterior> ?g }} }}"
+        )
+        assert [str(r["g"]) for r in rows] == [f"urn:graph:b{C1}c"]
+
+    def test_fuseki_graph_exists_asks_the_server(self):
+        pytest.importorskip("aiohttp")
+        from unittest.mock import patch
+
+        from holonic.backends._fuseki_client import FusekiClient
+        from holonic.backends.fuseki_backend import FusekiBackend
+
+        sent = []
+
+        async def fake_query(self, query, *, accept="application/sparql-results+json"):
+            sent.append(query)
+            return {"boolean": True}
+
+        with patch.object(FusekiClient, "query_sparql", fake_query):
+            backend = FusekiBackend("http://localhost:3030", dataset="ds")
+            try:
+                assert backend.graph_exists(f"urn:graph:b{C1}c") is True
+            finally:
+                backend.close()
+        assert len(sent) == 1
+        assert f"<urn:graph:b{C1}c>" in sent[0]
+
+
 class TestPipelineIriValidation:
     """holonic#128: the pipeline methods validate every IRI at entry."""
 
@@ -504,6 +733,22 @@ class TestPipelineIriValidation:
                 agent_iri=arguments["agent_iri"],
             )
         assert set(ds.backend.list_named_graphs()) == graphs_before
+        assert len(ds.backend.get_graph(ds.registry_iri)) == registry_before
+
+    @pytest.mark.parametrize("method", ["project_holon", "apply_pipeline"])
+    def test_store_as_is_refused_before_the_graph_is_written(self, ds, method):
+        from holonic.projections import ProjectionPipeline
+
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_interior("urn:holon:a", "<urn:s> a <urn:T> .")
+        registry_before = len(ds.backend.get_graph(ds.registry_iri))
+
+        with pytest.raises(ValueError):
+            if method == "project_holon":
+                ds.project_holon("urn:holon:a", store_as=IRI_BREAKOUT)
+            else:
+                ds.apply_pipeline("urn:holon:a", ProjectionPipeline("p"), store_as=IRI_BREAKOUT)
+        assert not ds.backend.graph_exists(IRI_BREAKOUT)
         assert len(ds.backend.get_graph(ds.registry_iri)) == registry_before
 
 

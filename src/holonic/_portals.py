@@ -727,11 +727,11 @@ class PortalRegistry:
         Also removes the registry's ``cga:offersTemplate`` triples naming the
         IRI. Returns ``True`` if any graph held triples with
         ``specification_iri`` as subject. Raises ``ValueError`` if
-        :func:`holonic.client.validate_iri` rejects ``specification_iri``.
+        ``specification_iri`` holds a character a SPARQL IRIREF excludes.
         """
-        from holonic.client import _bind_iri
+        from holonic.client import _bind_stored_iri
 
-        specification = _bind_iri(specification_iri, "specification_iri")
+        specification = _bind_stored_iri(specification_iri, "specification_iri")
         rows = self._ds.backend.query(
             "SELECT DISTINCT ?g WHERE { GRAPH ?g { ?specification ?p ?o } }",
             specification=specification,
