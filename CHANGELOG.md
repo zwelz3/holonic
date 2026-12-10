@@ -867,6 +867,49 @@ on a clause listed under Known issues.
 - `scripts/spec_compliance_check.py` no longer treats a compound check id such
   as `R9.4-predicates` as its own requirement, which had reported spurious
   implementation drift.
+- **An IRI read back from the store is checked before holonic places it in
+  query, update, or Turtle text** ([#128](https://github.com/zwelz3/holonic/issues/128),
+  item 1). Caller Turtle can store an IRI that holds a character
+  `validate_iri` rejects, such as `>`, by writing it as a `\u` escape, and
+  0.8.0's fix for second-order injection (S3) did not reach every site that
+  reads such an IRI back. The metadata refresh placed each class IRI of a
+  graph in its update, `remove_holon` placed each portal IRI stated with the
+  holon as source or target in the updates that remove the portal,
+  `update_portal` placed each stored type of the portal in the update that
+  removes it, and a traversal placed the target's stored interior graph in
+  the registry Turtle that binds it. The surface reports of
+  `collect_audit_trail`, `derivation_chain`,
+  `portal_traversal_history`, `get_holon` as the expanded holarchy view
+  calls it for each holon `list_holons` returns, `CustomSPARQL`, and
+  `FusekiBackend.graph_exists` placed a stored IRI in query text. With the
+  default `metadata_updates="eager"`, such an IRI in a holon's interior
+  changed the text of an update against the registry. The metadata
+  refresh now leaves a class whose IRI `validate_iri` rejects out of the
+  class inventory, and `remove_holon` skips such a portal IRI and keeps its
+  triples, as it already skipped such a template IRI. `update_portal`,
+  `remove_portal`, and `remove_portal_template` remove the stored values
+  with a graph pattern and name no stored IRI, so `update_portal` also
+  removes a stored type that is a blank node or a literal. Every other site
+  binds the IRI or validates it, and raises `ValueError` for one
+  `validate_iri` rejects. A traversal raises it before it writes anything,
+  and every layer binding holonic writes to the registry validates both of
+  its IRIs.
+- **The pipeline methods, `remove_holon`, and the `store_as` of
+  `project_holon` and `apply_pipeline` validate IRIs at entry**
+  ([#128](https://github.com/zwelz3/holonic/issues/128)). `attach_pipeline`,
+  `register_pipeline`, `list_pipelines`, `get_pipeline`, and
+  `run_projection` placed the caller's IRIs in registry Turtle, context-graph
+  Turtle, or query text without `validate_iri`, and `remove_holon` placed its
+  `iri` in its updates. Each now raises `ValueError` for an IRI
+  `validate_iri` rejects, before it writes anything.
+- **`update_portal` checks every argument before its first write**
+  ([#128](https://github.com/zwelz3/holonic/issues/128), item 3). It removed
+  the portal's types before it checked the new type, and wrote a new query
+  or label passed in the same call before that. A `portal_type` that is
+  neither an IRI nor a prefixed name raised `ValueError`, and one with a
+  prefix other than `cga:` raised rdflib's `BadSyntax`; either left a
+  `cga:SealedPortal` untyped and traversable. Both now raise before
+  anything is removed or written, so a refused call changes nothing.
 
 ### Known issues
 

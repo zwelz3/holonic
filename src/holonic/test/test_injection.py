@@ -280,6 +280,233 @@ class TestSecondOrderInjection:
             ds.get_graph_metadata(payload)
 
 
+# A Turtle UCHAR escape for '>': caller Turtle stores an IRI holding a
+# literal '>' that validate_iri never sees (holonic#128, item 1).
+STORED_GT = "\\u003E"
+CGA = "urn:holonic:ontology:"
+
+
+def _types_of(ds, subject):
+    rows = ds.backend.query(f"SELECT ?t WHERE {{ GRAPH ?g {{ <{subject}> a ?t }} }}")
+    return {str(r["t"]) for r in rows}
+
+
+class TestStoredIriSplices:
+    """holonic#128 item 1: an IRI read back from the store is not spliced into
+    query, update, or Turtle text unless :func:`validate_iri` accepts it.
+    """
+
+    def test_metadata_refresh_leaves_an_unsafe_class_out_of_the_inventory(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_interior(
+            "urn:holon:a",
+            f"<urn:s:1> a <urn:class:bad{STORED_GT}x> .\n<urn:s:2> a <urn:class:good> .",
+        )
+
+        metadata = ds.get_graph_metadata("urn:holon:a/interior")
+        assert metadata.triple_count == 2
+        assert [c.class_iri for c in metadata.class_inventory] == ["urn:class:good"]
+
+    def test_remove_holon_skips_an_unsafe_portal_iri(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.backend.parse_into(
+            "urn:holon:b/interior",
+            f"<urn:portal:bad{STORED_GT}x> <{CGA}sourceHolon> <urn:holon:a> .",
+            "turtle",
+        )
+
+        assert ds.remove_holon("urn:holon:a") is True
+        assert ds.get_holon("urn:holon:a") is None
+        assert ds.get_holon("urn:holon:b") is not None
+
+    @pytest.mark.parametrize("payload", [IRI_BREAKOUT, QUOTE_BREAKOUT])
+    def test_remove_traversal_specification_refuses_an_unsafe_iri(self, ds, payload):
+        with pytest.raises(ValueError):
+            ds._portals.remove_traversal_specification(payload)
+
+    @pytest.mark.parametrize("payload", [IRI_BREAKOUT, QUOTE_BREAKOUT])
+    def test_remove_holon_refuses_an_unsafe_iri(self, ds, payload):
+        with pytest.raises(ValueError):
+            ds.remove_holon(payload)
+
+    def test_update_portal_removes_a_stored_type_with_an_unsafe_iri(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_portal("urn:portal:p", "urn:holon:a", "urn:holon:b")
+        ds.backend.parse_into(
+            "urn:holon:b/interior", f"<urn:portal:p> a <urn:type:bad{STORED_GT}x> .", "turtle"
+        )
+
+        ds.update_portal("urn:portal:p", portal_type="cga:SealedPortal")
+
+        assert _types_of(ds, "urn:portal:p") == {f"{CGA}SealedPortal"}
+
+    def test_surface_report_refuses_an_unsafe_boundary_graph(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.backend.parse_into(
+            "urn:holon:a/interior",
+            f"<urn:holon:a> <{CGA}hasBoundary> <urn:graph:bad{STORED_GT}x> .",
+            "turtle",
+        )
+
+        with pytest.raises(ValueError):
+            ds._build_surface_report("urn:holon:a")
+
+    def test_derivation_chain_refuses_an_unsafe_source(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.backend.parse_into(
+            "urn:holon:a/context",
+            "<urn:holon:a> <http://www.w3.org/ns/prov#wasDerivedFrom> "
+            f"<urn:holon:bad{STORED_GT}x> .",
+            "turtle",
+        )
+
+        with pytest.raises(ValueError):
+            ds.derivation_chain("urn:holon:a")
+
+    def test_portal_traversal_history_refuses_an_unsafe_target(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_boundary(
+            "urn:holon:a",
+            f"@prefix cga: <{CGA}> .\n<urn:portal:p> a cga:TransformPortal ;\n"
+            f"    cga:sourceHolon <urn:holon:a> ; cga:targetHolon <urn:holon:bad{STORED_GT}x> .",
+        )
+
+        with pytest.raises(ValueError):
+            ds.portal_traversal_history("urn:portal:p")
+
+    @pytest.mark.parametrize("payload", [IRI_BREAKOUT, QUOTE_BREAKOUT])
+    def test_custom_sparql_refuses_an_unsafe_candidate(self, ds, payload):
+        from holonic import CustomSPARQL
+
+        predicate = CustomSPARQL("ASK { GRAPH ?g { <{holon_iri}> ?p ?o } }")
+        with pytest.raises(ValueError):
+            predicate.matches(ds.backend, payload, ds.registry_iri)
+
+    def test_get_holon_refuses_an_unsafe_holon_that_list_holons_returns(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.backend.parse_into(
+            "urn:holon:a/interior", f"<urn:holon:bad{STORED_GT}x> a <{CGA}Holon> .", "turtle"
+        )
+
+        [unsafe] = [h.iri for h in ds.list_holons() if h.iri != "urn:holon:a"]
+        with pytest.raises(ValueError):
+            ds.get_holon(unsafe)
+
+    def test_traverse_refuses_an_unsafe_interior_binding_before_writing(self):
+        from holonic import HolonicDataset, RdflibBackend
+
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="off")
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:s> a <urn:T> .")
+        ds.add_portal(
+            "urn:portal:p",
+            "urn:holon:a",
+            "urn:holon:b",
+            "CONSTRUCT { ?s a <urn:T> } WHERE { ?s a <urn:T> }",
+        )
+        ds.backend.parse_into(
+            "urn:holon:a/interior",
+            f"<urn:holon:b> <{CGA}hasInterior> <urn:graph:bad{STORED_GT}x> .",
+            "turtle",
+        )
+        registry_before = len(ds.backend.get_graph(ds.registry_iri))
+
+        with pytest.raises(ValueError):
+            ds.traverse("urn:holon:a", "urn:holon:b", validate=False)
+        assert len(ds.backend.get_graph(ds.registry_iri)) == registry_before
+        assert not ds.backend.graph_exists("urn:graph:bad>x")
+
+    @pytest.mark.parametrize("payload", [IRI_BREAKOUT, QUOTE_BREAKOUT])
+    def test_register_layer_refuses_an_unsafe_graph(self, ds, payload):
+        with pytest.raises(ValueError):
+            ds._register_layer("urn:holon:a", payload, "hasProjection")
+        assert len(ds.backend.get_graph(ds.registry_iri)) == 0
+
+    def test_fuseki_graph_exists_refuses_an_unsafe_graph(self):
+        pytest.importorskip("aiohttp")
+        from unittest.mock import patch
+
+        from holonic.backends._fuseki_client import FusekiClient
+        from holonic.backends.fuseki_backend import FusekiBackend
+
+        sent = []
+
+        async def fake_query(self, query, *, accept="application/sparql-results+json"):
+            sent.append(query)
+            return {"boolean": False}
+
+        with patch.object(FusekiClient, "query_sparql", fake_query):
+            backend = FusekiBackend("http://localhost:3030", dataset="ds")
+            try:
+                with pytest.raises(ValueError):
+                    backend.graph_exists("urn:graph:bad>x")
+            finally:
+                backend.close()
+        assert sent == []
+
+
+class TestPipelineIriValidation:
+    """holonic#128: the pipeline methods validate every IRI at entry."""
+
+    @pytest.mark.parametrize("payload", [IRI_BREAKOUT, QUOTE_BREAKOUT, NEWLINE_BREAKOUT])
+    @pytest.mark.parametrize("position", ["holon", "spec"])
+    def test_attach_pipeline_refuses_an_unsafe_iri(self, ds, payload, position):
+        holon, spec = ("urn:holon:a", "urn:pipeline:p")
+        if position == "holon":
+            holon = payload
+        else:
+            spec = payload
+
+        with pytest.raises(ValueError):
+            ds.attach_pipeline(holon, spec)
+        assert len(ds.backend.get_graph(ds.registry_iri)) == 0
+
+    @pytest.mark.parametrize("payload", [IRI_BREAKOUT, QUOTE_BREAKOUT])
+    def test_register_pipeline_refuses_an_unsafe_iri(self, ds, payload):
+        from holonic import ProjectionPipelineSpec
+
+        with pytest.raises(ValueError):
+            ds.register_pipeline(ProjectionPipelineSpec(iri=payload, name="p"))
+        assert len(ds.backend.get_graph(ds.registry_iri)) == 0
+
+    @pytest.mark.parametrize("payload", [IRI_BREAKOUT, QUOTE_BREAKOUT])
+    def test_pipeline_reads_refuse_an_unsafe_iri(self, ds, payload):
+        with pytest.raises(ValueError):
+            ds.list_pipelines(payload)
+        with pytest.raises(ValueError):
+            ds.get_pipeline(payload)
+
+    @pytest.mark.parametrize("argument", ["holon_iri", "spec_iri", "store_as", "agent_iri"])
+    def test_run_projection_refuses_an_unsafe_iri_before_writing(self, ds, argument):
+        from holonic import ProjectionPipelineSpec
+
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_interior("urn:holon:a", "<urn:s> a <urn:T> .")
+        ds.register_pipeline(ProjectionPipelineSpec(iri="urn:pipeline:p", name="p"))
+        graphs_before = set(ds.backend.list_named_graphs())
+        registry_before = len(ds.backend.get_graph(ds.registry_iri))
+        arguments = {
+            "holon_iri": "urn:holon:a",
+            "spec_iri": "urn:pipeline:p",
+            "store_as": "urn:holon:a/projection",
+            "agent_iri": "urn:agent:x",
+        }
+        arguments[argument] = IRI_BREAKOUT
+
+        with pytest.raises(ValueError):
+            ds.run_projection(
+                arguments["holon_iri"],
+                arguments["spec_iri"],
+                store_as=arguments["store_as"],
+                agent_iri=arguments["agent_iri"],
+            )
+        assert set(ds.backend.list_named_graphs()) == graphs_before
+        assert len(ds.backend.get_graph(ds.registry_iri)) == registry_before
+
+
 class TestAuditTrailSinceInjection:
     """The ``since`` filter on ``collect_audit_trail``.
 

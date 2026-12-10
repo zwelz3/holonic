@@ -114,8 +114,10 @@ class PipelineManager:
 
         Returns the pipeline's IRI.
         """
+        from holonic.client import _validate_iri
         from holonic.plugins import resolve_transform
 
+        _validate_iri(spec.iri, "spec.iri")
         # Validate named transforms up front
         for step in spec.steps:
             if step.transform_name:
@@ -143,6 +145,10 @@ class PipelineManager:
         registry graph. Idempotent at the RDF level (duplicate
         triples in the same graph are coalesced).
         """
+        from holonic.client import _validate_iri
+
+        _validate_iri(holon_iri, "holon_iri")
+        _validate_iri(spec_iri, "spec_iri")
         self._ds.backend.parse_into(
             self._ds.registry_iri,
             f"""
@@ -160,8 +166,10 @@ class PipelineManager:
         Each summary carries just iri, name, description, and step
         count -- use ``get_pipeline(iri)`` for full step content.
         """
+        from holonic.client import _validate_iri
         from holonic.console_model import ProjectionPipelineSummary
 
+        _validate_iri(holon_iri, "holon_iri")
         rows = self._ds.backend.query(
             Q.LIST_PIPELINES_FOR_HOLON_TEMPLATE.format(
                 registry_iri=self._ds.registry_iri,
@@ -220,8 +228,10 @@ class PipelineManager:
         Returns ``None`` if no pipeline with the given IRI is registered.
         Steps are returned in their declared rdf:List order.
         """
+        from holonic.client import _validate_iri
         from holonic.console_model import ProjectionPipelineSpec
 
+        _validate_iri(spec_iri, "spec_iri")
         detail_rows = self._ds.backend.query(
             Q.READ_PIPELINE_DETAIL_TEMPLATE.format(
                 registry_iri=self._ds.registry_iri,
@@ -311,13 +321,18 @@ class PipelineManager:
         See :meth:`holonic.client.HolonicDataset.run_projection` for the
         full contract; this is the implementation it delegates to.
         """
-        from holonic.client import _bind_iri, _run_construct_on_graph
+        from holonic.client import _bind_iri, _run_construct_on_graph, _validate_iri
         from holonic.plugins import (
             host_metadata,
             resolve_transform,
             transform_version,
         )
 
+        _validate_iri(holon_iri, "holon_iri")
+        if store_as:
+            _validate_iri(store_as, "store_as")
+        if agent_iri:
+            _validate_iri(agent_iri, "agent_iri")
         spec = self.get_pipeline(spec_iri)
         if spec is None:
             raise ValueError(f"No pipeline registered with IRI {spec_iri!r}")

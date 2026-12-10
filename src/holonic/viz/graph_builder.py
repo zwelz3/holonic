@@ -158,6 +158,7 @@ def holon_to_yfiles(
     label_fn :
         Node label formatter.  Default: compartmented.
     """
+    from holonic.client import _bind_iri
     from holonic.sparql import (
         GET_HOLON_BOUNDARIES,
         GET_HOLON_INTERIORS,
@@ -205,8 +206,8 @@ def holon_to_yfiles(
         if role not in include:
             continue
 
-        q = query_tmpl.replace("?holon", f"<{holon_iri}>").replace("<HOLON>", f"<{holon_iri}>")
-        rows = ds.backend.query(q)
+        q = query_tmpl.replace("<HOLON>", "?holon")
+        rows = ds.backend.query(q, holon=_bind_iri(holon_iri, "holon_iri"))
         if not rows:
             continue
 

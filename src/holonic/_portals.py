@@ -726,54 +726,27 @@ class PortalRegistry:
 
         Also removes the registry's ``cga:offersTemplate`` triples naming the
         IRI. Returns ``True`` if any graph held triples with
-        ``specification_iri`` as subject.
+        ``specification_iri`` as subject. Raises ``ValueError`` if
+        :func:`holonic.client.validate_iri` rejects ``specification_iri``.
         """
-        rows = list(
-            self._ds.backend.query(
-                f"""
-            SELECT DISTINCT ?g WHERE {{
-                GRAPH ?g {{ <{specification_iri}> ?p ?o }}
-            }}
-            """
-            )
+        from holonic.client import _bind_iri
+
+        specification = _bind_iri(specification_iri, "specification_iri")
+        rows = self._ds.backend.query(
+            "SELECT DISTINCT ?g WHERE { GRAPH ?g { ?specification ?p ?o } }",
+            specification=specification,
         )
         if not rows:
             return False
 
         affected_graphs = [str(r["g"]) for r in rows]
-
-        # Delete all triples with the specification as subject in each graph
-        for g in affected_graphs:
-            self._ds.backend.update(
-                f"""
-                DELETE WHERE {{
-                    GRAPH <{g}> {{ <{specification_iri}> ?p ?o }}
-                }}
-                """
-            )
-
-        # Belt-and-suspenders: also delete from the registry in case the
-        # portal was added without the registry mirror being picked up
-        # by the graph search (e.g. if the portal's only subject-position
-        # triples were in blank-node contexts that elided the discovery).
-        if self._ds.registry_iri not in affected_graphs:
-            self._ds.backend.update(
-                f"""
-                DELETE WHERE {{
-                    GRAPH <{self._ds.registry_iri}> {{ <{specification_iri}> ?p ?o }}
-                }}
-                """
-            )
-
+        subject = specification.n3()
         self._ds.backend.update(
-            f"""
-            PREFIX cga: <urn:holonic:ontology:>
-            DELETE WHERE {{
-                GRAPH <{self._ds.registry_iri}> {{
-                    ?holon cga:offersTemplate <{specification_iri}>
-                }}
-            }}
-            """
+            "PREFIX cga: <urn:holonic:ontology:>\n"
+            f"DELETE {{ GRAPH ?g {{ {subject} ?p ?o }} }}\n"
+            f"WHERE {{ GRAPH ?g {{ {subject} ?p ?o }} }} ;\n"
+            f"DELETE WHERE {{ GRAPH {self._registry().n3()} "
+            f"{{ ?holon cga:offersTemplate {subject} }} }}"
         )
 
         # Refresh metadata for affected graphs if eager
@@ -830,12 +803,20 @@ class PortalRegistry:
         label :
             New label, or None to remove it.
         portal_type :
-            New RDF type (e.g. ``"cga:SealedPortal"``).
+            New RDF type: an IRI, or a name with the ``cga:`` prefix
+            (e.g. ``"cga:SealedPortal"``).
 
         Raises:
         ------
         ValueError
-            If the portal does not exist.
+            If the portal does not exist, or ``portal_type`` is neither
+            an IRI :func:`holonic.client.validate_iri` accepts nor a
+            prefixed name.
+        rdflib.plugins.parsers.notation3.BadSyntax
+            If ``portal_type`` is a prefixed name with a prefix other
+            than ``cga:``.
+
+        A call that raises one of these changes nothing.
 
         .. versionadded:: 0.6.0
         .. versionchanged:: 0.9.0
@@ -843,99 +824,76 @@ class PortalRegistry:
            every graph that states the portal's source and target, other
            than a holon's interior, projection, or context, where it wrote
            the query and label to the registry only and the type to the
-           registry and one other graph.
+           registry and one other graph. Checks every argument before its
+           first write, where it removed the portal's types before it
+           checked the new type.
         """
-        from holonic.client import _SENTINEL, _escape_ttl, _type_term
+        from holonic.client import _SENTINEL, _bind_iri, _escape_ttl, _type_term
 
-        # Verify portal exists
         detail = self._ds.get_portal(portal_iri)
         if detail is None:
             raise ValueError(f"Portal {portal_iri} not found")
+        portal = _bind_iri(portal_iri, "portal_iri").n3()
+
+        # Each change is a (removal, Turtle to write or None) pair. Every
+        # Turtle value is parsed before the first removal or write.
+        changes: list[tuple[str, str | None]] = []
+        if construct_query is not _SENTINEL:
+            query_ttl = None
+            if construct_query is not None:
+                escaped = construct_query.replace("\\", "\\\\").replace('"', '\\"')
+                query_ttl = (
+                    "@prefix cga: <urn:holonic:ontology:> .\n"
+                    f'{portal} cga:constructQuery """{escaped}""" .\n'
+                )
+            changes.append(
+                (
+                    "PREFIX cga: <urn:holonic:ontology:>\n"
+                    f"DELETE {{ GRAPH ?g {{ {portal} cga:constructQuery ?old }} }}\n"
+                    f"WHERE {{ GRAPH ?g {{ {portal} cga:constructQuery ?old }} }}",
+                    query_ttl,
+                )
+            )
+        if label is not _SENTINEL:
+            label_ttl = None
+            if label is not None:
+                label_ttl = (
+                    "@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n"
+                    f'{portal} rdfs:label "{_escape_ttl(label)}" .\n'
+                )
+            changes.append(
+                (
+                    "PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>\n"
+                    f"DELETE {{ GRAPH ?g {{ {portal} rdfs:label ?old }} }}\n"
+                    f"WHERE {{ GRAPH ?g {{ {portal} rdfs:label ?old }} }}",
+                    label_ttl,
+                )
+            )
+        if portal_type is not _SENTINEL and portal_type is not None:
+            changes.append(
+                (
+                    "PREFIX cga: <urn:holonic:ontology:>\n"
+                    f"DELETE {{ GRAPH ?g {{ {portal} a ?type }} }}\n"
+                    f"WHERE {{ GRAPH ?g {{ {portal} a ?type FILTER(?type != cga:Portal) }} }}",
+                    "@prefix cga: <urn:holonic:ontology:> .\n"
+                    f"{portal} a {_type_term(portal_type, 'portal_type')} .\n",
+                )
+            )
+        for _, ttl in changes:
+            if ttl is not None:
+                Graph().parse(data=ttl, format="turtle")
+
         written_to = list(
             dict.fromkeys(
                 [self._ds.registry_iri]
                 + [str(g) for g in self._stated(Q.DECLARATION_COPIES, portal_iri, "copy")]
             )
         )
-
-        def write(ttl: str) -> None:
-            for graph in written_to:
-                self._ds.backend.parse_into(graph, ttl, "turtle")
-
-        # Build targeted updates for each changed property.
-        # rdflib's get_graph returns a reference (not copy), so we use
-        # per-graph SPARQL DELETE WHERE with explicit graph names.
-        if construct_query is not _SENTINEL:
-            # Find which graphs contain the old constructQuery
-            cq_graphs = self._ds.backend.query(f"""
-                PREFIX cga: <urn:holonic:ontology:>
-                SELECT DISTINCT ?g WHERE {{
-                    GRAPH ?g {{ <{portal_iri}> cga:constructQuery ?q }}
-                }}
-            """)
-            # Delete old value from each graph individually
-            for row in cq_graphs:
-                g_iri = row["g"]
-                self._ds.backend.update(f"""
-                    PREFIX cga: <urn:holonic:ontology:>
-                    DELETE WHERE {{
-                        GRAPH <{g_iri}> {{ <{portal_iri}> cga:constructQuery ?old }}
-                    }}
-                """)
-            # Insert new query via Turtle parse (avoids SPARQL escaping)
-            if construct_query is not None:
-                escaped = construct_query.replace("\\", "\\\\").replace('"', '\\"')
-                write(
-                    f"@prefix cga: <urn:holonic:ontology:> .\n"
-                    f'<{portal_iri}> cga:constructQuery """{escaped}""" .\n'
-                )
-
-        if label is not _SENTINEL:
-            lbl_graphs = self._ds.backend.query(f"""
-                PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-                SELECT DISTINCT ?g WHERE {{
-                    GRAPH ?g {{ <{portal_iri}> rdfs:label ?l }}
-                }}
-            """)
-            for row in lbl_graphs:
-                g_iri = row["g"]
-                self._ds.backend.update(f"""
-                    PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-                    DELETE WHERE {{
-                        GRAPH <{g_iri}> {{ <{portal_iri}> rdfs:label ?old }}
-                    }}
-                """)
-            if label is not None:
-                write(
-                    f"@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n"
-                    f'<{portal_iri}> rdfs:label "{_escape_ttl(label)}" .\n'
-                )
-
-        if portal_type is not _SENTINEL and portal_type is not None:
-            # Find and remove old subtypes per-graph
-            type_graphs = self._ds.backend.query(f"""
-                PREFIX cga: <urn:holonic:ontology:>
-                SELECT DISTINCT ?g ?type WHERE {{
-                    GRAPH ?g {{
-                        <{portal_iri}> a ?type .
-                        FILTER(?type != cga:Portal)
-                    }}
-                }}
-            """)
-            for row in type_graphs:
-                g_iri = row["g"]
-                old_type = row["type"]
-                self._ds.backend.update(f"""
-                    DELETE DATA {{
-                        GRAPH <{g_iri}> {{
-                            <{portal_iri}> a <{old_type}> .
-                        }}
-                    }}
-                """)
-            write(
-                "@prefix cga: <urn:holonic:ontology:> .\n"
-                f"<{portal_iri}> a {_type_term(portal_type, 'portal_type')} .\n"
-            )
+        for removal, ttl in changes:
+            self._ds.backend.update(removal)
+            if ttl is not None:
+                for graph in written_to:
+                    self._ds.backend.parse_into(graph, ttl, "turtle")
 
         for graph in written_to:
             self._ds._maybe_refresh(graph)

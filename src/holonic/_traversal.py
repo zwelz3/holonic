@@ -312,14 +312,15 @@ class TraversalEngine:
 
         Uses the first ``cga:hasInterior`` graph if one is registered,
         otherwise falls back to ``<target>/interior`` (registered by the
-        caller once injection succeeds).
+        caller once injection succeeds). Raises ``ValueError`` if
+        :func:`holonic.client.validate_iri` rejects the graph it uses.
         """
-        from holonic.client import _bind_iri
+        from holonic.client import _bind_iri, _validate_iri
 
         interior_rows = self._ds.backend.query(Q.GET_HOLON_INTERIORS, holon=_bind_iri(target_iri))
-        if interior_rows:
-            return interior_rows[0]["graph"]
-        return f"{target_iri}/interior"
+        interior = interior_rows[0]["graph"] if interior_rows else f"{target_iri}/interior"
+        _validate_iri(interior, "interior_graph")
+        return interior
 
     @staticmethod
     def _projection_hash(projected: Graph | None) -> str:

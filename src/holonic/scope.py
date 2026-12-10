@@ -171,8 +171,13 @@ class CustomSPARQL:
         """Substitute placeholders and run the ASK query against the backend.
 
         Uses ``str.replace`` for substitution, not ``str.format``, so
-        SPARQL braces in the template body don't need escaping.
+        SPARQL braces in the template body don't need escaping. Raises
+        ``ValueError`` if :func:`holonic.client.validate_iri` rejects
+        ``holon_iri``.
         """
+        from holonic.client import _validate_iri
+
+        _validate_iri(holon_iri, "holon_iri")
         ask = self.ask_template.replace("{holon_iri}", holon_iri).replace(
             "{registry_iri}", registry_iri
         )

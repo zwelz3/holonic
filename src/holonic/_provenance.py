@@ -181,22 +181,25 @@ class ProvenanceLog:
         # Query the shapes for required/optional fields
         report = SurfaceReport(holon_iri=holon_iri)
         for row in boundary_rows:
-            shape_rows = self._ds.backend.query(f"""
+            shape_rows = self._ds.backend.query(
+                """
                 PREFIX sh: <http://www.w3.org/ns/shacl#>
                 SELECT ?shape ?target_class ?path ?min_count ?severity
-                WHERE {{
-                    GRAPH <{row["graph"]}> {{
+                WHERE {
+                    GRAPH ?boundary {
                         ?shape a sh:NodeShape .
-                        OPTIONAL {{ ?shape sh:targetClass ?target_class }}
-                        OPTIONAL {{
+                        OPTIONAL { ?shape sh:targetClass ?target_class }
+                        OPTIONAL {
                             ?shape sh:property ?prop .
                             ?prop sh:path ?path .
-                            OPTIONAL {{ ?prop sh:minCount ?min_count }}
-                            OPTIONAL {{ ?prop sh:severity ?severity }}
-                        }}
-                    }}
-                }}
-            """)
+                            OPTIONAL { ?prop sh:minCount ?min_count }
+                            OPTIONAL { ?prop sh:severity ?severity }
+                        }
+                    }
+                }
+                """,
+                boundary=_bind_iri(row["graph"], "boundary_graph"),
+            )
             for sr in shape_rows:
                 if sr.get("target_class"):
                     tc = sr["target_class"]
@@ -357,8 +360,12 @@ class ProvenanceLog:
         See note in ``sparql.py`` PORTAL_TRAVERSAL_HISTORY_TEMPLATE --
         scoped by (source, target) pair, since the current provenance
         schema does not store the portal IRI as a structured triple.
-        Returns an empty list if the portal is not registered.
+        Returns an empty list if the portal is not registered. Raises
+        ``ValueError`` if :func:`holonic.client.validate_iri` rejects the
+        portal's IRI, source, or target.
         """
+        from holonic.client import _validate_iri
+
         portal = self._ds.get_portal(portal_iri)
         if portal is None:
             return []
@@ -367,6 +374,8 @@ class ProvenanceLog:
         # pull the full audit history.
         safe_limit = max(1, min(int(limit), 10_000))
 
+        _validate_iri(portal.source_iri, "source_iri")
+        _validate_iri(portal.target_iri, "target_iri")
         q = Q.PORTAL_TRAVERSAL_HISTORY_TEMPLATE.format(
             source_iri=portal.source_iri,
             target_iri=portal.target_iri,
@@ -517,25 +526,29 @@ class ProvenanceLog:
         Walks the ``prov:wasDerivedFrom`` chain backward from
         ``holon_iri`` to find all holons that contributed data
         (directly or transitively) via portal traversals. Returns
-        a list of holon IRIs (most direct source first).
+        a list of holon IRIs (most direct source first). Raises
+        ``ValueError`` if :func:`holonic.client.validate_iri` rejects
+        ``holon_iri`` or an IRI on the chain.
 
         .. versionadded:: 0.6.0
         """
+        from holonic.client import _bind_iri
+
         chain: list[str] = []
         visited = {holon_iri}
         frontier = [holon_iri]
 
         while frontier:
             current = frontier.pop(0)
-            q = f"""
+            rows = self._ds.backend.query(
+                """
                 PREFIX prov: <http://www.w3.org/ns/prov#>
-                SELECT DISTINCT ?source WHERE {{
-                    GRAPH ?g {{
-                        <{current}> prov:wasDerivedFrom ?source .
-                    }}
-                }}
-            """
-            rows = self._ds.backend.query(q)
+                SELECT DISTINCT ?source WHERE {
+                    GRAPH ?g { ?current prov:wasDerivedFrom ?source . }
+                }
+                """,
+                current=_bind_iri(current, "holon_iri"),
+            )
             for r in rows:
                 src = r["source"]
                 if src not in visited:
