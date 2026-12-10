@@ -13,7 +13,8 @@ on a clause listed under Known issues.
 - **Statements outside a portal's declaring graphs are not read** (R4.8,
   D-0.9.0-17; holonic#83, holonic#107, holonic#108). A statement about a
   portal or template in an interior, a projection, a context, another holon's
-  boundary, or a graph the registry binds to no holon has no effect. In 0.8.x
+  boundary, or a graph the registry binds to no holon is not read when holonic
+  discovers, lists, checks, or traverses the portal or template. In 0.8.x
   such a statement could widen, redirect, seal, or close a portal, replace its
   query, or declare a portal. Traversal raises `ValueError` and runs nothing
   when the declaring graphs state more than one `cga:sourceHolon`, more than
@@ -22,7 +23,11 @@ on a clause listed under Known issues.
   and in `urn:holonic:ontology:cga`. When `remove_holon` or `remove_layer`
   deletes the graph that declared a portal, the registry mirror is kept only
   when a remaining graph other than the registry, an interior, a projection,
-  or a context still states the declaration. MIGRATION section: "A
+  or a context still states the declaration, so a copy in another holon's
+  boundary or in an unbound graph still keeps it. For `remove_layer`, the
+  exclusion of interiors, projections, and contexts rests on an R9.45
+  sentence listed for the maintainer's confirmation on holonic#125. MIGRATION
+  section: "A
   portal's statements are read only from the graphs that declare it".
 - **`update_portal` writes to every graph that states the portal** (R4.8,
   D-0.9.0-17). It writes a new query, label, or type to the registry and to
@@ -123,7 +128,10 @@ on a clause listed under Known issues.
   remove the registry mirror of a portal or template that states its
   `cga:sourceHolon` in a deleted layer graph, unless a remaining graph other
   than the registry, an interior, a projection, or a context states what
-  discovery reads for it. A portal between two other holons written
+  discovery reads for it. For `remove_layer`, the exclusion of interiors,
+  projections, and contexts rests on an R9.45 sentence listed for the
+  maintainer's confirmation on holonic#125. A portal between two other holons
+  written
   with `graph_iri` into the removed holon's boundary is no longer found after
   the removal. MIGRATION section: "Removing a layer graph removes the
   registry mirror of its portals".
@@ -867,8 +875,9 @@ on a clause listed under Known issues.
   `AGENTS.md` requires. `docs/SPEC.md` marks each requirement with a nested
   bullet that begins "Provisional (C6)", and each is to be confirmed in
   0.10.0.
-  - R3.4: running pyshacl with SHACL Advanced Features, and leaving out the
-    boundary's `sh:rule` triples with no option to run them.
+  - R3.4: running pyshacl with SHACL Advanced Features, leaving out the
+    boundary's `sh:rule` triples with no option to run them, not writing the
+    interior, and applying the same rule in `dry_run()`.
   - R3.6: the whole requirement.
   - R3.7: the whole requirement, including the conditions under which
     `ShapeTargetError` is raised and the ontology terms `cga:permitsType` and
@@ -893,9 +902,13 @@ on a clause listed under Known issues.
   on 2026-12-06: each states the amended rule in its decision text and lists
   its first choice as an alternative. D-0.4.2-2 and D-0.4.2-3 carry
   amendment notes that state the amendment by D-0.9.0-6 instead of pointing
-  to an entry. The four entries stand as written in 0.9.0. The rules they
-  record are those of R9.20 and R9.45, which the maintainer confirmed on
-  holonic#117.
+  to an entry. Eleven further entries carry amendment notes with text
+  ([#124](https://github.com/zwelz3/holonic/issues/124)). The entries stand
+  as written in 0.9.0. D-0.9.0-6, D-0.9.0-11, and D-0.4.2-2 record the
+  rules of R9.20 and R9.45. The maintainer confirmed R9.20 on holonic#117,
+  and confirmed R9.45 there except one sentence changed afterwards, which is
+  listed for confirmation on holonic#125. D-0.4.2-3's note records that
+  `ask()` is part of the store contract, which no requirement states.
 - **Open paths by which one holon's data or operations change another's**
   (rule 3 of `AGENTS.md`). Each is an open issue:
   - `remove_holon` and `remove_layer` delete the removed holon's statements
@@ -918,13 +931,14 @@ on a clause listed under Known issues.
   - A traversal can write into a graph that the target or a third holon binds
     as a boundary, which changes that holon's membrane
     ([#121](https://github.com/zwelz3/holonic/issues/121)).
-  - `add_portal` and `add_portal_template` write the default boundary graph
-    without binding it, so a statement added to that graph by hand is not
-    read, where 0.8.x read it
-    ([#122](https://github.com/zwelz3/holonic/issues/122)).
   - A layer graph that `remove_holon` keeps because of a binding stated
     outside the registry outlives every holon that bound it
     ([#94](https://github.com/zwelz3/holonic/issues/94)).
+- `add_portal` and `add_portal_template` write the default boundary graph
+  `<holon>/boundary` without binding it to the holon, so a statement added to
+  that graph by hand is not read, where 0.8.x read it. Whether the writers
+  bind the graph is open in
+  [#122](https://github.com/zwelz3/holonic/issues/122).
 - Four parser warnings remain, all one upstream limitation: specl 1.0 cannot
   express a `urn:` vocabulary namespace, so the CGA terms under `governs:`
   emit as literals instead of IRIs. Reported upstream. Until it is resolved,

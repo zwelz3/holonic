@@ -210,7 +210,7 @@ spec:R3.4 a specl:Requirement ;
     specl:verifiedBy spec:test-52a39ce2 .
 
 spec:R3.4-detail-1
-    rdf:first "Provisional (C6): the requirement that pyshacl run with SHACL Advanced Features, and that membrane validation leave out the boundary's `sh:rule` triples, with no option to run them, and log a warning that gives their number and names the shapes that declare them." ;
+    rdf:first "Provisional (C6): the requirements, which 0.9.0 added, that pyshacl run with SHACL Advanced Features; that membrane validation leave out the boundary's `sh:rule` triples with no option to run them, log a warning that gives their number and names the shapes that declare them, and not write the interior; and that `dry_run()` apply the same rule." ;
     rdf:rest  rdf:nil .
 
 spec:R3.5 a specl:Requirement ;

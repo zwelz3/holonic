@@ -143,7 +143,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/ (entire suite runs without owlrl installed)
 
 - R3.4 `validate_membrane(holon_iri)` MUST run pyshacl against the union of the holon's interior graphs using the union of its boundary graphs and MUST return a `MembraneResult` with one of `Intact` / `Weakened` / `Compromised`. pyshacl MUST run with SHACL Advanced Features, so that a shape whose focus nodes a SPARQL-based target selects (`sh:target` with an `sh:SPARQLTarget`, or with an instance of an `sh:SPARQLTargetType`) is applied. Membrane validation MUST NOT run SHACL rules: the `sh:rule` triples of the boundary MUST be left out of the shapes graph pyshacl receives, a warning that gives their number and names the shapes that declare them MUST be logged when the boundary declares one, and the interior MUST NOT be written. `dry_run()` MUST apply the same rule.
-    - Provisional (C6): the requirement that pyshacl run with SHACL Advanced Features, and that membrane validation leave out the boundary's `sh:rule` triples, with no option to run them, and log a warning that gives their number and names the shapes that declare them.
+    - Provisional (C6): the requirements, which 0.9.0 added, that pyshacl run with SHACL Advanced Features; that membrane validation leave out the boundary's `sh:rule` triples with no option to run them, log a warning that gives their number and names the shapes that declare them, and not write the interior; and that `dry_run()` apply the same rule.
   - priority: MUST
   - implementation: verified
   - constrains: HolonicDataset.validate_membrane, HolonicDataset.dry_run, holonic._membrane.run_shacl, MembraneResult
