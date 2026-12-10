@@ -1080,6 +1080,19 @@ on a clause listed under Known issues.
     as `context_graph`
     ([#112](https://github.com/zwelz3/holonic/issues/112),
     [#121](https://github.com/zwelz3/holonic/issues/121)).
+- **`remove_holon` skips a portal whose IRI a SPARQL query cannot name**
+  (R9.20, D-0.9.0-21; [#87](https://github.com/zwelz3/holonic/issues/87)).
+  Such an IRI holds a character that a SPARQL IRIREF excludes, such as `>`
+  stored through a `\u` escape in caller Turtle. `remove_holon` removes the
+  holon and leaves the triples of an incident portal with such an IRI, so
+  they still name the removed holon as the portal's source or target.
+  `find_portals_from` and `find_portals_to` still list the portal, with
+  `is_traversable` false. A holon added later under the same IRI has the
+  portal as its own. `remove_portal` raises `ValueError` for the portal's
+  IRI, so only a store-level delete removes it. This departs from R9.20,
+  which requires the cascade to every portal named by an IRI where the
+  holon is source or target. #87, in the 0.10.0 milestone, proposes
+  removing such a portal by a graph pattern keyed on the holon.
 - **Defects tracked for a later release.** Each is an open issue:
   - `MembraneResult.conforms` is true when a node shape declared at
     `sh:Info` has a property shape that reports a Violation, though health
