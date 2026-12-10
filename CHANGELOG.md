@@ -6,6 +6,24 @@ All notable changes to this project will be documented in this file.
 
 ### Breaking
 
+Each section of `docs/MIGRATION.md` under "0.8.x → 0.9.0" has an entry
+below, and the section gives the migration. An entry marked Provisional rests
+on a clause listed under Known issues.
+
+- **Statements outside a portal's declaring graphs are not read** (R4.8,
+  D-0.9.0-17; holonic#83, holonic#107, holonic#108). A statement about a
+  portal or template in an interior, a projection, a context, another holon's
+  boundary, or a graph the registry binds to no holon has no effect. In 0.8.x
+  such a statement could widen, redirect, seal, or close a portal, replace its
+  query, or declare a portal. Traversal raises `ValueError` and runs nothing
+  when the declaring graphs state more than one `cga:sourceHolon`, more than
+  one IRI `cga:sourceLayer`, or different CONSTRUCT queries. An
+  `rdfs:subClassOf` axiom toward a portal class counts only in the registry
+  and in `urn:holonic:ontology:cga`. When `remove_holon` or `remove_layer`
+  deletes the graph that declared a portal, the registry mirror is kept only
+  when a remaining graph other than the registry, an interior, a projection,
+  or a context still states the declaration. MIGRATION section: "A
+  portal's statements are read only from the graphs that declare it".
 - **`update_portal` writes to every graph that states the portal** (R4.8,
   D-0.9.0-17). It writes a new query, label, or type to the registry and to
   every graph that states the portal's `cga:sourceHolon` and
@@ -14,6 +32,131 @@ All notable changes to this project will be documented in this file.
   a new type to the registry only in 0.6.0 and from 0.7.0 also to one other
   graph that states the portal's `cga:sourceHolon`. A boundary graph that
   declares the portal now holds the updated values.
+- **Shapes with SPARQL-based targets apply, and SHACL rules do not run**
+  (R3.4, R3.7, D-0.9.0-14). A boundary shape with an `sh:SPARQLTarget`, or
+  with an instance of an `sh:SPARQLTargetType`, was skipped in 0.8.x and now
+  applies, so its violations lower membrane health and make
+  `traverse(..., fail_on_breach=True)` raise `MembraneBreachError`.
+  `sh:expression` constraints apply as well. A shape whose targets cannot be
+  evaluated raises `ShapeTargetError`, where 0.8.x ignored it. The boundary's
+  `sh:rule` triples do not run, and each validation logs a warning that
+  counts them. Provisional: R3.4, R3.7. MIGRATION section: "Shapes with
+  SPARQL-based targets apply, and SHACL rules do not run".
+- **`add_portal` and `add_portal_template` refuse the registry graph** (R4.1,
+  D-0.9.0-12, D-0.9.0-13). Each raises `ValueError` and writes nothing when
+  `graph_iri`, or the default `<holon>/boundary`, is the registry graph's IRI.
+  Provisional: R4.1. MIGRATION sections: "`add_portal` refuses the registry
+  graph, and a sealed template subclass is reported" and
+  "`add_portal_template` refuses the registry graph, and `cga:isTraversable`
+  must be a boolean".
+- **Registry validation reports a template typed with a subclass of
+  `cga:SealedPortal` or `cga:IconPortal`** (R4.7, D-0.9.0-12, D-0.9.0-13).
+  `cga:PortalTemplateShape` reports such a template at Violation when the
+  validated graph states the `rdfs:subClassOf` chain. `traverse_template`
+  already refused the template. MIGRATION sections: "`add_portal` refuses
+  the registry graph, and a sealed template subclass is reported" and
+  "`add_portal_template` refuses the registry graph, and `cga:isTraversable`
+  must be a boolean".
+- **`add_portal`, `add_portal_template`, and `bulk_load` refuse a
+  `cga:isTraversable` value that is not an `xsd:boolean`** (R9.24,
+  D-0.9.0-13). Each raises `ValueError` when its Turtle states such a value,
+  including an ill-typed `xsd:boolean` that 0.8.x wrote as a blocked portal.
+  `bulk_load` keeps the holons and the earlier portals of the call
+  (holonic#98). MIGRATION section: "`add_portal_template` refuses the
+  registry graph, and `cga:isTraversable` must be a boolean".
+- **Traversal blocks a portal or template marked with a `cga:isTraversable`
+  value other than `true`** (R9.24, D-0.9.0-13). A plain literal such as
+  `"false"` or `"true"`, a number, a language-tagged literal, an ill-typed
+  `xsd:boolean`, an IRI, or a blank node now blocks it, where 0.8.x left it
+  open. `find_path` does not cross it, and the traversal methods raise
+  `SealedPortalError`. MIGRATION section: "Traversal blocks a portal or
+  template marked with a value other than `true`".
+- **Portal discovery orders by IRI and pages by portal** (R4.2,
+  D-0.9.0-10; holonic#72). `find_portals_from`, `iter_portals_from`,
+  `find_portals_to`, and `iter_portals_to` return a portal once per endpoint,
+  ordered by portal IRI with every blank-node portal last, where they
+  returned store order and one row per type and label. `limit` and `offset`
+  count portals. `find_portal` returns the portal with the smallest IRI
+  between the pair, and each `PortalInfo` reports one type, label, and query.
+  MIGRATION section: "Portal discovery orders by IRI, and a portal IRI names
+  one pair".
+- **A portal IRI names one source and target** (R4.6, D-0.9.0-10;
+  holonic#72). `add_portal` raises `ValueError` and writes nothing when a
+  graph already declares the portal IRI, or its `extra_ttl` states it, with
+  another `cga:sourceHolon` or `cga:targetHolon`. `add_portal` and
+  `add_portal_template` also refuse `extra_ttl` that states a second pair, or
+  an endpoint that is not an IRI, for another portal IRI. Provisional: R4.6.
+  MIGRATION section: "Portal discovery orders by IRI, and a portal IRI names
+  one pair".
+- **Subclasses of `cga:SealedPortal` and `cga:IconPortal` are honored**
+  (R4.5, R9.24, D-0.9.0-7, D-0.9.0-17; holonic#71). A portal typed with a
+  subclass of `cga:SealedPortal` is blocked, and `traverse` on a portal typed
+  with a subclass of `cga:IconPortal` returns an empty graph where it raised
+  `ValueError`. The `rdfs:subClassOf` chain counts when the registry or
+  `urn:holonic:ontology:cga` states it within that one graph. A persistent
+  store keeps the `cga-shapes.ttl` an earlier version loaded until the graph
+  `urn:holonic:ontology:cga-shapes` is deleted. MIGRATION section:
+  "Subclasses of sealed and icon portals are honored".
+- **A traversal activity records its portal or template** (R5.5, R9.34,
+  D-0.9.0-5, D-0.9.0-12; holonic#60, holonic#75). The activity carries a
+  second `prov:used` value, the portal or template, and a
+  `prov:qualifiedAssociation` whose `prov:hadPlan` names it, so a query that
+  reads `?activity prov:used ?source` also matches the portal.
+  `rollback_traversal` re-runs the portal or template the activity used, and
+  raises `ValueError` and removes nothing for one since removed.
+  Provisional: R9.34. MIGRATION section: "Traversal activities use their
+  portal or template".
+- **Ontology domains change** (R4.7, D-0.9.0-5; holonic#60).
+  `cga:sourceHolon` and `cga:isTraversable` have the domain
+  `cga:TraversalSpecification`, a superclass of `cga:Portal` and a subclass
+  of `prov:Plan`, where they had `cga:Portal`. `cga:constructQuery` has the
+  domain `cga:TraversalSpecification` or `cga:ProjectionPipelineStep`, where
+  it had `cga:TransformPortal`. Under RDFS inference, carrying
+  `cga:constructQuery` no longer implies `cga:TransformPortal`, and carrying
+  `cga:isTraversable` no longer implies `cga:Portal`. `add_portal_template`
+  writes `<holon> cga:offersTemplate <template>` to the registry, a triple
+  no earlier release emitted. Provisional: the domain of
+  `cga:constructQuery`. MIGRATION section: "Traversal activities use their
+  portal or template".
+- **Removing a layer graph removes the registry mirror of its portals**
+  (R9.20, R9.45, D-0.9.0-11; holonic#74). `remove_holon` and `remove_layer`
+  remove the registry mirror of a portal or template that states its
+  `cga:sourceHolon` in a deleted layer graph, unless a remaining graph other
+  than the registry, an interior, a projection, or a context states what
+  discovery reads for it. A portal between two other holons written
+  with `graph_iri` into the removed holon's boundary is no longer found after
+  the removal. MIGRATION section: "Removing a layer graph removes the
+  registry mirror of its portals".
+- **`cga:sourceLayer` matches the `cga:` terms exactly** (R9.35,
+  D-0.9.0-9; holonic#70). Only `cga:DatasetRole`, `cga:InteriorRole`, and
+  `cga:ProjectionRole` select a scope. Any other value, which 0.8.x matched
+  by substring, scopes the CONSTRUCT as if no `cga:sourceLayer` were
+  declared. Provisional: R9.35. MIGRATION section: "`cga:sourceLayer`
+  matches the `cga:` terms exactly".
+- **IRIs containing `|`, `^`, a backtick, or a control character are
+  rejected** (R9.41, D-0.9.0-9; holonic#70). `validate_iri` and every
+  `add_*` method that validates an IRI raise `ValueError` for them. MIGRATION
+  section: "IRIs containing `|`, `^`, or a backtick are rejected".
+- **`remove_holon` keeps a layer graph another registered holon binds**
+  (R9.20, D-0.9.0-6; holonic#59, holonic#68, holonic#84). It removes the
+  removed holon's binding to the graph, the triples in it whose subject is the
+  removed holon and whose predicate is outside the PROV-O namespace, and each
+  `cga:graphRole` value no other holon backs. A binding stated in a graph the
+  call deletes, or by a subject the registry does not type `cga:Holon`, keeps
+  no graph. A graph bound with `cga:hasLayer` is removed under the same rules.
+  MIGRATION section: "`remove_holon` keeps layer graphs other holons
+  register".
+- **`find_path` and `traverse` honor sealed, closed, and icon portals**
+  (R4.5, R9.24, R9.30, D-0.9.0-3, D-0.9.0-9; holonic#58). `find_path` does
+  not route through a blocked portal, so it returns None and `traverse_path`
+  raises `ValueError` where that portal was the only route.
+  `traverse_portal`, `traverse`, `rollback_traversal`, and `dry_run` raise
+  `SealedPortalError` for a portal declaring `cga:isTraversable false`.
+  `traverse` on a `cga:IconPortal` returns an empty graph where it raised
+  `ValueError`. `traverse`, `dry_run`, and `traverse_path` use an open portal
+  where a blocked one joins the same pair. Provisional: R9.30. MIGRATION
+  section: "`find_path` and `traverse` honor sealed, closed, and icon
+  portals".
 - **`on_validation` hooks run before a `fail_on_breach=True` traversal writes
   its projection** (R9.28, D-0.9.0-18). `traverse` and `traverse_template`
   with `fail_on_breach=True` validate the projection before writing it, so a
@@ -21,7 +164,22 @@ All notable changes to this project will be documented in this file.
   it saw it with the projection before. The `MembraneResult` the hook
   receives still describes the interior with the projection. `on_traversal`
   hooks still run after the write, and without `fail_on_breach` the order is
-  unchanged. See `docs/MIGRATION.md`.
+  unchanged. MIGRATION section: "`fail_on_breach` validates the projection
+  before it writes it".
+- **`fail_on_breach=True` rejects injected nodes of a type no shape
+  targets** (R3.7, D-0.9.0-2; holonic#50). `traverse` raises
+  `MembraneBreachError` and writes nothing to the target interior when it
+  would inject such a node, unless the target's boundary exempts the type
+  with `cga:permitsType` or declares a lower `cga:untargetedTypeSeverity`.
+  Provisional: R3.7. MIGRATION section: "`fail_on_breach` rejects injected
+  types no shape targets".
+- **Unrecognized SHACL severities compromise the membrane** (R3.6,
+  D-0.9.0-1; holonic#30). A SHACL result with no severity, or with a
+  severity other than `sh:Violation`, `sh:Warning`, and `sh:Info`, counts as
+  a violation, where 0.8.x dropped it. `validate_membrane` returns
+  `conforms=True` for a report that holds only `sh:Info` results.
+  Provisional: R3.6. MIGRATION section: "Unrecognized SHACL severities
+  compromise the membrane".
 
 ### Changed
 
@@ -121,6 +279,7 @@ All notable changes to this project will be documented in this file.
   both ([#75](https://github.com/zwelz3/holonic/issues/75), D-0.9.0-12).
   `cga:constructQuery` declares the union of `cga:TraversalSpecification` and
   `cga:ProjectionPipelineStep` as its domain (was `cga:TransformPortal`).
+  This domain is Provisional (Known issues).
 - **Adopted specl 1.0 from PyPI** (`pixi.toml`), replacing a git pin that
   resolved to 0.2.0. This crosses two graph contracts and two item-IRI
   relocations, so `docs/SPEC.md` was migrated to **contract 2**:
@@ -703,11 +862,69 @@ All notable changes to this project will be documented in this file.
 
 ### Known issues
 
-- The layer writers `add_interior`, `add_boundary`, `add_projection`, and
-  `add_context` still accept the registry graph and the ontology graphs as
-  `graph_iri`, and `remove_holon` then deletes the graph, as on 0.8.0
-  ([#112](https://github.com/zwelz3/holonic/issues/112)). `register_layer` and
-  `remove_layer` refuse them.
+- **Provisional clauses** (holonic#110, SPEC C6). The following shipped
+  without the maintainer's first-hand confirmation that rule 6 of
+  `AGENTS.md` requires. `docs/SPEC.md` marks each requirement with a nested
+  bullet that begins "Provisional (C6)", and each is to be confirmed in
+  0.10.0.
+  - R3.4: running pyshacl with SHACL Advanced Features, and leaving out the
+    boundary's `sh:rule` triples with no option to run them.
+  - R3.6: the whole requirement.
+  - R3.7: the whole requirement, including the conditions under which
+    `ShapeTargetError` is raised and the ontology terms `cga:permitsType` and
+    `cga:untargetedTypeSeverity`.
+  - R4.1: the refusal of the registry graph by `add_portal` and
+    `add_portal_template`.
+  - R4.6: the whole requirement, including the ontology term
+    `cga:servesCapability`, `cga:ServesCapabilityShape`, the checks of
+    `extra_ttl`, one source and target per portal IRI, and matching a
+    capability per declaration.
+  - R9.30: traversing the portals `find_path` returns, and passing
+    `capability` and `unscoped_portals_allowed`.
+  - R9.34: re-running the CONSTRUCT of the portal or template the activity
+    used.
+  - R9.35: the scopes `cga:DatasetRole` and `cga:InteriorRole` select,
+    matching only the three IRIs, and the same rule for `traverse_template`.
+  - The domain of `cga:constructQuery`, the union of
+    `cga:TraversalSpecification` and `cga:ProjectionPipelineStep`
+    (D-0.9.0-5). No requirement states it.
+- **Decision records that depart from the append-only rule** (rule 7 of
+  `AGENTS.md`, holonic#110). D-0.9.0-6 and D-0.9.0-11 were rewritten in place
+  on 2026-12-06: each states the amended rule in its decision text and lists
+  its first choice as an alternative. D-0.4.2-2 and D-0.4.2-3 carry
+  amendment notes that state the amendment by D-0.9.0-6 instead of pointing
+  to an entry. The four entries stand as written in 0.9.0. The rules they
+  record are those of R9.20 and R9.45, which the maintainer confirmed on
+  holonic#117.
+- **Open paths by which one holon's data or operations change another's**
+  (rule 3 of `AGENTS.md`). Each is an open issue:
+  - `remove_holon` and `remove_layer` delete the removed holon's statements
+    outside the PROV-O namespace from a graph another holon keeps as its
+    interior or projection
+    ([#109](https://github.com/zwelz3/holonic/issues/109)).
+  - The layer writers `add_interior`, `add_boundary`, `add_projection`, and
+    `add_context` still accept the registry graph and the ontology graphs as
+    `graph_iri`, and `remove_holon` then deletes the graph, as on 0.8.0
+    ([#112](https://github.com/zwelz3/holonic/issues/112)). `register_layer`
+    and `remove_layer` refuse them.
+  - The `cga:PortalTemplate` type checks, the layer bindings that scope a
+    traversal and select the membrane's graphs, the portal edges of
+    `project_holarchy`, `Q.TRAVERSAL_SPECIFICATION`, and the portals
+    `remove_holon` collects are still read from every graph
+    ([#116](https://github.com/zwelz3/holonic/issues/116)).
+  - `traverse_portal(inject_into=...)` can write into the registry or into a
+    boundary graph that declares portals
+    ([#119](https://github.com/zwelz3/holonic/issues/119)).
+  - A traversal can write into a graph that the target or a third holon binds
+    as a boundary, which changes that holon's membrane
+    ([#121](https://github.com/zwelz3/holonic/issues/121)).
+  - `add_portal` and `add_portal_template` write the default boundary graph
+    without binding it, so a statement added to that graph by hand is not
+    read, where 0.8.x read it
+    ([#122](https://github.com/zwelz3/holonic/issues/122)).
+  - A layer graph that `remove_holon` keeps because of a binding stated
+    outside the registry outlives every holon that bound it
+    ([#94](https://github.com/zwelz3/holonic/issues/94)).
 - Four parser warnings remain, all one upstream limitation: specl 1.0 cannot
   express a `urn:` vocabulary namespace, so the CGA terms under `governs:`
   emit as literals instead of IRIs. Reported upstream. Until it is resolved,
