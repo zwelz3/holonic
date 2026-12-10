@@ -146,19 +146,24 @@ class PortalInfo(_DictMixin):
     """Descriptor for a discovered portal.
 
     ``is_traversable`` is False for a portal that
-    :meth:`HolonicDataset.traverse_portal` refuses: one that any graph
-    types ``cga:SealedPortal`` or a subclass of it, or marks with
+    :meth:`HolonicDataset.traverse_portal` refuses: one that a graph
+    declaring it types ``cga:SealedPortal`` or a subclass of it, or marks with
     a ``cga:isTraversable`` value other than ``true``, or that is a blank node, or whose IRI
     :func:`holonic.client.validate_iri` rejects.
 
     ``capabilities`` holds the IRIs the portal declares with
-    ``cga:servesCapability`` in a graph that states this source and
-    target, sorted. ``portal_type`` is the smallest type IRI, other than
-    ``cga:Portal``, that a named graph states as a subclass of
-    ``cga:Portal``; else the smallest type IRI other than ``cga:Portal``;
+    ``cga:servesCapability`` in a declaring graph that states this
+    source and target, sorted. Every field is read from the graphs that declare the
+    portal. ``portal_type`` is the smallest type IRI, other than
+    ``cga:Portal``, that the registry or the ontology graph states as a
+    subclass of ``cga:Portal``; else the smallest type IRI other than ``cga:Portal``;
     and None for a portal typed only ``cga:Portal``. Where a portal has
     several labels or queries, ``label`` and ``construct_query`` are the
-    smallest, and traversal runs that query.
+    smallest of those the declaring graphs state. Traversal runs that query
+    when every declaring graph that states a query states the same set. When
+    two declaring graphs state different sets, traversal raises ``ValueError``
+    and runs nothing, while ``construct_query`` still reports the smallest
+    and ``is_traversable`` stays True.
 
     .. versionchanged:: 0.9.0
        Added ``is_traversable`` and ``capabilities``.

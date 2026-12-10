@@ -198,7 +198,9 @@ class ConsoleReads:
 
         # Pre-fetch all portals once (cheap, single query) and build
         # an undirected adjacency map for BFS.
-        all_portal_rows = self._ds.backend.query(Q.ALL_PORTALS)
+        all_portal_rows = self._ds.backend.query(
+            Q.ALL_PORTALS, registry=self._ds._portals._registry()
+        )
         outgoing: dict[str, list[dict]] = {}
         incoming: dict[str, list[dict]] = {}
         for r in all_portal_rows:
@@ -267,7 +269,7 @@ class ConsoleReads:
 
     def list_portals(self) -> list[PortalSummary]:
         """Return a flat list of all portals across the dataset."""
-        rows = self._ds.backend.query(Q.ALL_PORTALS)
+        rows = self._ds.backend.query(Q.ALL_PORTALS, registry=self._ds._portals._registry())
         return [
             PortalSummary(
                 iri=r["portal"],
@@ -282,24 +284,17 @@ class ConsoleReads:
     def get_portal(self, portal_iri: str) -> PortalDetail | None:
         """Return the full portal descriptor including the CONSTRUCT body.
 
-        Returns None if no portal with that IRI is registered.
+        Returns None if no graph declares a portal with that IRI. The
+        details are read from a graph that declares it. Raises
+        ``ValueError`` if ``portal_iri`` is not a valid IRI.
         """
-        rows = self._ds.backend.query(f"""
-            PREFIX cga:  <urn:holonic:ontology:>
-            PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+        from holonic.client import _bind_iri
 
-            SELECT ?source ?target ?label ?query ?portalType
-            WHERE {{
-                GRAPH ?g {{
-                    <{portal_iri}> cga:sourceHolon ?source ;
-                        cga:targetHolon ?target .
-                    OPTIONAL {{ <{portal_iri}> rdfs:label        ?label }}
-                    OPTIONAL {{ <{portal_iri}> cga:constructQuery ?query }}
-                    OPTIONAL {{ <{portal_iri}> a ?portalType . FILTER(?portalType != cga:Portal) }}
-                }}
-            }}
-            LIMIT 1
-        """)
+        rows = self._ds.backend.query(
+            Q.GET_PORTAL,
+            portal=_bind_iri(portal_iri, "portal_iri"),
+            registry=self._ds._portals._registry(),
+        )
         if not rows:
             return None
         r = rows[0]

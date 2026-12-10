@@ -1680,11 +1680,12 @@ class TestRemoveLayerProvenance:
 LONE_SOURCE_QUERY = "CONSTRUCT { ?r a <urn:Rec> } WHERE { ?r a <urn:Rec> }"
 
 
-def add_lone_source_statements_fixture(ds, other_graph_ttl=None):
+def add_lone_source_statements_fixture(ds, other_graph_ttl=None, notes_layer="boundary"):
     """Declare ``urn:portal:P`` (S to run) and ``urn:tmpl:T2`` (from S) in H1's ``urn:graph:D``.
 
-    T's interior ``urn:graph:notes`` holds ``other_graph_ttl``, by
-    default only the ``cga:sourceHolon`` of each.
+    T's ``urn:graph:notes``, its boundary unless ``notes_layer`` is
+    ``"interior"``, holds ``other_graph_ttl``, by default only the
+    ``cga:sourceHolon`` of each.
     """
     for name in ("H1", "S", "O", "T", "run"):
         ds.add_holon(f"urn:holon:{name}", name)
@@ -1706,7 +1707,8 @@ def add_lone_source_statements_fixture(ds, other_graph_ttl=None):
             f"<urn:portal:P> <{CGA}sourceHolon> <urn:holon:S> .\n"
             f"<urn:tmpl:T2> <{CGA}sourceHolon> <urn:holon:S> ."
         )
-    ds.add_interior("urn:holon:T", other_graph_ttl, graph_iri="urn:graph:notes")
+    add_layer = ds.add_interior if notes_layer == "interior" else ds.add_boundary
+    add_layer("urn:holon:T", other_graph_ttl, graph_iri="urn:graph:notes")
 
 
 DELETED_GRAPHS = ["urn:graph:D1", "urn:graph:D2"]
@@ -1724,7 +1726,7 @@ def add_two_deleted_graphs_fixture(ds, first, second_graph_ttl, other_graph_ttl=
 
     H1 binds ``first`` of ``urn:graph:D1`` and ``urn:graph:D2`` before
     the other. ``urn:graph:D2`` holds ``second_graph_ttl``, and T's
-    interior ``urn:graph:notes`` holds ``other_graph_ttl`` when given.
+    boundary ``urn:graph:notes`` holds ``other_graph_ttl`` when given.
     """
     for name in ("H1", "S", "O", "T", "run"):
         ds.add_holon(f"urn:holon:{name}", name)
@@ -1744,7 +1746,7 @@ def add_two_deleted_graphs_fixture(ds, first, second_graph_ttl, other_graph_ttl=
     )
     ds.backend.parse_into("urn:graph:D2", second_graph_ttl, "turtle")
     if other_graph_ttl is not None:
-        ds.add_interior("urn:holon:T", other_graph_ttl, graph_iri="urn:graph:notes")
+        ds.add_boundary("urn:holon:T", other_graph_ttl, graph_iri="urn:graph:notes")
 
 
 class TestRegistryMirrorRule:
@@ -1794,9 +1796,30 @@ class TestRegistryMirrorRule:
         assert registry_triples_about(ds, "urn:portal:P")
 
     @pytest.mark.parametrize("removal", sorted(REMOVALS))
+    def test_statements_in_an_interior_keep_no_mirror(self, ds, removal):
+        """An interior declares no portal or template (holonic#108)."""
+        add_lone_source_statements_fixture(
+            ds,
+            f"<urn:portal:P> <{CGA}sourceHolon> <urn:holon:S> ; "
+            f"<{CGA}targetHolon> <urn:holon:run> .\n"
+            f"<urn:tmpl:T2> a <{CGA}PortalTemplate> ; <{CGA}sourceHolon> <urn:holon:S> .",
+            notes_layer="interior",
+        )
+
+        self.REMOVALS[removal](ds)
+
+        assert ds.find_portals_from("urn:holon:S") == []
+        assert ds.find_portal_templates() == []
+        assert not registry_triples_about(ds, "urn:portal:P")
+        assert not registry_triples_about(ds, "urn:tmpl:T2")
+        assert len(ds.backend.get_graph("urn:graph:notes")) == 4
+
+    @pytest.mark.parametrize("removal", sorted(REMOVALS))
     def test_a_typed_source_statement_keeps_a_template(self, ds, removal):
         add_lone_source_statements_fixture(
-            ds, f"<urn:tmpl:T2> a <{CGA}PortalTemplate> ; <{CGA}sourceHolon> <urn:holon:S> ."
+            ds,
+            f"<urn:tmpl:T2> a <{CGA}PortalTemplate> ; <{CGA}sourceHolon> <urn:holon:S> ;\n"
+            f'    <{CGA}constructQuery> "{LONE_SOURCE_QUERY}" .',
         )
 
         self.REMOVALS[removal](ds)
@@ -1823,7 +1846,7 @@ class TestRegistryMirrorRule:
         )
         with pytest.raises(ValueError, match="not found"):
             ds.traverse_template("urn:tmpl:T2", "urn:holon:run", validate=False)
-        assert {p.iri for p in ds.find_portals_from("urn:holon:S")} == {"urn:tmpl:T2"}
+        assert ds.find_portals_from("urn:holon:S") == []
 
     @pytest.mark.parametrize("removal", sorted(REMOVALS))
     @pytest.mark.parametrize(
@@ -2054,7 +2077,7 @@ class TestRegistryMirrorRule:
             "urn:graph:D2", f"{SOURCE_AND_TARGET}\n{TEMPLATE_TYPE_AND_SOURCE}", "turtle"
         )
         ds.backend.parse_into("urn:graph:D3", f"<urn:portal:P> a <{CGA}PortalTemplate> .", "turtle")
-        ds.add_interior("urn:holon:T", SOURCE_AND_TARGET, graph_iri="urn:graph:notes")
+        ds.add_boundary("urn:holon:T", SOURCE_AND_TARGET, graph_iri="urn:graph:notes")
 
         ds.remove_holon("urn:holon:H1")
 

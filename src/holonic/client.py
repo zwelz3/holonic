@@ -934,8 +934,10 @@ class HolonicDataset:
         any of them is deleted. Each portal or portal template named by an
         IRI that states its ``cga:sourceHolon`` in one of them loses its
         registry mirror and the registry's ``cga:offersTemplate`` triples
-        naming it, unless one graph that is neither the registry nor in
-        ``graph_iris`` states what discovery reads for the mirror's kind:
+        naming it, unless one graph that is not the registry, not in
+        ``graph_iris``, and not bound in the registry as a holon's
+        interior, projection, or context states what discovery reads for
+        the mirror's kind:
         the type ``cga:PortalTemplate`` with the ``cga:sourceHolon`` for a
         mirror the registry types ``cga:PortalTemplate``, and otherwise
         the ``cga:sourceHolon`` with the ``cga:targetHolon``, provided no
@@ -2197,8 +2199,10 @@ class HolonicDataset:
         a ``cga:isTraversable`` value other than ``true`` -- traversal is explicitly blocked
         regardless of whether the portal carries a CONSTRUCT query. A portal
         typed ``cga:IconPortal`` or a subclass of it returns an empty graph
-        and injects nothing. A subclass is recognized when a graph in the
-        store states its ``rdfs:subClassOf`` chain.
+        and injects nothing. The type and ``cga:isTraversable`` are read
+        from the graphs that declare the portal, and a subclass is
+        recognized when the registry or the ontology graph states its
+        ``rdfs:subClassOf`` chain.
 
         Raises :class:`ValueError` if any graph types ``portal_iri``
         ``cga:PortalTemplate``. A template is traversed with
@@ -2334,8 +2338,9 @@ class HolonicDataset:
         declaration, so traversals of one template into different targets
         leave no state behind them but their own target's.
 
-        A template that any graph types ``cga:SealedPortal`` or marks with
-        a ``cga:isTraversable`` value other than ``true`` is not traversed, as for a portal. A
+        A template that a graph declaring it types ``cga:SealedPortal`` or
+        marks with a ``cga:isTraversable`` value other than ``true`` is not
+        traversed, as for a portal. A
         template typed ``cga:IconPortal`` is rejected, because a template
         carries a CONSTRUCT query. The target is not required to be a
         registered holon. For an unregistered target IRI the projection is
@@ -2380,8 +2385,8 @@ class HolonicDataset:
         Raises:
         ------
         SealedPortalError
-            If any graph types the template ``cga:SealedPortal`` or marks it
-            with a ``cga:isTraversable`` value other than ``true``
+            If a graph declaring the template types it ``cga:SealedPortal`` or
+            marks it with a ``cga:isTraversable`` value other than ``true``
             (``declared_not_traversable`` is then True). Nothing is injected or recorded.
         ValueError
             If ``template_iri`` is not a ``cga:PortalTemplate`` with a
@@ -3094,7 +3099,7 @@ class HolonicDataset:
         holon_count = len(summaries)
         root_count = sum(1 for s in summaries if not s.member_of)
 
-        portal_rows = self.backend.query(Q.COUNT_PORTALS)
+        portal_rows = self.backend.query(Q.COUNT_PORTALS, registry=self._portals._registry())
         portal_count = int(portal_rows[0]["n"]) if portal_rows else 0
 
         if live_health:
@@ -3194,7 +3199,7 @@ class HolonicDataset:
     def summary(self) -> str:
         """Human-readable summary of the holarchy state."""
         holons = self.list_holons()
-        portals_rows = self.backend.query(Q.ALL_PORTALS)
+        portals_rows = self.backend.query(Q.ALL_PORTALS, registry=self._portals._registry())
         graphs = self.backend.list_named_graphs()
 
         lines = [
@@ -3370,7 +3375,8 @@ class HolonicDataset:
     def get_portal(self, portal_iri: str) -> PortalDetail | None:
         """Return the full portal descriptor including the CONSTRUCT body.
 
-        Returns None if no portal with that IRI is registered.
+        Returns None if no graph declares a portal with that IRI (R4.8).
+        Raises ``ValueError`` if ``portal_iri`` is not a valid IRI.
         """
         return self._console.get_portal(portal_iri)
 

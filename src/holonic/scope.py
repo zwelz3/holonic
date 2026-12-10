@@ -274,14 +274,15 @@ class ScopeResolver:
         from holonic.client import _bind_iri
 
         frontier = _bind_iri(holon_iri, "holon_iri")
+        registry = _bind_iri(self._registry_iri, "registry_iri")
 
         if order == "network":
             # Outbound portals first, then inbound
             outbound = self._backend.query(
-                Q.WALK_OUTBOUND_PORTAL_NEIGHBORS_TEMPLATE, from_holon=frontier
+                Q.WALK_OUTBOUND_PORTAL_NEIGHBORS_TEMPLATE, from_holon=frontier, registry=registry
             )
             inbound = self._backend.query(
-                Q.WALK_INBOUND_PORTAL_NEIGHBORS_TEMPLATE, from_holon=frontier
+                Q.WALK_INBOUND_PORTAL_NEIGHBORS_TEMPLATE, from_holon=frontier, registry=registry
             )
             # Preserve ordering: outbound before inbound, dedup within each
             seen: set[str] = set()
@@ -300,7 +301,7 @@ class ScopeResolver:
 
         if order == "reverse-network":
             rows = self._backend.query(
-                Q.WALK_INBOUND_PORTAL_NEIGHBORS_TEMPLATE, from_holon=frontier
+                Q.WALK_INBOUND_PORTAL_NEIGHBORS_TEMPLATE, from_holon=frontier, registry=registry
             )
             return [str(r["neighbor"]) for r in rows]
 

@@ -621,6 +621,12 @@ class PortalRegistry:
         self._ds._maybe_refresh(graph_iri)
         return template_iri
 
+    def _registry(self) -> URIRef:
+        """Return the registry graph's IRI as the ``registry`` binding the portal queries take."""
+        from holonic.client import _bind_iri
+
+        return _bind_iri(self._ds.registry_iri, "registry_iri")
+
     def find_portal_templates(self, *, capability: str | None = None) -> list[PortalTemplateInfo]:
         """Discover portal templates, optionally those serving ``capability``.
 
@@ -629,11 +635,12 @@ class PortalRegistry:
         from holonic.client import _bind_iri
 
         if capability is None:
-            rows = self._ds.backend.query(Q.FIND_PORTAL_TEMPLATES)
+            rows = self._ds.backend.query(Q.FIND_PORTAL_TEMPLATES, registry=self._registry())
         else:
             rows = self._ds.backend.query(
                 Q.FIND_PORTAL_TEMPLATES_SERVING,
                 capability=_bind_iri(capability, "capability"),
+                registry=self._registry(),
             )
         templates: dict[tuple[str, bool], PortalTemplateInfo] = {}
         for r in rows:
@@ -649,7 +656,9 @@ class PortalRegistry:
         from holonic.client import _bind_iri
 
         rows = self._ds.backend.query(
-            Q.GET_PORTAL_TEMPLATE, template=_bind_iri(template_iri, "template_iri")
+            Q.GET_PORTAL_TEMPLATE,
+            template=_bind_iri(template_iri, "template_iri"),
+            registry=self._registry(),
         )
         return _template_info(template_iri, rows[0]) if rows else None
 
@@ -773,6 +782,28 @@ class PortalRegistry:
 
         return True
 
+    def _bindings(self, specification_iri: str) -> dict[str, URIRef]:
+        """Return the bindings of the queries in ``sparql.py`` that read the graphs
+        declaring the portal or template ``specification_iri``.
+        """
+        from holonic.client import _bind_iri
+
+        return {
+            "portal": _bind_iri(specification_iri, "specification_iri"),
+            "registry": self._registry(),
+        }
+
+    def _stated(self, query: str, specification_iri: str, column: str) -> list[Any]:
+        """Return the bound ``column`` values of the rows ``query`` returns for
+        the portal or template ``specification_iri``.
+        """
+        rows = self._ds.backend.query(query, **self._bindings(specification_iri))
+        return [r[column] for r in rows if r.get(column) is not None]
+
+    def _asks(self, query: str, specification_iri: str) -> bool:
+        """Return the answer of the ASK ``query`` for the specification ``specification_iri``."""
+        return bool(self._ds.backend.ask(query, **self._bindings(specification_iri)))
+
     def update_portal(
         self,
         portal_iri: str,
@@ -785,7 +816,10 @@ class PortalRegistry:
 
         Only the provided keyword arguments are changed; unspecified
         properties are preserved. The portal IRI and source/target
-        holons are immutable (use remove + add to change those).
+        holons are immutable (use remove + add to change those). Each
+        new value is written to the registry and to every graph that
+        states the portal's source and target, other than a holon's
+        interior, projection, or context.
 
         Parameters
         ----------
@@ -804,6 +838,12 @@ class PortalRegistry:
             If the portal does not exist.
 
         .. versionadded:: 0.6.0
+        .. versionchanged:: 0.9.0
+           Writes the new query, label, and type to the registry and to
+           every graph that states the portal's source and target, other
+           than a holon's interior, projection, or context, where it wrote
+           the query and label to the registry only and the type to the
+           registry and one other graph.
         """
         from holonic.client import _SENTINEL, _escape_ttl, _type_term
 
@@ -811,6 +851,16 @@ class PortalRegistry:
         detail = self._ds.get_portal(portal_iri)
         if detail is None:
             raise ValueError(f"Portal {portal_iri} not found")
+        written_to = list(
+            dict.fromkeys(
+                [self._ds.registry_iri]
+                + [str(g) for g in self._stated(Q.DECLARATION_COPIES, portal_iri, "copy")]
+            )
+        )
+
+        def write(ttl: str) -> None:
+            for graph in written_to:
+                self._ds.backend.parse_into(graph, ttl, "turtle")
 
         # Build targeted updates for each changed property.
         # rdflib's get_graph returns a reference (not copy), so we use
@@ -835,11 +885,10 @@ class PortalRegistry:
             # Insert new query via Turtle parse (avoids SPARQL escaping)
             if construct_query is not None:
                 escaped = construct_query.replace("\\", "\\\\").replace('"', '\\"')
-                ttl = (
+                write(
                     f"@prefix cga: <urn:holonic:ontology:> .\n"
                     f'<{portal_iri}> cga:constructQuery """{escaped}""" .\n'
                 )
-                self._ds.backend.parse_into(self._ds.registry_iri, ttl, "turtle")
 
         if label is not _SENTINEL:
             lbl_graphs = self._ds.backend.query(f"""
@@ -857,11 +906,10 @@ class PortalRegistry:
                     }}
                 """)
             if label is not None:
-                ttl = (
+                write(
                     f"@prefix rdfs: <http://www.w3.org/2000/01/rdf-schema#> .\n"
                     f'<{portal_iri}> rdfs:label "{_escape_ttl(label)}" .\n'
                 )
-                self._ds.backend.parse_into(self._ds.registry_iri, ttl, "turtle")
 
         if portal_type is not _SENTINEL and portal_type is not None:
             # Find and remove old subtypes per-graph
@@ -884,36 +932,16 @@ class PortalRegistry:
                         }}
                     }}
                 """)
-            # Insert new type into registry AND the boundary graph
-            # (boundary is where structural triples live; queries
-            # look for type in the same graph as sourceHolon)
-            ttl = (
+            write(
                 "@prefix cga: <urn:holonic:ontology:> .\n"
                 f"<{portal_iri}> a {_type_term(portal_type, 'portal_type')} .\n"
             )
-            self._ds.backend.parse_into(self._ds.registry_iri, ttl, "turtle")
-            # Find the boundary graph
-            bnd_rows = self._ds.backend.query(f"""
-                PREFIX cga: <urn:holonic:ontology:>
-                SELECT ?g WHERE {{
-                    GRAPH ?g {{
-                        <{portal_iri}> cga:sourceHolon ?s .
-                    }}
-                    FILTER(?g != <{self._ds.registry_iri}>)
-                }} LIMIT 1
-            """)
-            if bnd_rows:
-                self._ds.backend.parse_into(
-                    bnd_rows[0]["g"],
-                    ttl,
-                    "turtle",
-                )
 
-        if self._ds._metadata_updates == "eager":
-            self._ds._metadata.refresh_graph(self._ds.registry_iri)
+        for graph in written_to:
+            self._ds._maybe_refresh(graph)
 
     def _traversable(self, portals: Iterable[PortalInfo]) -> set[str]:
-        """Return the IRIs of the folded portals that :meth:`is_traversable` accepts.
+        """Return the IRIs of the ``portals`` that :meth:`is_traversable` accepts.
 
         Reads one query, or none when no portal is :func:`_nameable`. A
         portal that is not is not returned.
@@ -923,9 +951,11 @@ class PortalRegistry:
             return set()
         if len(named) <= _MAX_LISTED_PORTALS:
             terms = " ".join(f"<{iri}>" for iri in named)
-            blocked = self._ds.backend.query(Q.BLOCKED_AMONG_TEMPLATE.format(portal_values=terms))
+            blocked = self._ds.backend.query(
+                Q.BLOCKED_AMONG_TEMPLATE.format(portal_values=terms), registry=self._registry()
+            )
         else:
-            blocked = self._ds.backend.query(Q.BLOCKED_PORTALS)
+            blocked = self._ds.backend.query(Q.BLOCKED_PORTALS, registry=self._registry())
         return set(named).difference(str(r["portal"]) for r in blocked)
 
     def _portal_classes_among(self, types: Iterable[str]) -> set[str]:
@@ -935,7 +965,9 @@ class PortalRegistry:
         terms = " ".join(f"<{t}>" for t in sorted(set(types)) if _is_safe_iri(t))
         if not terms:
             return set()
-        rows = self._ds.backend.query(Q.PORTAL_CLASSES_AMONG_TEMPLATE.format(type_values=terms))
+        rows = self._ds.backend.query(
+            Q.PORTAL_CLASSES_AMONG_TEMPLATE.format(type_values=terms), registry=self._registry()
+        )
         return {str(r["type"]) for r in rows}
 
     def _folded(
@@ -991,7 +1023,7 @@ class PortalRegistry:
         return [replace(p, portal_type=typed[_edge(p)]) for p in portals]
 
     def _with_traversability(self, portals: list[PortalInfo]) -> list[PortalInfo]:
-        """Return the folded ``portals`` with ``is_traversable`` set, in at most one query."""
+        """Return ``portals`` with ``is_traversable`` set, in at most one query."""
         traversable = self._traversable(portals)
         return [replace(p, is_traversable=_nameable(p) and p.iri in traversable) for p in portals]
 
@@ -1041,7 +1073,9 @@ class PortalRegistry:
         if capability is not None:
             q = Q.FIND_PORTALS_FROM_SERVING
             bindings["capability"] = _bind_iri(capability, "capability")
-        rows = self._ds.backend.query(_paged(q, limit, offset), **bindings)
+        rows = self._ds.backend.query(
+            _paged(q, limit, offset), registry=self._registry(), **bindings
+        )
         yield from self._with_traversability(self._folded(rows, source_iri=source_iri))
 
     def find_portals_from(
@@ -1100,6 +1134,7 @@ class PortalRegistry:
         rows = self._ds.backend.query(
             _paged(Q.FIND_PORTALS_TO, limit, offset),
             target=_bind_iri(target_iri, "target_iri"),
+            registry=self._registry(),
         )
         yield from self._with_traversability(self._folded(rows, target_iri=target_iri))
 
@@ -1120,19 +1155,16 @@ class PortalRegistry:
     def is_traversable(self, portal_iri: str) -> bool:
         """Return False if :meth:`HolonicDataset.traverse_portal` refuses the portal.
 
-        It refuses a portal that any graph types ``cga:SealedPortal`` or a
-        subclass of it, or marks with a ``cga:isTraversable`` value other
-        than ``true``. A subclass is recognized when a graph in the store
-        states its ``rdfs:subClassOf`` chain.
+        It refuses a portal that a graph declaring it types
+        ``cga:SealedPortal`` or a subclass of it, or marks with a
+        ``cga:isTraversable`` value other than ``true``. A subclass is
+        recognized when the registry or the ontology graph states its
+        ``rdfs:subClassOf`` chain.
 
         .. versionadded:: 0.9.0
         """
-        from holonic.client import _bind_iri
-
-        portal = _bind_iri(portal_iri, "portal_iri")
         return not (
-            self._ds.backend.ask(Q.IS_SEALED_PORTAL, portal=portal)
-            or self._ds.backend.ask(Q.IS_CLOSED_PORTAL, portal=portal)
+            self._asks(Q.IS_SEALED_PORTAL, portal_iri) or self._asks(Q.IS_CLOSED_PORTAL, portal_iri)
         )
 
     def _direct_portal(self, source_iri: str, target_iri: str) -> PortalInfo | None:
@@ -1146,6 +1178,7 @@ class PortalRegistry:
             Q.FIND_PORTAL_DIRECT,
             source=_bind_iri(source_iri, "source_iri"),
             target=_bind_iri(target_iri, "target_iri"),
+            registry=self._registry(),
         )
         portals = self._folded(rows, source_iri=source_iri, target_iri=target_iri)
         return portals[0] if portals else None
@@ -1193,6 +1226,7 @@ class PortalRegistry:
             Q.FIND_PORTALS_DIRECT,
             source=_bind_iri(source_iri, "source_iri"),
             target=_bind_iri(target_iri, "target_iri"),
+            registry=self._registry(),
         )
         for portal in _portal_infos(rows, source_iri=source_iri, target_iri=target_iri):
             if _nameable(portal) and self.is_traversable(portal.iri):
@@ -1216,8 +1250,8 @@ class PortalRegistry:
         subclass of it, a portal declaring a ``cga:isTraversable`` value other than ``true``, a
         portal that is a blank node, or a portal named by an IRI that
         :func:`holonic.client.validate_iri` rejects, unless
-        ``include_blocked`` is True. A subclass is recognized when a
-        graph in the store states its ``rdfs:subClassOf`` chain.
+        ``include_blocked`` is True. A subclass is recognized when the
+        registry or the ontology graph states its ``rdfs:subClassOf`` chain.
         With ``capability``, every portal on the path is named by an IRI
         and declares ``cga:servesCapability`` that capability IRI in a
         graph that states the source and target the path uses, also with
@@ -1232,11 +1266,12 @@ class PortalRegistry:
         from holonic.client import _bind_iri
 
         wanted = None if capability is None else str(_bind_iri(capability, "capability"))
+        capability_rows = self._ds.backend.query(Q.PORTAL_CAPABILITIES, registry=self._registry())
+        rows = self._ds.backend.query(Q.ALL_PORTALS, registry=self._registry())
         served: dict[tuple[str, str, str], set[str]] = {}
-        for r in self._ds.backend.query(Q.PORTAL_CAPABILITIES):
+        for r in capability_rows:
             edge = (str(r["portal"]), str(r["source"]), str(r["target"]))
             served.setdefault(edge, set()).add(str(r["capability"]))
-        rows = self._ds.backend.query(Q.ALL_PORTALS)
         portals = []
         for found in _portal_infos(rows):
             capabilities = (
