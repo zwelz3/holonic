@@ -188,17 +188,24 @@ on a clause listed under Known issues.
   `conforms=True` for a report that holds only `sh:Info` results.
   Provisional: R3.6. MIGRATION section: "Unrecognized SHACL severities
   compromise the membrane".
-- **The projection writers and `traverse_portal` validate the graph and agent
-  IRIs they write before writing** (R9.41; holonic#128). `project_holon`,
-  `apply_pipeline`, and `run_projection` raise `ValueError` for a `store_as`
-  that `validate_iri` rejects, `run_projection` for such an `agent_iri`, and
-  `traverse_portal` for such an `inject_into`, before anything is written.
-  Before, each wrote the graph and then raised while registering or
-  recording it, or accepted the IRI: rdflib's Turtle parser stored an
-  `agent_iri` containing a space as a `file://` IRI, and `inject_into` was
-  never checked. An empty value still means none. MIGRATION section: "The
-  projection writers and `traverse_portal` reject an unsafe graph or agent
-  IRI".
+- **Writers check the graph and agent IRIs they write before writing**
+  (R9.41, R4.4; holonic#128). `project_holon`, `apply_pipeline`, and
+  `run_projection` raise `ValueError` for a `store_as` that `validate_iri`
+  rejects, `run_projection` for such an `agent_iri`, `traverse_portal` for
+  such an `inject_into`, and `traverse`, `traverse_template`, and
+  `traverse_path` for such an `agent_iri`, before anything is written. Three
+  kinds of call that returned in 0.8.x now raise. With
+  `metadata_updates="off"`, the projection writers and `traverse_portal`
+  wrote an unsafe `store_as` or `inject_into` unchecked; under the default
+  eager metadata they wrote the graph and then raised from the metadata
+  refresh. `run_projection` recorded an unsafe `agent_iri` in its activity: a
+  relative value such as `agent with space` as a `file://` IRI resolved
+  against the working directory, and an absolute value such as
+  `urn:agent with space` verbatim. A traversal that recorded nothing, such
+  as `traverse` through a `cga:IconPortal` with `validate=False`, accepted an
+  unsafe `agent_iri` it did not use. An empty value still means none.
+  MIGRATION section: "Writers check the graph and agent IRIs they write
+  before writing".
 
 ### Changed
 
@@ -554,6 +561,10 @@ on a clause listed under Known issues.
   (`cga:tripleCount`, `cga:lastModified`, `cga:refreshedAt`), and its
   `cga:ClassInstanceCount` records. Any other registry triple about the IRI,
   such as a label a caller wrote about the graph, now stays.
+  `remove_holon` of a holon whose IRI names a graph another holon binds
+  now keeps that graph's typing and metadata (R9.20). A deleted graph's IRI
+  that names a `cga:ClassInstanceCount` record leaves the record's
+  `cga:refreshedAt`.
 - **Two values of `cga:untargetedTypeSeverity` refuse membrane validation**
   ([#128](https://github.com/zwelz3/holonic/issues/128), R3.7, D-0.9.0-20).
   The severity was read with `Graph.value` over the holon's boundary graphs.

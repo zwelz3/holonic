@@ -843,6 +843,44 @@ class TestUntargetedTypes:
         assert len(ds.backend.get_graph("urn:holon:tgt/interior")) == 0
         assert ds.collect_audit_trail().traversals == []
 
+    @pytest.mark.parametrize(("first", "second"), TWO_SEVERITIES.values(), ids=TWO_SEVERITIES)
+    def test_two_declared_severities_refuse_validate_all(self, ds, first, second):
+        self._target_declaring(ds, first, second)
+        with pytest.raises(ValueError, match="untargetedTypeSeverity"):
+            ds.validate_all()
+
+    @pytest.mark.parametrize(("first", "second"), TWO_SEVERITIES.values(), ids=TWO_SEVERITIES)
+    def test_two_declared_severities_refuse_a_fail_closed_template_traversal_before_it_writes(
+        self, ds, first, second
+    ):
+        self._target_declaring(ds, first, second)
+        self._portal_from(ds, "<urn:o:1> a <urn:ex:Other> .")
+        ds.add_portal_template(
+            "urn:template:all",
+            "urn:holon:src",
+            "urn:holon:src",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+        with pytest.raises(ValueError, match="untargetedTypeSeverity"):
+            ds.traverse_template(
+                "urn:template:all", "urn:holon:tgt", fail_on_breach=True, agent_iri="urn:agent:a"
+            )
+        assert len(ds.backend.get_graph("urn:holon:tgt/interior")) == 0
+        assert ds.collect_audit_trail().traversals == []
+
+    @pytest.mark.parametrize(("first", "second"), TWO_SEVERITIES.values(), ids=TWO_SEVERITIES)
+    def test_two_declared_severities_refuse_a_fail_closed_path_before_it_writes(
+        self, ds, first, second
+    ):
+        self._target_declaring(ds, first, second)
+        self._portal_from(ds, "<urn:o:1> a <urn:ex:Other> .")
+        with pytest.raises(ValueError, match="untargetedTypeSeverity"):
+            ds.traverse_path(
+                "urn:holon:src", "urn:holon:tgt", fail_on_breach=True, agent_iri="urn:agent:a"
+            )
+        assert len(ds.backend.get_graph("urn:holon:tgt/interior")) == 0
+        assert ds.collect_audit_trail().traversals == []
+
     def test_one_severity_declared_in_two_graphs_applies(self, ds):
         self._target_declaring(ds, "sh:Violation", "sh:Violation")
         self._portal_from(ds, "<urn:o:1> a <urn:ex:Other> .")

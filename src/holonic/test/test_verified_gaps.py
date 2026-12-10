@@ -1067,6 +1067,36 @@ class TestTraversalArgumentsAreCheckedBeforeAnyWrite:
 
         assert dataset_state(ds) == before
 
+    @pytest.mark.parametrize("run", TRAVERSALS.values(), ids=TRAVERSALS)
+    def test_an_empty_agent_means_none(self, ds, run):
+        run(ds, agent_iri="")
+
+        interior = ds.backend.get_graph("urn:holon:tgt/interior")
+        assert (URIRef("urn:thing:1"), RDF.type, URIRef("urn:ex:Thing")) in interior
+        assert traversal_labels(ds) == []
+        assert not ds.backend.ask(
+            "ASK { GRAPH ?g { ?s <urn:holonic:ontology:lastProjectionHash> ?h } }"
+        )
+
+    def test_an_empty_inject_into_means_none(self, ds):
+        before = dataset_state(ds)
+
+        projected = ds.traverse_portal("urn:portal:src-tgt", inject_into="")
+
+        assert len(projected) == 1
+        assert dataset_state(ds) == before
+
+    @pytest.mark.parametrize("write", STORE_AS_WRITERS.values(), ids=STORE_AS_WRITERS)
+    def test_an_empty_store_as_means_none(self, ds, write):
+        self._register_copy_pipeline(ds)
+        graphs_before = set(ds.backend.list_named_graphs())
+        projections_before = ds.get_holon("urn:holon:src").projection_graphs
+
+        write(ds, store_as="")
+
+        assert set(ds.backend.list_named_graphs()) - graphs_before <= {"urn:holon:src/context"}
+        assert ds.get_holon("urn:holon:src").projection_graphs == projections_before
+
     def test_run_projection_refuses_an_invalid_agent_before_writing(self, ds):
         self._register_copy_pipeline(ds)
         before = dataset_state(ds)

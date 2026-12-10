@@ -541,16 +541,29 @@ portal, declare it in a graph that stays, for example the boundary of its source
 holon. A portal also declared in another graph keeps its declarations there and
 its mirror, and triples about a portal in any other graph are not deleted.
 
-### The projection writers and `traverse_portal` reject an unsafe graph or agent IRI (#128)
+### Writers check the graph and agent IRIs they write before writing (#128)
 
 `project_holon()`, `apply_pipeline()`, and `run_projection()` raise
 `ValueError` for a `store_as` that `validate_iri()` rejects, `run_projection()`
-for such an `agent_iri`, and `traverse_portal()` for such an `inject_into`.
-Each raises before it writes anything. Before 0.9.0 each wrote the graph and
-then raised while registering or recording it, or stored the IRI: an
-`agent_iri` containing a space was recorded as a `file://` IRI, and an
-`inject_into` was never checked. An empty value still means none. Percent-encode
-an unsafe character instead, as for every `add_*` method.
+for such an `agent_iri`, `traverse_portal()` for such an `inject_into`, and
+`traverse()`, `traverse_template()`, and `traverse_path()` for such an
+`agent_iri`. Each raises before it writes anything. Three kinds of call that
+returned before 0.9.0 now raise:
+
+- `project_holon()`, `apply_pipeline()`, and `run_projection()` with an unsafe
+  `store_as`, and `traverse_portal()` with an unsafe `inject_into`, when
+  `metadata_updates="off"`. Each wrote the graph unchecked. Under the default
+  eager metadata each wrote the graph and then raised from the metadata
+  refresh, so the graph stayed although the call failed.
+- `run_projection()` with an unsafe `agent_iri`. It recorded a relative value
+  such as `agent with space` as a `file://` IRI resolved against the working
+  directory, and an absolute value such as `urn:agent with space` verbatim.
+- A traversal that records nothing, such as `traverse()` through a
+  `cga:IconPortal` with `validate=False`, with an unsafe `agent_iri`, which it
+  did not use.
+
+An empty value still means none. Percent-encode an unsafe character instead,
+as for every `add_*` method.
 
 ### `cga:sourceLayer` matches the `cga:` terms exactly (#70)
 

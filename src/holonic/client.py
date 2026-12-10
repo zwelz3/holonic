@@ -301,6 +301,13 @@ _SEVERITY_LABELS: dict[URIRef, str] = {
 }
 
 
+_GRAPH_DESCRIPTION = (
+    "?p IN (cga:graphRole, cga:tripleCount, cga:lastModified, cga:refreshedAt)"
+    " || (?p = rdf:type && ?o = cga:HolonicGraph)"
+)
+"""SPARQL condition on ``?p`` and ``?o`` that holds for a registry triple describing a graph."""
+
+
 class _LayerRelease(NamedTuple):
     """Outcome of releasing one layer graph from a holon."""
 
@@ -964,7 +971,9 @@ class HolonicDataset:
         (``cga:tripleCount``, ``cga:lastModified``, ``cga:refreshedAt``), and
         its ``cga:ClassInstanceCount`` records. Every other registry triple
         whose subject is ``graph_iri`` stays, such as the registration of a
-        holon or the mirror of a portal named by the same IRI. The caller
+        holon or the mirror of a portal named by the same IRI, and so does
+        the ``cga:refreshedAt`` of a ``cga:ClassInstanceCount`` record named
+        by that IRI. The caller
         removes the registry mirrors the graph backs first, with
         :meth:`_remove_registry_mirrors_declared_only_in`. No graph other
         than the registry and ``graph_iri`` changes. A kept graph loses
@@ -1002,11 +1011,14 @@ class HolonicDataset:
                     GRAPH <{registry}> {{ <{graph_iri}> ?p ?o . }}
                 }}
                 WHERE {{
-                    GRAPH <{registry}> {{ <{graph_iri}> ?p ?o . }}
-                    FILTER(
-                        ?p IN (cga:graphRole, cga:tripleCount, cga:lastModified, cga:refreshedAt)
-                        || (?p = rdf:type && ?o = cga:HolonicGraph)
-                    )
+                    GRAPH <{registry}> {{
+                        <{graph_iri}> ?p ?o .
+                        FILTER({_GRAPH_DESCRIPTION})
+                        FILTER(
+                            ?p != cga:refreshedAt
+                            || NOT EXISTS {{ <{graph_iri}> a cga:ClassInstanceCount }}
+                        )
+                    }}
                 }} ;
                 DELETE WHERE {{
                     GRAPH <{registry}> {{
@@ -1130,6 +1142,9 @@ class HolonicDataset:
           ``cga:graphRole`` value written by layer registration is
           removed from the kept graph when no other holon binds the
           graph under the predicate of that role.
+        - The registry typing (``cga:HolonicGraph``, ``cga:graphRole``) and
+          metadata of a graph named by this holon's IRI that another
+          registered holon binds.
         - In a layer graph that is kept, the triples whose subject is
           this holon and whose predicate is in the PROV-O namespace, such
           as the ``prov:wasDerivedFrom`` triple of a traversal into this
@@ -1270,13 +1285,31 @@ class HolonicDataset:
 
             # 7. Remove the holon's own registry entry (type, label,
             # memberOf outgoing, per-holon rollup metadata, any other
-            # registry-level triples about the holon).
+            # registry-level triples about the holon), keeping the typing
+            # and metadata of a graph named by the same IRI that another
+            # registered holon still binds.
             self.backend.update(
                 f"""
-                DELETE WHERE {{
-                    GRAPH <{self.registry_iri}> {{
-                        <{iri}> ?p ?o .
-                    }}
+                PREFIX cga: <urn:holonic:ontology:>
+                PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+                DELETE {{
+                    GRAPH <{self.registry_iri}> {{ <{iri}> ?p ?o . }}
+                }}
+                WHERE {{
+                    GRAPH <{self.registry_iri}> {{ <{iri}> ?p ?o . }}
+                    FILTER(
+                        !({_GRAPH_DESCRIPTION})
+                        || NOT EXISTS {{
+                            GRAPH ?g {{
+                                ?other ?binds <{iri}> .
+                                FILTER(?binds IN (cga:hasInterior, cga:hasBoundary,
+                                                  cga:hasProjection, cga:hasContext,
+                                                  cga:hasLayer))
+                                FILTER(?other != <{iri}>)
+                            }}
+                            GRAPH <{self.registry_iri}> {{ ?other a cga:Holon . }}
+                        }}
+                    )
                 }}
                 """
             )

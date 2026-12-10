@@ -16,6 +16,7 @@ from rdflib import BNode, Graph, URIRef
 
 from holonic import HolonicDataset, RdflibBackend
 from holonic import sparql as Q
+from holonic._metadata import _inventory_iri
 from holonic.backends._bindings import substitute_bindings
 
 # ══════════════════════════════════════════════════════════════
@@ -1712,6 +1713,42 @@ class TestADeletedLayerGraphLosesOnlyItsOwnRegistryTriples:
         assert not ds.backend.ask(f"""
             ASK {{ GRAPH <{REGISTRY}> {{ ?record <{CGA}inGraph> <urn:holon:a> }} }}
         """)
+
+    def test_a_kept_graph_named_by_the_removed_holons_iri_keeps_its_typing_and_metadata(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:holon:a")
+        ds.register_layer("urn:holon:b", "urn:holon:a", "interior")
+
+        assert ds.remove_holon("urn:holon:a") is True
+
+        remaining = registry_triples_about(ds, "urn:holon:a")
+        assert (RDF_TYPE, f"{CGA}HolonicGraph") in remaining
+        assert (f"{CGA}graphRole", f"{CGA}InteriorRole") in remaining
+        assert without_graph_typing_and_metadata(remaining) == set()
+        assert ds.get_holon("urn:holon:a") is None
+        assert ds.get_graph_metadata("urn:holon:a").triple_count == 1
+        assert ds.get_holon("urn:holon:b").interior_graphs == ["urn:holon:a"]
+
+    def test_a_graph_named_by_an_inventory_record_leaves_the_records_refresh_time(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:one")
+        record = _inventory_iri("urn:graph:one", "urn:T")
+        ds.add_interior("urn:holon:b", "<urn:y> <urn:p> 1 .", graph_iri=record)
+        before = registry_triples_about(ds, record)
+        assert (RDF_TYPE, f"{CGA}ClassInstanceCount") in before
+
+        ds.remove_layer("urn:holon:b", record)
+
+        kept_predicates = GRAPH_OWN_PREDICATES - {f"{CGA}refreshedAt"}
+        assert registry_triples_about(ds, record) == {
+            (p, o)
+            for p, o in before
+            if p not in kept_predicates and (p, o) != (RDF_TYPE, f"{CGA}HolonicGraph")
+        }
 
     def test_another_registry_statement_about_the_graph_stays(self, ds):
         ds.add_holon("urn:holon:a", "A")
