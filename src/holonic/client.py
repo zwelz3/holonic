@@ -104,16 +104,36 @@ def classify_sparql(
     raise ValueError(f"Cannot classify SPARQL query: {query[:80]!r}")
 
 
-# The characters a SPARQL or Turtle IRIREF excludes, and the controls
-# U+007F to U+009F.
-_IRI_UNSAFE = frozenset(
-    '<>"{}|\\^`' + "".join(map(chr, range(0x21))) + "".join(map(chr, range(0x7F, 0xA0)))
-)
+# The characters a SPARQL or Turtle IRIREF excludes.
+_IRIREF_EXCLUDED = frozenset('<>"{}|\\^`' + "".join(map(chr, range(0x21))))
+# Those, and the controls U+007F to U+009F.
+_IRI_UNSAFE = _IRIREF_EXCLUDED | frozenset(map(chr, range(0x7F, 0xA0)))
 
 
 def _is_safe_iri(iri: str) -> bool:
     """Return True if :func:`_validate_iri` accepts *iri*."""
     return bool(iri) and not _IRI_UNSAFE.intersection(iri)
+
+
+def _is_iriref(iri: str) -> bool:
+    """Return True if *iri* is non-empty and can stand between ``<`` and ``>``
+    in SPARQL or Turtle text.
+
+    Unlike :func:`_is_safe_iri`, it accepts the controls U+007F to U+009F,
+    which an IRIREF admits. It is the check for an IRI read back from the
+    store, which a store written before 0.9.0 can hold with those controls.
+    """
+    return bool(iri) and not _IRIREF_EXCLUDED.intersection(iri)
+
+
+def _bind_stored_iri(iri: str, param_name: str = "iri") -> URIRef:
+    """Return an IRI read back from the store as an ``rdflib.URIRef`` binding value.
+
+    Raises ``ValueError`` if :func:`_is_iriref` rejects *iri*.
+    """
+    if not _is_iriref(iri):
+        raise ValueError(f"{param_name} cannot be written as a SPARQL IRI: {iri!r}")
+    return URIRef(iri)
 
 
 def _validate_iri(iri: str, param_name: str = "iri") -> None:
@@ -696,8 +716,11 @@ class HolonicDataset:
         ``predicate`` is the bare suffix like ``"hasInterior"``; the
         corresponding role is derived (``hasInterior -> InteriorRole``,
         etc.) per the 0.3.4 graph-type vocabulary. See D-0.3.4-1 and
-        D-0.3.4-2 in docs/DECISIONS.md.
+        D-0.3.4-2 in docs/DECISIONS.md. Raises ``ValueError`` if
+        ``graph_iri`` holds a character a SPARQL IRIREF excludes; nothing is
+        written. Every caller validates or binds ``holon_iri`` first.
         """
+        _bind_stored_iri(graph_iri, "graph_iri")
         role = self._PREDICATE_ROLE_MAP.get(predicate)
         ttl = f"""
             @prefix cga: <urn:holonic:ontology:> .
@@ -1080,6 +1103,12 @@ class HolonicDataset:
             the IRI was not found in the registry (idempotent -- not an
             error).
 
+        Raises:
+        ------
+        ValueError
+            If ``iri`` holds a character a SPARQL IRIREF excludes.
+            Nothing is changed.
+
         Notes:
         -----
         What is removed:
@@ -1109,7 +1138,9 @@ class HolonicDataset:
           holon as parent (those children become root-level; they are
           NOT themselves deleted)
         - Any portals named by an IRI where this holon is the source or
-          target (delegated to :meth:`remove_portal`)
+          target (delegated to :meth:`remove_portal`). A portal IRI holding
+          a character a SPARQL IRIREF excludes is skipped and its triples
+          kept.
         - Any portal templates named by an IRI whose source is this
           holon, and any IRI the registry records it as offering
           (``cga:offersTemplate``), from every graph that holds their
@@ -1166,6 +1197,8 @@ class HolonicDataset:
            statements from it, and collects ``cga:hasLayer`` bindings.
            Removes each template IRI the registry records the holon as
            offering.
+           Raises ``ValueError`` for an IRI holding a character a SPARQL
+           IRIREF excludes, and skips a portal IRI holding one.
 
         When ``metadata_updates="eager"``, metadata refresh fires once
         after the full removal: for the registry, for each graph that
@@ -1175,6 +1208,7 @@ class HolonicDataset:
         when the removal leaves the graph with no triples and no
         registered holon binds it as a layer.
         """
+        _bind_stored_iri(iri, "iri")
         # Existence check. SELECT COUNT and backend.ask() give the same
         # answer on every backend (D-0.9.0-6).
         count_rows = list(
@@ -1235,6 +1269,7 @@ class HolonicDataset:
             )
             if _is_safe_iri(str(row["template"]))
         ]
+        portal_rows = [row for row in portal_rows if _is_iriref(str(row["portal"]))]
         portal_iris = list(
             dict.fromkeys(
                 [str(r["portal"]) for r in portal_rows]
@@ -1642,42 +1677,48 @@ class HolonicDataset:
         """Get info for a single holon, or None if not found.
 
         Uses a direct filtered SPARQL query (5 queries total).
-        O(1) in holarchy size.
+        O(1) in holarchy size. Raises ``ValueError`` if ``holon_iri``
+        holds a character a SPARQL IRIREF excludes, or if the holon exists
+        and :func:`validate_iri` rejects its IRI.
 
         .. versionchanged:: 0.6.0
             Rewritten from linear scan to direct query.
+        .. versionchanged:: 0.9.0
+            Raises ``ValueError`` for an IRI holding a character a SPARQL
+            IRIREF excludes, where it placed the IRI in the query text.
         """
         # Check existence + get label in one query
-        rows = self.backend.query(f"""
+        rows = self.backend.query(
+            """
             PREFIX cga:  <urn:holonic:ontology:>
             PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
-            SELECT ?label WHERE {{
-                GRAPH ?g {{
-                    <{holon_iri}> a cga:Holon .
-                    OPTIONAL {{ <{holon_iri}> rdfs:label ?label }}
-                }}
-            }} LIMIT 1
-        """)
+            SELECT ?label WHERE {
+                GRAPH ?g {
+                    ?holon a cga:Holon .
+                    OPTIONAL { ?holon rdfs:label ?label }
+                }
+            } LIMIT 1
+            """,
+            holon=_bind_stored_iri(holon_iri, "holon_iri"),
+        )
         if not rows:
             return None
 
         info = HolonInfo(iri=holon_iri, label=rows[0].get("label"))
 
         # Fetch layers (4 targeted queries)
+        holon = _bind_iri(holon_iri)
         info.interior_graphs = [
-            r["graph"]
-            for r in self.backend.query(Q.GET_HOLON_INTERIORS, holon=_bind_iri(holon_iri))
+            r["graph"] for r in self.backend.query(Q.GET_HOLON_INTERIORS, holon=holon)
         ]
         info.boundary_graphs = [
-            r["graph"]
-            for r in self.backend.query(Q.GET_HOLON_BOUNDARIES, holon=_bind_iri(holon_iri))
+            r["graph"] for r in self.backend.query(Q.GET_HOLON_BOUNDARIES, holon=holon)
         ]
         info.projection_graphs = [
-            r["graph"]
-            for r in self.backend.query(Q.GET_HOLON_PROJECTIONS, holon=_bind_iri(holon_iri))
+            r["graph"] for r in self.backend.query(Q.GET_HOLON_PROJECTIONS, holon=holon)
         ]
         info.context_graphs = [
-            r["graph"] for r in self.backend.query(Q.GET_HOLON_CONTEXTS, holon=_bind_iri(holon_iri))
+            r["graph"] for r in self.backend.query(Q.GET_HOLON_CONTEXTS, holon=holon)
         ]
         return info
 
@@ -3459,7 +3500,9 @@ class HolonicDataset:
         See note in ``sparql.py`` PORTAL_TRAVERSAL_HISTORY_TEMPLATE --
         scoped by (source, target) pair, since the current provenance
         schema does not store the portal IRI as a structured triple.
-        Returns an empty list if the portal is not registered.
+        Returns an empty list if the portal is not registered. Raises
+        ``ValueError`` if :func:`validate_iri` rejects the portal's IRI, or
+        its source or target holds a character a SPARQL IRIREF excludes.
         """
         return self._provenance.portal_traversal_history(portal_iri, limit)
 
@@ -3564,7 +3607,9 @@ class HolonicDataset:
         Walks the ``prov:wasDerivedFrom`` chain backward from
         ``holon_iri`` to find all holons that contributed data
         (directly or transitively) via portal traversals. Returns
-        a list of holon IRIs (most direct source first).
+        a list of holon IRIs (most direct source first). Raises
+        ``ValueError`` if ``holon_iri`` or an IRI on the chain holds a
+        character a SPARQL IRIREF excludes.
 
         .. versionadded:: 0.6.0
         """
@@ -3618,10 +3663,15 @@ class HolonicDataset:
         Writes per-graph metadata (triple count, last-modified, class
         inventory) and the per-holon rollup to the registry graph.
         Use after out-of-band writes via ``backend.put_graph()`` or
-        ``backend.update()``.
+        ``backend.update()``. The class inventory leaves out a class
+        whose IRI holds a character a SPARQL IRIREF excludes.
 
         Returns the refreshed per-graph metadata in the order
         returned by the registry's ``cga:hasLayer`` enumeration.
+
+        .. versionchanged:: 0.9.0
+           Leaves out a class whose IRI holds a character a SPARQL IRIREF
+           excludes, where it placed the IRI in the update text.
         """
         return self._metadata.refresh_holon(holon_iri)
 
@@ -3700,7 +3750,8 @@ class HolonicDataset:
 
         Validates that every step's ``transform_name`` (if any) is
         known to the plugin registry. Raises ``TransformNotFoundError``
-        at registration time rather than later at run time.
+        at registration time rather than later at run time, and
+        ``ValueError`` if :func:`validate_iri` rejects ``spec.iri``.
 
         Returns the pipeline's IRI.
         """
@@ -3721,7 +3772,8 @@ class HolonicDataset:
 
         Writes ``<holon_iri> cga:hasPipeline <spec_iri>`` into the
         registry graph. Idempotent at the RDF level (duplicate
-        triples in the same graph are coalesced).
+        triples in the same graph are coalesced). Raises ``ValueError``
+        if :func:`validate_iri` rejects either IRI; nothing is written.
         """
         self._pipelines.attach_pipeline(holon_iri, spec_iri)
 
@@ -3730,6 +3782,8 @@ class HolonicDataset:
 
         Each summary carries just iri, name, description, and step
         count -- use ``get_pipeline(iri)`` for full step content.
+        Raises ``ValueError`` if :func:`validate_iri` rejects
+        ``holon_iri``.
         """
         return self._pipelines.list_pipelines(holon_iri)
 
@@ -3737,7 +3791,8 @@ class HolonicDataset:
         """Return the full pipeline spec as a ``ProjectionPipelineSpec``.
 
         Returns ``None`` if no pipeline with the given IRI is registered.
-        Steps are returned in their declared rdf:List order.
+        Steps are returned in their declared rdf:List order. Raises
+        ``ValueError`` if :func:`validate_iri` rejects ``spec_iri``.
         """
         return self._pipelines.get_pipeline(spec_iri)
 
@@ -3788,16 +3843,12 @@ class HolonicDataset:
         Raises:
         ------
         ValueError
-            If ``spec_iri`` is not registered, or if :func:`validate_iri`
-            rejects a non-empty ``store_as`` or ``agent_iri``. These are
-            checked before anything is written.
+            If ``spec_iri`` is not registered, or :func:`validate_iri`
+            rejects ``holon_iri``, ``spec_iri``, ``store_as``, or
+            ``agent_iri``. A rejected IRI changes nothing.
         TransformNotFoundError
             If a step references an unknown transform.
         """
-        if store_as:
-            _validate_iri(store_as, "store_as")
-        if agent_iri:
-            _validate_iri(agent_iri, "agent_iri")
         return self._pipelines.run_projection(
             holon_iri,
             spec_iri,

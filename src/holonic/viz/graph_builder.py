@@ -17,7 +17,7 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from rdflib import Graph
+from rdflib import Graph, URIRef
 
 from holonic.projections import (
     ProjectedGraph,
@@ -205,8 +205,8 @@ def holon_to_yfiles(
         if role not in include:
             continue
 
-        q = query_tmpl.replace("?holon", f"<{holon_iri}>").replace("<HOLON>", f"<{holon_iri}>")
-        rows = ds.backend.query(q)
+        q = query_tmpl.replace("<HOLON>", "?holon")
+        rows = ds.backend.query(q, holon=URIRef(holon_iri))
         if not rows:
             continue
 
@@ -281,7 +281,9 @@ def _holarchy_expanded(
     all_nodes: list[dict] = []
     all_edges: list[dict] = []
 
-    holons = ds.list_holons()
+    from holonic.client import _is_safe_iri
+
+    holons = [h for h in ds.list_holons() if _is_safe_iri(h.iri)]
     for holon_info in holons:
         h_nodes, h_edges = holon_to_yfiles(
             ds,
@@ -334,6 +336,8 @@ def holarchy_to_yfiles(
         A HolonicDataset instance.
     show_internals :
         If True, expand each holon to show its layer contents.
+        A holon whose IRI :func:`holonic.client.validate_iri` rejects
+        is left out.
         If False, show holons as single nodes with portal edges.
     layers :
         When show_internals=True, which layers to display.
