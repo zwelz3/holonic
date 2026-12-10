@@ -143,6 +143,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/ (entire suite runs without owlrl installed)
 
 - R3.4 `validate_membrane(holon_iri)` MUST run pyshacl against the union of the holon's interior graphs using the union of its boundary graphs and MUST return a `MembraneResult` with one of `Intact` / `Weakened` / `Compromised`. pyshacl MUST run with SHACL Advanced Features, so that a shape whose focus nodes a SPARQL-based target selects (`sh:target` with an `sh:SPARQLTarget`, or with an instance of an `sh:SPARQLTargetType`) is applied. Membrane validation MUST NOT run SHACL rules: the `sh:rule` triples of the boundary MUST be left out of the shapes graph pyshacl receives, a warning that gives their number and names the shapes that declare them MUST be logged when the boundary declares one, and the interior MUST NOT be written. `dry_run()` MUST apply the same rule.
+    - Provisional (C6): the requirements, which 0.9.0 added, that pyshacl run with SHACL Advanced Features; that membrane validation leave out the boundary's `sh:rule` triples with no option to run them, log a warning that gives their number and names the shapes that declare them, and not write the interior; and that `dry_run()` apply the same rule.
   - priority: MUST
   - implementation: verified
   - constrains: HolonicDataset.validate_membrane, HolonicDataset.dry_run, holonic._membrane.run_shacl, MembraneResult
@@ -163,6 +164,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_audit.py::TestCollectAuditTrail::test_validation_recorded_in_trail
 
 - R3.6 Membrane validation MUST fail closed on SHACL result severity. A result whose `sh:resultSeverity` is `sh:Violation`, or is absent, or is any term other than `sh:Warning` and `sh:Info`, MUST be counted as a violation; `sh:Warning` results MUST lower health to `Weakened`; `sh:Info` results MUST be reported in `MembraneResult.infos` and MUST NOT lower health. `MembraneResult.conforms` MUST be false exactly when the SHACL report holds a result above `sh:Info`. `validate_membrane()` and `dry_run()` MUST apply the same rule.
+    - Provisional (C6): the whole requirement, which 0.9.0 added.
   - priority: MUST
   - implementation: verified
   - constrains: holonic.client._parse_shacl_report, holonic.client._health_from_report, MembraneResult
@@ -171,6 +173,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_membrane.py::TestConformsAgreesAcrossCallers
 
 - R3.7 Membrane validation MUST report each typed interior node that no boundary shape targets as an `UntargetedNode` in `MembraneResult.untargeted`. A node is targeted when it is a focus node that pyshacl with SHACL Advanced Features selects for some boundary shape: through SHACL Core targets (`sh:targetClass` with `rdfs:subClassOf*` in the data graph, implicit class targets, `sh:targetNode`, `sh:targetSubjectsOf`, `sh:targetObjectsOf`) or through SPARQL-based targets, whose `sh:select` query is evaluated over the interior. A shape with `sh:deactivated true` targets no node, and its targets MUST NOT be evaluated. When the targets of a shape cannot be evaluated, membrane validation MUST raise `ShapeTargetError` naming the shape, and MUST NOT treat the shape as targeting no node. The targets cannot be evaluated when an `sh:target` value has no type, or no type that names a SPARQL target type (an `sh:JSTargetType` instance included); when it is an `sh:JSTarget`, since SHACL-JS is not enabled; or when an `sh:select` does not parse, fails to evaluate, does not project `?this` whether or not it returns a row, or calls a SHACL function that the boundary declares (a subject typed `sh:Function`, `sh:SPARQLFunction`, or `sh:JSFunction`). A call is a function call anywhere in the parsed query, inside `EXISTS` and `NOT EXISTS` patterns included, not a mention of the function's IRI in another position. A class named by `cga:permitsType` in the holon's boundary, and its subclasses, MUST be exempt. The severity MUST be the holon's `cga:untargetedTypeSeverity` when declared, resolved as R3.6 resolves SHACL severities; otherwise Info for `validate_membrane()` and `dry_run()`, and Violation for the nodes `traverse(fail_on_breach=True)` injects.
+    - Provisional (C6): the whole requirement, which 0.9.0 added, including the conditions under which `ShapeTargetError` is raised and the ontology terms `cga:permitsType` and `cga:untargetedTypeSeverity`.
   - priority: MUST
   - implementation: verified
   - constrains: holonic._membrane.find_untargeted, holonic._membrane.target_focus_nodes, holonic._membrane.untargeted_policy, UntargetedNode, MembraneResult, ShapeTargetError
@@ -211,6 +214,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
 ## R4 Portal and Traversal Semantics
 
 - R4.1 Portals MUST be first-class RDF entities stored in boundary graphs with `cga:sourceHolon`, `cga:targetHolon`, and (for `cga:TransformPortal`) `cga:constructQuery`. `add_portal` MUST raise `ValueError` and write nothing when the graph it would write the declaration to is the registry graph, whether that graph is `graph_iri` or, when `graph_iri` is omitted, `<source_iri>/boundary`. `add_portal_template` MUST do the same when the graph is `graph_iri` or, when `graph_iri` is omitted, `<holon_iri>/boundary`. Each method MUST compare the string forms of the two IRIs and MUST make the check before it reads the store.
+    - Provisional (C6): the refusal of the registry graph by `add_portal` and `add_portal_template`, which 0.9.0 added.
   - priority: MUST
   - implementation: verified
   - constrains: HolonicDataset.add_portal, HolonicDataset.add_portal_template
@@ -255,7 +259,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - acceptance: Given a boundary shape that rejects the source data, when traverse(source, target, validate=True) is called, then the target interior contains no new triples and the returned membrane result is Compromised.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestFailClosedTraversal::test_fail_on_breach_leaves_interior_byte_identical
 
-- R4.5 Multi-hop path finding (`find_path`) MUST discover a portal route from source to target. The route MUST NOT cross a portal typed `cga:SealedPortal` or a subclass of it, or a portal declaring a `cga:isTraversable` value other than the `xsd:boolean` `true` (R9.24), unless the caller passes `include_blocked=True`. A subclass MUST be recognized when the registry graph or the ontology graph `urn:holonic:ontology:cga` states its `rdfs:subClassOf` chain to `cga:SealedPortal` within that one graph, without an inference regime on the store (D-0.9.0-7, D-0.9.0-17). Each `PortalInfo` that `find_path`, `find_portal`, `find_portals_from`, and `find_portals_to` return MUST carry `is_traversable`, false exactly when `traverse_portal` raises `SealedPortalError` for that portal or rejects its IRI, or when the portal is a blank node. The current implementation fetches the portal adjacency list via `Q.ALL_PORTALS`, removes the portals that are not traversable unless the caller passes `include_blocked=True`, and runs Python BFS. It reads the blocked portals with `Q.BLOCKED_AMONG_TEMPLATE`, which lists the portals, when the portals it read, restricted to those serving `capability` when one is given, include at most ten a query can name, and with `Q.BLOCKED_PORTALS` otherwise (D-0.9.0-9). Deferred to 0.8.0: migrate to a SPARQL property-path query or cache the adjacency list across calls.
+- R4.5 Multi-hop path finding (`find_path`) MUST discover a portal route from source to target. The route MUST NOT cross a portal typed `cga:SealedPortal` or a subclass of it, or a portal declaring a `cga:isTraversable` value other than the `xsd:boolean` `true` (R9.24), unless the caller passes `include_blocked=True`. A subclass MUST be recognized when the registry graph or the ontology graph `urn:holonic:ontology:cga` states its `rdfs:subClassOf` chain to `cga:SealedPortal` within that one graph, without an inference regime on the store (D-0.9.0-7, D-0.9.0-17). Each `PortalInfo` that `find_path`, `find_portal`, `find_portals_from`, and `find_portals_to` return MUST carry `is_traversable`, false exactly when `traverse_portal` raises `SealedPortalError` for that portal or rejects its IRI, or when the portal is a blank node. The current implementation fetches the portal adjacency list via `Q.ALL_PORTALS`, removes the portals that are not traversable unless the caller passes `include_blocked=True`, and runs Python BFS. It reads the blocked portals with `Q.BLOCKED_AMONG_TEMPLATE`, which lists the portals, when the portals it read, restricted to those serving `capability` when one is given, include at most ten a query can name, and with `Q.BLOCKED_PORTALS` otherwise (D-0.9.0-9). Whether to replace the Python BFS with a SPARQL property-path query or to cache the adjacency list across calls is investigated in holonic#127.
   - priority: MUST
   - implementation: in-progress
   - constrains: HolonicDataset.find_path, holonic/model.py (PortalInfo), sparql.py
@@ -277,6 +281,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_declaring_graph.py::TestSealingBySubclassAxioms
 
 - R4.6 The ontology MUST declare `cga:servesCapability`, an object property with domain `cga:TraversalSpecification` (R4.7) and range `cga:Capability`, linking a portal or portal template to each capability whose input it carries. `cga-shapes.ttl` MUST report a Violation when a value of `cga:servesCapability` is not an IRI, and a Warning when the value is not typed `cga:Capability` in the validated graph. `add_portal` and `add_portal_template` MUST accept `capabilities`, an iterable of IRIs, and write each as a `cga:servesCapability` value. Both MUST raise `ValueError` and write nothing when a capability, or a `cga:servesCapability` value stated in `extra_ttl`, is a literal or a blank node. `add_portal` MUST raise `ValueError` and write nothing when a graph already declares the portal IRI, or `extra_ttl` states it, with a `cga:sourceHolon` or `cga:targetHolon` other than the ones passed. `add_portal` and `add_portal_template` MUST raise `ValueError` and write nothing when `extra_ttl` states, for a subject other than the portal or template IRI, more than one `cga:sourceHolon` or `cga:targetHolon`, one that is not an IRI, or one other than a graph already declares for that subject. A portal IRI that either method writes therefore names one source and target. `find_path`, `find_portals_from`, and `iter_portals_from` MUST accept a `capability` IRI and then use only portals that declare `cga:servesCapability` with that value. A portal declares the value when the triple is in a graph that also states the portal's `cga:sourceHolon` and `cga:targetHolon`, and declares it only between that source and target. Because `add_portal` and `add_portal_template` refuse a second pair, this per-declaration rule decides only for declarations that neither method wrote. `PortalInfo.capabilities` MUST list the IRI values a portal declares, by that rule, between the source and target the `PortalInfo` names. `find_portal_templates` MUST accept a `capability` IRI and then return only templates that declare the value. A portal template declares the value when the triple is in a graph that also types the template `cga:PortalTemplate` and states its `cga:sourceHolon`.
+    - Provisional (C6): the whole requirement, which 0.9.0 added, including the ontology term `cga:servesCapability`, `cga:ServesCapabilityShape`, the checks of `extra_ttl`, one source and target per portal IRI, and matching a capability per declaration.
   - priority: MUST
   - implementation: verified
   - constrains: HolonicDataset.add_portal, HolonicDataset.add_portal_template, HolonicDataset.find_path, HolonicDataset.find_portals_from, HolonicDataset.iter_portals_from, HolonicDataset.find_portal_templates, holonic/model.py (PortalInfo), holonic/ontology/cga.ttl (cga:servesCapability), holonic/ontology/cga-shapes.ttl (cga:ServesCapabilityShape)
@@ -732,6 +737,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestPortalUpdate
 
 - R9.30 `traverse_path()` MUST execute multi-hop traversals by calling `find_path()` and then traversing each portal of the returned path in order, with the behavior of `traverse()` for that portal. It MUST NOT resolve a hop to another portal between the same two holons. It MUST pass `capability` to `find_path()` and `unscoped_portals_allowed` to the traversal of each hop. Raises `ValueError` if no path exists. Records provenance per hop when `agent_iri` is provided.
+    - Provisional (C6): traversing the portals `find_path()` returns without resolving a hop to another portal, and passing `capability` and `unscoped_portals_allowed`, which 0.9.0 added.
   - priority: MUST
   - implementation: verified
   - constrains: holonic/client.py (traverse_path)
@@ -764,6 +770,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestCompositionViews
 
 - R9.34 `rollback_traversal(activity_iri)` MUST undo a traversal by re-running the CONSTRUCT of the portal or portal template the activity used (R5.5) and removing the projected triples from the target interior. Returns the number of triples removed.
+    - Provisional (C6): re-running the CONSTRUCT of the portal or portal template the activity used, which 0.9.0 added.
   - priority: MUST
   - implementation: verified
   - constrains: holonic/client.py (rollback_traversal)
@@ -772,6 +779,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_portal.py::TestPortalTemplates::test_rollback_removes_one_targets_injection
 
 - R9.35 `traverse_portal()` MUST support source layer scoping. When a portal declares `cga:sourceLayer cga:ProjectionRole`, the CONSTRUCT runs against projection graphs only. When no `sourceLayer` is declared but the source holon has projection graphs, the CONSTRUCT defaults to projection scope. Portals can force full-dataset access via `cga:sourceLayer cga:DatasetRole`; `cga:sourceLayer cga:InteriorRole` scopes the CONSTRUCT to the source's interior graphs. Only these three IRIs select a scope. Any other value, including a literal that spells one of them, MUST scope the CONSTRUCT as if no `sourceLayer` were declared. `traverse_template()` MUST apply the same rule.
+    - Provisional (C6): the scopes that `cga:DatasetRole` and `cga:InteriorRole` select, matching only the three IRIs, and applying the rule to `traverse_template()`, which 0.9.0 added.
   - priority: MUST
   - implementation: verified
   - constrains: holonic/client.py (traverse_portal), holonic/client.py (traverse_template)
@@ -870,8 +878,6 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_register_layer.py::TestRegisterAndRemoveLayerRefuseDatasetGraphs
   - verifiedBy: src/holonic/test/test_fuseki_integration.py::TestFusekiRegisterLayer
 
-### Deferred to 0.8.0+
-
 # User Stories
 
 - US1 As a knowledge engineer, I create a holon, add interior data from multiple sources into named sub-graphs, declare boundary shapes, and validate the membrane — all from a single `HolonicDataset` instance against in-memory rdflib.
@@ -963,6 +969,7 @@ and joinable only by string equality.
 - C3 `holonic-console` is the primary downstream consumer driving the 0.3.1 API additions. Its stage 2 work (sigma.js neighborhood view, portal browser, provenance feed) is the functional proof for R6.
 - C4 `specl` provides the SHACL validation of this SPEC itself. The spec is dogfood: the library under development is specified using a tool whose ontology was co-designed with it.
 - C5 Cagle's "The Graph as State Machine" (*The Inference Engineer*, April 2026) frames a holonic graph as a graph-level state machine where the four layers map to Scene / Boundary / Event / Projection and `sh:SPARQLRule` is the transition function driven by a clock-triggered tick. The library today implements the four layers structurally but operates event-triggered (portal traversals invoked by callers) rather than clock-triggered. Whether to add a tick primitive is captured as OQ8.
+- C6 Provisional clauses in 0.9.0. A requirement whose first nested bullet begins "Provisional (C6)" shipped in 0.9.0 without the maintainer's first-hand confirmation, which rule 6 of `AGENTS.md` requires for a MUST or SHOULD clause and for a change to the ontology. The bullet names the parts of the requirement that 0.9.0 added or changed and that are not confirmed. The library implements and tests a Provisional clause as it does any other clause. Each Provisional clause is to be confirmed in 0.10.0, and the 0.9.0 section of `CHANGELOG.md` lists each one under Known issues (holonic#110).
 
 # Open Questions and Gaps (flag for follow-up)
 

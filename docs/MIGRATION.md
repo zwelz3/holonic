@@ -420,10 +420,12 @@ subclass of `cga:IconPortal` returns an empty graph from `traverse()` where
 it raised `ValueError`. To traverse such a portal again, retype it or remove
 the `rdfs:subClassOf` declaration.
 
-A subclass is recognized when a named graph in the store states its
-`rdfs:subClassOf` chain to `cga:SealedPortal` or `cga:IconPortal`, and the
-whole chain must be stated in one graph. A type whose chain no named graph
-states is still treated as an ordinary portal type. `add_portal()` writes its
+A subclass is recognized when the registry graph or the ontology graph
+`urn:holonic:ontology:cga` states its `rdfs:subClassOf` chain to
+`cga:SealedPortal` or `cga:IconPortal`, and the whole chain must be stated in
+that one graph (R4.5, D-0.9.0-17). An axiom in any other graph, such as a
+holon's interior or boundary, is not read, and a type whose chain neither
+graph states is treated as an ordinary portal type. `add_portal()` writes its
 `extra_ttl` to the boundary graph and the registry, so an axiom passed there
 is read by traversal and by registry validation alike:
 
@@ -506,7 +508,9 @@ removes nothing. Roll back before removing the portal or template.
 it had, since `cga:targetHolon` still has the domain `cga:Portal`, except that
 carrying `cga:constructQuery` no longer implies `cga:TransformPortal`.
 `cga:isTraversable` now has the domain `cga:TraversalSpecification`, so
-carrying it no longer implies `cga:Portal` either.
+carrying it no longer implies `cga:Portal` either. The domain of
+`cga:constructQuery` is Provisional: the maintainer has not confirmed it, and
+it is to be confirmed in 0.10.0 (CHANGELOG, Known issues).
 
 `add_portal_template()` records `<holon> cga:offersTemplate <template>` in the
 registry, a triple no earlier release emitted, and `remove_holon()` removes
