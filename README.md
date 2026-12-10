@@ -105,6 +105,8 @@ ds = HolonicDataset(
 > `remove_holon` keeps layer graphs other holons bind. A persistent store keeps
 > the ontology and shapes an earlier version loaded until the graphs
 > `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes` are deleted.
+> Deleting the ontology graph also deletes any statement added to it, such as
+> a sealing `rdfs:subClassOf` axiom, so export those statements first.
 > 0.8.0 changed portal CONSTRUCT scoping, argument validation on
 > `collect_audit_trail(since=)` and type terms, and the backend `**bindings`
 > contract. Older jumps have their own entries (the `GraphBackend`

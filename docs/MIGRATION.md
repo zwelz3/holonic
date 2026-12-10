@@ -391,8 +391,9 @@ duplicated rows reads different pages.
 and a blank-node portal only when no IRI portal joins the pair, where it
 returned the first the store gave. `traverse()` and `dry_run()` take
 the open portal with the smallest IRI. Each `PortalInfo` reports one type,
-label, and query: the type that the registry or `urn:holonic:ontology:cga`
-states as a subclass of `cga:Portal` (the smallest, if several), else the smallest type other than
+label, and query: the type whose whole `rdfs:subClassOf` chain to
+`cga:Portal` the registry or `urn:holonic:ontology:cga` states within that
+one graph (the smallest, if several), else the smallest type other than
 `cga:Portal`, and `None` for a portal typed only `cga:Portal`. The traversal
 methods run the smallest CONSTRUCT query a portal or template states.
 
@@ -466,6 +467,16 @@ backend.delete_graph("urn:holonic:ontology:cga-shapes")
 ds = HolonicDataset(backend)
 ```
 
+Deleting `urn:holonic:ontology:cga` also deletes every statement added to
+that graph after holonic loaded it. Such a statement can be an
+`rdfs:subClassOf` axiom that seals or empties every portal of a class, which
+0.9.0 reads from that graph (R4.5), and a portal of that class reads as
+open once the axiom is gone. A store that 0.8.x loaded holds no axiom that
+holonic honored, because 0.8.x did not honor subclasses, but it can hold
+other statements a caller added. Export the statements that the stored
+graph holds and the earlier version's `cga.ttl` does not, delete the
+graphs, and add those statements back after the reload.
+
 ### Traversal activities use their portal or template (#60)
 
 A traversal activity recorded by `traverse()`, `traverse_template()`, or
@@ -538,21 +549,45 @@ each run instead of `add_portal()`, `traverse()`, and `remove_portal()`.
 
 `cga.ttl` now states `cga:Portal owl:disjointWith cga:PortalTemplate`. An
 OWL reasoner reports a graph inconsistent when it types one resource both
-`cga:PortalTemplate` and `cga:Portal`, including through a subclass of
-`cga:Portal` or through the domain of `cga:targetHolon`. `add_portal()` and
+`cga:PortalTemplate` and `cga:Portal`. The second type can be stated
+directly, follow from a type that is a subclass of `cga:Portal`, or follow
+from a property whose domain is `cga:Portal`: `cga:targetHolon`,
+`cga:portalType`, `cga:usesAlignment`, `cga:sourceRealizes`,
+`cga:targetRealizes`, and `cga:activationEvent`. `add_portal()` and
 `add_portal_template()` refuse an IRI that a graph declares as the other
 kind, so the library's writers do not produce such a resource. Data written
-by other means can. This query finds it:
+by other means can.
+
+The following query returns each resource that a graph types
+`cga:PortalTemplate` and that is also a portal in one of three ways. A
+graph types it with a class that the ontology graph states is `cga:Portal`
+or a subclass of it. A graph types it with a class whose `rdfs:subClassOf`
+chain the registry states to such a class. A graph states for it a
+property whose domain the ontology graph states is such a class. The query
+reads the registry at `urn:holarchy:registry`; replace that IRI where the
+dataset uses another `registry_iri`. It does not follow a subclass axiom
+stated in any other graph, such as an interior, which a reasoner run over
+every graph would count.
 
 ```sparql
-PREFIX cga: <urn:holonic:ontology:>
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
 SELECT DISTINCT ?resource WHERE {
-    GRAPH ?g1 { ?resource a cga:PortalTemplate }
+    GRAPH ?templateGraph { ?resource a cga:PortalTemplate }
     {
-        GRAPH ?g2 { ?resource cga:targetHolon ?target }
+        GRAPH ?typeGraph { ?resource a ?class }
+        {
+            GRAPH <urn:holonic:ontology:cga> { ?class rdfs:subClassOf* cga:Portal }
+        } UNION {
+            GRAPH <urn:holarchy:registry> { ?class rdfs:subClassOf+ ?portalClass }
+            GRAPH <urn:holonic:ontology:cga> { ?portalClass rdfs:subClassOf* cga:Portal }
+        }
     } UNION {
-        GRAPH ?g2 { ?resource a ?type }
-        VALUES ?type { cga:Portal cga:TransformPortal cga:IconPortal cga:SealedPortal }
+        GRAPH <urn:holonic:ontology:cga> {
+            ?property rdfs:domain ?domain .
+            ?domain rdfs:subClassOf* cga:Portal .
+        }
+        GRAPH ?propertyGraph { ?resource ?property ?value }
     }
 }
 ```

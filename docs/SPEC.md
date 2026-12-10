@@ -698,6 +698,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_ontology.py::TestIsTraversableShape
   - verifiedBy: src/holonic/test/test_portal.py::TestTraversabilityIsWrittenAsABoolean
   - verifiedBy: src/holonic/test/test_portal.py::TestTraversalFailsClosedOnAValueOtherThanTrue
+  - verifiedBy: src/holonic/test/test_declaring_graph.py::TestPortalTypeAxioms::test_an_axiom_in_the_ontology_graph_seals
   - verifiedBy: src/holonic/test/test_fuseki_integration.py::TestFusekiPortalTraversability::test_a_value_other_than_true_blocks
   - verifiedBy: src/holonic/test/test_portal.py::TestBlankNodeSpellingAnotherPairsPortal
 

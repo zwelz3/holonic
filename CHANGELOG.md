@@ -841,8 +841,8 @@ on a clause listed under Known issues.
   portals. A portal with two types took two places in a page and was returned
   twice. `find_portal` returns the portal with the smallest IRI between the
   pair, and a blank-node portal only when no IRI portal joins the pair. Of
-  several types, a `PortalInfo` reports the smallest that one graph
-  states as a subclass of `cga:Portal`, else the smallest other than
+  several types, a `PortalInfo` reports the smallest whose whole
+  `rdfs:subClassOf` chain to `cga:Portal` one graph states, else the smallest other than
   `cga:Portal`, and `None` for a portal typed only `cga:Portal`; a blank
   node is never reported as a type. The subclass chain is read from the
   registry or `urn:holonic:ontology:cga`, as for sealed portals. Of several labels or queries it reports
