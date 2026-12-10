@@ -64,7 +64,7 @@ A portal typed with a downstream subclass of `cga:SealedPortal` is blocked, and 
 
 | Property | Domain → Range | Description |
 |----------|---------------|-------------|
-| `cga:hasLayer` | Holon → LayerGraph | Superproperty of the four bindings below; `remove_layer` removes the binding it names (0.9.0) |
+| `cga:hasLayer` | Holon → LayerGraph | Superproperty of the four bindings below; `remove_layer(holon, graph)` removes every binding from the holon to the graph, this one included (0.9.0) |
 | `cga:hasInterior` | Holon → graph | Associates interior named graph(s) |
 | `cga:hasBoundary` | Holon → graph | Associates boundary named graph(s) |
 | `cga:hasProjection` | Holon → graph | Associates projection named graph(s) |
@@ -75,7 +75,7 @@ A portal typed with a downstream subclass of `cga:SealedPortal` is blocked, and 
 | Property | Domain → Range | Description |
 |----------|---------------|-------------|
 | `cga:permitsType` | Holon → class | Stated in the holon's boundary; the class and its subclasses may enter the interior without a boundary shape that targets them |
-| `cga:untargetedTypeSeverity` | Holon → `sh:Severity` | Stated in the holon's boundary; the severity at which validation reports an interior node no boundary shape targets. Default `sh:Info`, and `sh:Violation` for injected nodes in a fail-closed traversal. Two values refuse validation with `ValueError` |
+| `cga:untargetedTypeSeverity` | Holon → `sh:Severity` | Stated in the holon's boundary; the severity at which validation reports an interior node no boundary shape targets. Default `sh:Info`, and `sh:Violation` for injected nodes in a fail-closed traversal. Two or more distinct values refuse validation with `ValueError`, and a value other than `sh:Violation`, `sh:Warning`, or `sh:Info` is read as `sh:Violation` |
 
 ### Portal (0.2.x, refined 0.4.2)
 

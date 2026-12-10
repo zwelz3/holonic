@@ -31,7 +31,8 @@ The following data reads differently:
   `cga:sourceHolon`, replace its query, seal it with `a cga:SealedPortal`,
   or declare a portal of its own. 0.8.x did not read `cga:isTraversable`,
   `cga:servesCapability`, or `rdfs:subClassOf` axioms for portals at all;
-  0.9.0 reads them from the declaring graphs only. This includes statements added by hand to
+  0.9.0 reads the first two from the declaring graphs only, and the axioms
+  as the bullet on `rdfs:subClassOf` below states. This includes statements added by hand to
   the boundary graph `add_portal` or `add_portal_template` wrote, when no
   layer writer or `register_layer` has bound that graph to the owner.
   A traversal can still write such a statement into a declaring graph, or
@@ -373,8 +374,8 @@ with `ValueError`.
 ### Traversal blocks a portal or template marked with a value other than `true`
 
 Traversal treats a portal or template as open with respect to
-`cga:isTraversable` only when no graph states a value of it, or every value
-is the `xsd:boolean` `true`, written `true` or `"1"^^xsd:boolean`. Any other
+`cga:isTraversable` only when no declaring graph states a value of it, or
+every value is the `xsd:boolean` `true`, written `true` or `"1"^^xsd:boolean`. Any other
 value blocks it: a plain literal such as `"false"` or `"true"`, a number
 such as `0` or `1`, a language-tagged literal, an ill-typed `xsd:boolean`
 such as `"TRUE"^^xsd:boolean` written with `update()`, an IRI, or a blank
@@ -583,12 +584,13 @@ each run instead of `add_portal()`, `traverse()`, and `remove_portal()`.
 ### The ontology's version and annotations change
 
 `cga.ttl` states `owl:versionInfo "0.9.0"`, where 0.8.x stated `"0.4.3"`,
-and a new `dcterms:modified`. From 0.9.0 the ontology's `owl:versionInfo`
+and a changed `dcterms:modified`. From 0.9.0 the ontology's `owl:versionInfo`
 is the package version (D-0.9.0-22). The `skos:definition` of
 `cga:BoundaryRole`, `cga:constructQuery`, and `cga:isTraversable` is
 reworded, and `cga:MembraneHealth`, `cga:interiorTripleCount`,
 `cga:lastIngestion`, `cga:mergeRationale`, `cga:splitRationale`, and
-`cga:splitTarget` gain a definition. A query that selects on
+`cga:splitTarget` gain a definition, and `cga:MembraneHealth` gains a
+label. A query that selects on
 `owl:versionInfo` or on definition text returns different rows.
 
 A persistent store keeps the `cga.ttl` an earlier version loaded until the
@@ -698,8 +700,8 @@ honored" describes.
 
 `remove_holon()` and the new `remove_layer()` remove the registry mirror of a
 portal or portal template that states its `cga:sourceHolon` in a deleted layer
-graph, unless one remaining graph other than the registry states what discovery
-reads for the mirror's kind. A remaining graph is one the call does not delete:
+graph, unless one remaining graph other than the registry, an interior, a
+projection, or a context states what discovery reads for the mirror's kind. A remaining graph is one the call does not delete:
 `remove_holon()` applies the rule once to all the layer graphs it deletes, so
 the order in which the holon bound them does not change the outcome. A
 template's mirror, which the registry types `cga:PortalTemplate`, is kept by the

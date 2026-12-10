@@ -106,8 +106,9 @@ ds = HolonicDataset(
 > bind, `add_portal` refuses the registry graph, writers refuse an IRI holding
 > `|`, `^`, or a backtick, a traversal activity also records its portal with
 > `prov:used`, and rdflib 7.4 is the lowest supported version. A persistent store keeps
-> the ontology and the shapes an earlier version loaded until the graph
-> `urn:holonic:ontology:cga`, or `urn:holonic:ontology:cga-shapes`, is deleted.
+> the ontology an earlier version loaded until the graph
+> `urn:holonic:ontology:cga` is deleted, and the shapes until
+> `urn:holonic:ontology:cga-shapes` is deleted.
 > Deleting the ontology graph also deletes any statement added to it, such as
 > a sealing `rdfs:subClassOf` axiom, so export those statements first.
 > From 0.9.0 holonic is licensed under Apache-2.0; earlier releases remain MIT.

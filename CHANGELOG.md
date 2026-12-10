@@ -240,12 +240,12 @@ on a clause listed under Known issues.
   before writing".
 - **The ontology's version and annotations change** (D-0.9.0-22).
   `cga.ttl` states `owl:versionInfo "0.9.0"`, where 0.8.x stated `"0.4.3"`,
-  and a new `dcterms:modified`; from 0.9.0 the ontology's version is the
+  and a changed `dcterms:modified`; from 0.9.0 the ontology's version is the
   package version. The `skos:definition` of `cga:BoundaryRole`,
   `cga:constructQuery`, and `cga:isTraversable` is reworded, and
   `cga:MembraneHealth`, `cga:interiorTripleCount`, `cga:lastIngestion`,
   `cga:mergeRationale`, `cga:splitRationale`, and `cga:splitTarget` gain a
-  definition. MIGRATION section: "The ontology's version and annotations
+  definition, and `cga:MembraneHealth` a label. MIGRATION section: "The ontology's version and annotations
   change".
 - **rdflib 7.4 is the lowest supported version** (`pyproject.toml`;
   holonic#128). The dependency was `rdflib>=7,<8`. The audit in holonic#128
@@ -270,10 +270,12 @@ on a clause listed under Known issues.
   without a Breaking entry. In 0.9.0, `ALL_PORTALS`, `COUNT_PORTALS`,
   `FIND_PORTALS_FROM`, `FIND_PORTALS_TO`, `FIND_PORTAL_DIRECT`,
   `GET_PORTAL_QUERY`, `WALK_OUTBOUND_PORTAL_NEIGHBORS_TEMPLATE`, and
-  `WALK_INBOUND_PORTAL_NEIGHBORS_TEMPLATE` take a `registry` binding and
-  return no rows without it. `FIND_PORTALS_FROM`, `FIND_PORTALS_TO`, and
-  `FIND_PORTAL_DIRECT` return the columns `served` and `portalIsBlank`, and
-  the first two hold a `#PAGE` placeholder. `RECORD_TRAVERSAL` takes the
+  `WALK_INBOUND_PORTAL_NEIGHBORS_TEMPLATE` take a `registry` binding.
+  Without it `COUNT_PORTALS` counts 0, `GET_PORTAL_QUERY` reads every graph,
+  and the others return no rows. `ALL_PORTALS`, `FIND_PORTALS_FROM`,
+  `FIND_PORTALS_TO`, and `FIND_PORTAL_DIRECT` return the column
+  `portalIsBlank`, the last three also return `served`, and
+  `FIND_PORTALS_FROM` and `FIND_PORTALS_TO` hold a `#PAGE` placeholder. `RECORD_TRAVERSAL` takes the
   format keys `association_iri` and `specification_iri`.
 
 - **A portal's statements are read only from the graphs that declare it**
@@ -293,7 +295,8 @@ on a clause listed under Known issues.
   blocks. Before, a statement in any graph counted: a `cga:sourceLayer
   cga:DatasetRole` triple in another holon's interior widened a portal to the
   whole dataset, a second `cga:sourceHolon` there redirected it, and a
-  `cga:constructQuery` there replaced its query when it sorted first. A
+  `cga:constructQuery` there replaced its query when the store returned it
+  first. A
   traversal can still deliver such a statement into a declaring graph, or
   make a graph a holon's boundary, because the layer bindings it reads are
   read from every graph (Known issues). An
@@ -328,8 +331,8 @@ on a clause listed under Known issues.
   `?this`, or calls a SHACL function the boundary declares.
 - **Traversal fails closed on a `cga:isTraversable` value other than
   `true`** (R4.5, R4.7, R9.24, D-0.9.0-13). A portal or template is open
-  with respect to `cga:isTraversable` only when no graph states a value of
-  it, or every value is the `xsd:boolean` `true` (`true` or
+  with respect to `cga:isTraversable` only when no declaring graph states a
+  value of it, or every value is the `xsd:boolean` `true` (`true` or
   `"1"^^xsd:boolean`). Any other value now blocks it, including a plain
   literal such as `"false"` or `"true"`, a number, a language-tagged
   literal, an ill-typed `xsd:boolean`, an IRI, and a blank node. 0.8.x did
@@ -536,7 +539,7 @@ on a clause listed under Known issues.
   capability, and `unscoped_portals_allowed` to the traversal of each hop.
 - **`PortalInfo.is_traversable`** ([#70](https://github.com/zwelz3/holonic/issues/70),
   R4.5). The field is `False` for a portal that `traverse_portal` refuses
-  because a graph types it `cga:SealedPortal` or marks it with a
+  because a graph that declares it types it `cga:SealedPortal` or marks it with a
   `cga:isTraversable` value other than `true`. `find_path(include_blocked=True)`, `find_portal`,
   `find_portals_from`, and `find_portals_to` set it, so a caller sees which
   hops of a discovered route are blocked. It is also `False` for a portal
@@ -550,8 +553,8 @@ on a clause listed under Known issues.
   count toward the ten. `find_path` without `include_blocked` reads
   `Q.PORTAL_CAPABILITIES`, `Q.ALL_PORTALS`, and one such SELECT over the
   portals it read, restricted to those serving `capability` when one is
-  given. That is three queries, where it read one without a `capability` and
-  two with one. It reads no blocked-portal query when none of the portals it
+  given. That is three queries, where 0.8.x read one,
+  `Q.ALL_PORTALS`. It reads no blocked-portal query when none of the portals it
   counts can be named, so two queries then. On a store of 400
   portals out of one hub, `find_path` takes about 200 ms where it took
   about 520 ms (D-0.9.0-9).
@@ -753,8 +756,8 @@ on a clause listed under Known issues.
   `add_portal` does the same for an IRI that any graph types
   `cga:PortalTemplate`; either declaration made the other resource a template,
   which removed a working portal from `find_path` and the portal count.
-  `traverse_template` raises `SealedPortalError` for a template that any graph
-  types `cga:SealedPortal` or marks `cga:isTraversable false`, as
+  `traverse_template` raises `SealedPortalError` for a template that a
+  declaring graph types `cga:SealedPortal` or marks `cga:isTraversable false`, as
   `traverse_portal` does for a portal, and raises `ValueError` for a template
   typed `cga:IconPortal`; it injected in each case. `cga:isTraversable` takes
   the domain `cga:TraversalSpecification` (was `cga:Portal`), and `cga.ttl`
