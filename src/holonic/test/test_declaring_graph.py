@@ -380,6 +380,24 @@ class TestTheDeclaringGraphsCombine:
         ds.traverse("urn:holon:s", "urn:holon:t", validate=False)
         assert delivered(ds) == {PUBLIC}
 
+    def test_a_sealed_type_in_another_bound_boundary_of_a_self_named_source_blocks(self, stores):
+        """The registry states nothing about ``r``; ``m``'s two bound boundaries split it."""
+        for graph in ("urn:g:a", "urn:g:b"):
+            stores.register_layer("urn:holon:m", graph, "boundary")
+        state_in(
+            stores,
+            "urn:g:a",
+            f"""<urn:portal:r> a cga:Portal ;
+                cga:sourceHolon <urn:holon:m> ;
+                cga:targetHolon <urn:holon:t> ;
+                cga:constructQuery "{COPY_ALL}" .""",
+        )
+        state_in(stores, "urn:g:b", "<urn:portal:r> a cga:SealedPortal .")
+
+        assert stores.find_path("urn:holon:m", "urn:holon:t") is None
+        with pytest.raises(SealedPortalError):
+            stores.traverse_portal("urn:portal:r")
+
 
 class TestAnotherHolonsBoundaryNamingItselfAsSource:
     """``m``'s bound boundary states ``p`` with ``m`` as its source; the registry names ``s``."""
@@ -409,7 +427,7 @@ class TestAnotherHolonsBoundaryNamingItselfAsSource:
 
 @pytest.mark.parametrize("role", ["interior", "projection", "context"])
 class TestABoundaryAlsoBoundAsADataLayer:
-    """``s``'s boundary is also bound as a data layer of ``m``, so it declares nothing."""
+    """A boundary also bound as a data layer declares nothing and makes no holon an owner."""
 
     def test_its_statements_are_not_read(self, stores, role):
         stores.register_layer("urn:holon:m", "urn:holon:s/boundary", role)
@@ -437,6 +455,46 @@ class TestABoundaryAlsoBoundAsADataLayer:
         assert stores.find_portal("urn:holon:s", "urn:holon:x") is None
         with pytest.raises(ValueError):
             stores.traverse_portal("urn:portal:boundary-only")
+
+    def test_it_does_not_make_its_holon_an_owner_for_traversal(self, stores, role):
+        """``urn:g:b1`` names ``m`` as ``r``'s source; ``m``'s other boundary has its query."""
+        stores.add_holon("urn:holon:k", "k")
+        stores.register_layer("urn:holon:m", "urn:g:b1", "boundary")
+        stores.register_layer("urn:holon:k", "urn:g:b1", role)
+        state_in(
+            stores,
+            "urn:g:b1",
+            "<urn:portal:r> cga:sourceHolon <urn:holon:m> ; cga:targetHolon <urn:holon:t> .",
+        )
+        state_in(
+            stores,
+            "urn:holon:m/boundary",
+            f"""<urn:portal:r> cga:constructQuery "{COPY_ALL}" ;
+                cga:sourceLayer cga:DatasetRole .""",
+        )
+
+        with pytest.raises(ValueError):
+            stores.traverse_portal("urn:portal:r", inject_into="urn:holon:t/interior")
+        assert delivered(stores) == set()
+
+    def test_it_does_not_make_its_holon_an_owner_for_discovery(self, stores, role):
+        """``urn:g:b1`` names ``m`` as ``r``'s source; ``m``'s other boundary states ``r``."""
+        for name in ("s2", "t2"):
+            stores.add_holon(f"urn:holon:{name}", name)
+        stores.add_holon("urn:holon:k", "k")
+        stores.register_layer("urn:holon:m", "urn:g:b1", "boundary")
+        stores.register_layer("urn:holon:k", "urn:g:b1", role)
+        state_in(stores, "urn:g:b1", "<urn:portal:r> cga:sourceHolon <urn:holon:m> .")
+        state_in(
+            stores,
+            "urn:holon:m/boundary",
+            f"""<urn:portal:r> a cga:Portal ;
+                cga:sourceHolon <urn:holon:s2> ;
+                cga:targetHolon <urn:holon:t2> ;
+                cga:constructQuery "{COPY_ALL}" .""",
+        )
+
+        assert stores.find_portals_from("urn:holon:s2") == []
 
 
 class TestTraversalOutputDeclaresNothing:
