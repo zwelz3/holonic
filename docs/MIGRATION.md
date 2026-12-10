@@ -622,10 +622,16 @@ SELECT DISTINCT ?resource WHERE {
 }
 ```
 
-The complete check computes the RDFS closure of the union of the store's
+The following check computes the RDFS closure of the union of the store's
 graphs and returns each resource that the closure types both `cga:Portal` and
-`cga:PortalTemplate`. It needs owlrl, which the `entailment` extra installs,
-and it holds a copy of every graph in memory. For a `HolonicDataset` `ds`:
+`cga:PortalTemplate`. It also returns the cases named above as missed by
+the query. It computes RDFS entailment only, so it does not follow OWL
+axioms such as `owl:equivalentClass` or `owl:sameAs`: a template typed with
+a class that a graph states equivalent to `cga:Portal`, or a template stated
+`owl:sameAs` a portal, is not returned. Those cases need an OWL reasoner, as
+named at the start of this section. The check needs owlrl, which the
+`entailment` extra installs, and it holds a copy of every graph in memory.
+For a `HolonicDataset` `ds`:
 
 ```python
 import owlrl

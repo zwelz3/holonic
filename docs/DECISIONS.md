@@ -1813,7 +1813,7 @@ Specified in R3.7.
 
 ### D-0.9.0-22 -- The ontology's version follows the package version
 
-**Context.** The ontology header of `cga.ttl` states `owl:versionInfo` and `dcterms:modified`, and the header comments of `cga.ttl` and `cga-shapes.ttl` name a version. Earlier releases set these values inconsistently. 0.3.0 and 0.4.3 set them to the release. 0.4.0 and 0.4.2 changed `cga.ttl`, and 0.7.0 changed `cga-shapes.ttl`, without changing them, so 0.5.0 to 0.8.0 shipped files that named 0.4.3. 0.9.0 changes both files (holonic#128). The maintainer stated the rule below in holonic#139, comment 7599991159.
+**Context.** The ontology header of `cga.ttl` states `owl:versionInfo` and `dcterms:modified`, and the header comments of `cga.ttl` and `cga-shapes.ttl` name a version. Earlier releases set these values inconsistently. At the tag `v0.3.0`, `cga.ttl` states `owl:versionInfo "0.3.0"` and no `dcterms:modified`, and both header comments say v0.3.0. 0.4.0 changed `cga.ttl`, and 0.4.2 changed both files, and each left all three values at 0.3.0. 0.4.3 changed both files and replaced the stale values: `owl:versionInfo "0.4.3"`, `dcterms:modified "2026-04-22"`, and v0.4.3 in both header comments. The repository has no `v0.4.3` tag; 0.4.3 and 0.5.0 reached it together in commit `050a5c3`. 0.7.0 changed both files without updating the values, and its change to `cga.ttl` (commit `9fe76d6`) rewrote 33 annotation triples. No release from 0.5.0 to 0.8.0 updated the values, so each shipped files that named 0.4.3. 0.9.0 changes both files (holonic#128). The maintainer stated the rule below in holonic#139, comment 7599991159.
 
 **Decision.**
 
@@ -1822,7 +1822,7 @@ Specified in R3.7.
 
 **Alternatives considered.** (a) Set the values to the last release that changed the ontology, as 0.4.3 did. Not adopted, because the maintainer's rule ties them to the package version. (b) Leave the values as they were. Not adopted, because the files would go on naming a release whose ontology they do not hold.
 
-**Rationale.** `_load_ontology` keeps an ontology graph that a store already holds, so a persistent store keeps the ontology of the release that loaded it. When the version follows the package version, the `owl:versionInfo` that a store's `urn:holonic:ontology:cga` graph states names that release, and the upgrade steps in `docs/MIGRATION.md` can be matched against it.
+**Rationale.** Comment 7599991159 states the rule and gives no reason for it. The following reason is the author's of this entry, not the maintainer's. `_load_ontology` keeps an ontology graph that a store already holds, so a persistent store keeps the ontology of the release that loaded it. When the version follows the package version, the `owl:versionInfo` that a store's `urn:holonic:ontology:cga` graph states names that release, and the upgrade steps in `docs/MIGRATION.md` can be matched against it.
 
 **Implications.**
 

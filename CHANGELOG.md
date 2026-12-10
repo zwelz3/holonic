@@ -1143,10 +1143,16 @@ on a clause listed under Known issues.
   `find_portals_from` and `find_portals_to` still list the portal, with
   `is_traversable` false. A holon added later under the same IRI has the
   portal as its own. `remove_portal` raises `ValueError` for the portal's
-  IRI, so only a store-level delete removes it. This departs from R9.20,
-  which requires the cascade to every portal named by an IRI where the
-  holon is source or target. #87, in the 0.10.0 milestone, proposes
-  removing such a portal by a graph pattern keyed on the holon.
+  IRI. After `remove_holon`, `HolonicDataset.update` with the update in
+  [#87, comment 7600684922](https://github.com/zwelz3/holonic/issues/87#issuecomment-7600684922),
+  with the removed holon's IRI in place of `<holon>` and
+  `PREFIX cga: <urn:holonic:ontology:>` declared, removes the portal's
+  triples from every graph. It also removes the triples of every other IRI
+  that a graph states with that holon as `cga:sourceHolon` or
+  `cga:targetHolon`. This departs from R9.20, which requires the cascade to
+  every portal named by an IRI where the holon is source or target. #87, in
+  the 0.10.0 milestone, proposes that `remove_holon` remove such a portal by
+  that graph pattern.
 - **Defects tracked for a later release.** Each is an open issue:
   - `MembraneResult.conforms` is true when a node shape declared at
     `sh:Info` has a property shape that reports a Violation, though health
