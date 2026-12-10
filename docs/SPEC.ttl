@@ -1125,13 +1125,15 @@ spec:R9.27 a specl:Requirement ;
 spec:R9.28 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
     dct:title "`traverse()` MUST accept `fail_on_breach: bool = False`" ;
-    dct:description "`traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST roll back injected triples and raise `MembraneBreachError`. Rollback restores a pre-injection snapshot of the target interior." ;
+    dct:description "`traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST raise `MembraneBreachError`. When True and membrane validation fails or raises, `KeyboardInterrupt` included, the projection MUST NOT be written and the target interior MUST be unchanged. `traverse_template()` MUST do the same." ;
     prov:wasDerivedFrom spec:source-dcc526b3 ;
     specl:sourceLine "701"^^xsd:integer ;
     specl:priority "MUST" ;
     specl:implementationStatus "verified" ;
     specl:constrains spec:component-040f5fe0 ;
-    specl:acceptanceCriterion "Given a traversal that produces COMPROMISED validation, when `fail_on_breach=True`, then `MembraneBreachError` is raised and the target interior is unchanged. Injected nodes of a type no shape targets compromise the membrane (R3.7)." ;
+    specl:constrains spec:component-c7339055 ;
+    specl:constrains spec:component-08714979 ;
+    specl:acceptanceCriterion "Given a traversal that produces COMPROMISED validation, when `fail_on_breach=True`, then `MembraneBreachError` is raised and the target interior is unchanged. Injected nodes of a type no shape targets compromise the membrane (R3.7). Given a target boundary whose shape's targets cannot be evaluated, when `traverse()` or `traverse_template()` is called with `fail_on_breach=True`, then the target interior is unchanged; when validation raises any other exception, `KeyboardInterrupt` included, then the target interior is unchanged. Given a projection that carries blank nodes, and a target interior that already holds an equal blank-node subgraph, when validation returns COMPROMISED or raises under `fail_on_breach=True`, then the target interior is unchanged." ;
     specl:verifiedBy spec:test-f9074661 .
 
 spec:R9.29 a specl:Requirement ;
@@ -1365,7 +1367,7 @@ spec:R9.45 a specl:Requirement ;
     specl:verifiedBy spec:test-0323bbaf ;
     specl:verifiedBy spec:test-11895708 ;
     specl:verifiedBy spec:test-64ad25e9 ;
-    specl:verifiedBy spec:test-1d19724b .
+    specl:verifiedBy spec:test-1d5a5caa .
 
 spec:R9.46 a specl:Requirement ;
     specl:partOf <https://zwelz3.github.io/holonic/spec.ttl> ;
@@ -1381,7 +1383,7 @@ spec:R9.46 a specl:Requirement ;
     specl:verifiedBy spec:test-018a19cc ;
     specl:verifiedBy spec:test-a96c1f1e ;
     specl:verifiedBy spec:test-952c5230 ;
-    specl:verifiedBy spec:test-1d19724b ;
+    specl:verifiedBy spec:test-1d5a5caa ;
     specl:verifiedBy spec:test-2656b48e .
 
 spec:US1 a specl:UserStory ;
@@ -1741,6 +1743,9 @@ spec:component-07cee919 a specl:Component ;
 
 spec:component-0828f80f a specl:Component ;
     dct:identifier "holonic/sparql.py (HOLON_BINDS_LAYER_GRAPH)" .
+
+spec:component-08714979 a specl:Component ;
+    dct:identifier "holonic/_traversal.py (_deliver)" .
 
 spec:component-0878f2d1 a specl:Component ;
     dct:identifier "HolonicDataset.find_portal_templates" .
@@ -2237,8 +2242,8 @@ spec:test-1bb71f62 a specl:Test ;
 spec:test-1c853549 a specl:Test ;
     dct:identifier "src/holonic/test/test_deprecation_and_dispatch.py::test_graphbackend_removed_from_holonic, test_graphbackend_removed_from_backends_protocol, test_registry_graph_kwarg_removed, test_registry_graph_property_removed" .
 
-spec:test-1d19724b a specl:Test ;
-    dct:identifier "src/holonic/test/test_register_layer.py::TestDatasetGraphsAreNeverLayers" .
+spec:test-1d5a5caa a specl:Test ;
+    dct:identifier "src/holonic/test/test_register_layer.py::TestRegisterAndRemoveLayerRefuseDatasetGraphs" .
 
 spec:test-20553f1e a specl:Test ;
     dct:identifier "src/holonic/test/test_portal.py::TestCapabilityDeclarations::test_a_portal_typed_only_portal_has_no_portal_type" .

@@ -12,7 +12,7 @@ Expected:  ALL tests FAIL
 """
 
 import pytest
-from rdflib import URIRef
+from rdflib import RDF, Graph, URIRef
 
 from holonic import (
     HolonicDataset,
@@ -440,6 +440,20 @@ class TestPortalConstructScope:
 
 
 class TestFailClosedTraversal:
+    _RAISING_SHAPE = (
+        "<urn:shapes:S> a sh:NodeShape ; sh:target [ <urn:p> 1 ] ;"
+        " sh:property [ sh:path <urn:p> ; sh:minCount 1 ] ."
+    )
+    _BREACHED_SHAPE = (
+        "<urn:shapes:T> a sh:NodeShape ; sh:targetClass <urn:T> ;"
+        " sh:property [ sh:path <urn:r> ; sh:minCount 1 ; sh:severity sh:Violation ] ."
+    )
+
+    _SHARED_GRAPH_SHAPE = (
+        "<urn:shapes:T> a sh:NodeShape ; sh:targetClass <urn:T> ;"
+        " sh:property [ sh:path <urn:r> ; sh:minCount 1 ] ."
+    )
+
     def test_traverse_accepts_fail_on_breach(self, ds_with_holons):
         import inspect
 
@@ -567,6 +581,286 @@ class TestFailClosedTraversal:
             "Concurrently-added triple must survive a delta rollback "
             "(a whole-graph put_graph rollback would clobber it)."
         )
+
+    @staticmethod
+    def _setup_traversal_whose_validation_raises(ds):
+        """Target boundary holds a shape whose ``sh:target`` has no type (holonic#101)."""
+        ds.add_holon("urn:holon:src", "Src")
+        ds.add_interior("urn:holon:src", "<urn:thing:1> a <urn:T> ; <urn:p> 1 .")
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", "<urn:existing> <urn:p> 2 .")
+        ds.add_boundary(
+            "urn:holon:tgt",
+            "<urn:shapes:S> a sh:NodeShape ; sh:target [ <urn:p> 1 ] ;"
+            " sh:property [ sh:path <urn:p> ; sh:minCount 1 ] .",
+        )
+        ds.add_portal(
+            "urn:portal:all",
+            "urn:holon:src",
+            "urn:holon:tgt",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+        ds.add_portal_template(
+            "urn:template:all",
+            "urn:holon:src",
+            "urn:holon:src",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+
+    @pytest.mark.parametrize("by", ["portal", "template"])
+    def test_fail_on_breach_rolls_back_when_validation_raises(self, ds, by):
+        from holonic import ShapeTargetError
+
+        self._setup_traversal_whose_validation_raises(ds)
+        before = self.backend_nt(ds, "urn:holon:tgt/interior")
+        with pytest.raises(ShapeTargetError):
+            if by == "portal":
+                ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+            else:
+                ds.traverse_template("urn:template:all", "urn:holon:tgt", fail_on_breach=True)
+        assert self.backend_nt(ds, "urn:holon:tgt/interior") == before
+
+    def test_fail_on_breach_rolls_back_when_validation_raises_any_error(self, ds, monkeypatch):
+        self._setup_traversal_whose_validation_raises(ds)
+        before = self.backend_nt(ds, "urn:holon:tgt/interior")
+
+        def raise_runtime_error(*args, **kwargs):
+            raise RuntimeError("validation failed to run")
+
+        monkeypatch.setattr(ds._membrane, "validate_membrane", raise_runtime_error)
+        with pytest.raises(RuntimeError, match="validation failed to run"):
+            ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+        assert self.backend_nt(ds, "urn:holon:tgt/interior") == before
+
+    def test_fail_on_breach_rolls_back_when_validation_is_interrupted(self, ds, monkeypatch):
+        self._setup_traversal_whose_validation_raises(ds)
+        before = self.backend_nt(ds, "urn:holon:tgt/interior")
+
+        def interrupt(*args, **kwargs):
+            raise KeyboardInterrupt
+
+        monkeypatch.setattr(ds._membrane, "validate_membrane", interrupt)
+        with pytest.raises(KeyboardInterrupt):
+            ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+        assert self.backend_nt(ds, "urn:holon:tgt/interior") == before
+
+    @classmethod
+    def _setup_blank_node_traversal(cls, ds, path, target_interior):
+        """Source projects ``<urn:thing:1>`` with a blank-node value (holonic#118).
+
+        ``path`` is ``"raise"`` for a boundary whose targets cannot be
+        evaluated and ``"breach"`` for one the projection violates.
+        """
+        ds.add_holon("urn:holon:src", "Src")
+        ds.add_interior("urn:holon:src", "<urn:thing:1> a <urn:T> ; <urn:q> [ <urn:p> 1 ] .")
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", target_interior)
+        ds.add_boundary(
+            "urn:holon:tgt", cls._RAISING_SHAPE if path == "raise" else cls._BREACHED_SHAPE
+        )
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        ds.add_portal("urn:portal:all", "urn:holon:src", "urn:holon:tgt", query)
+        ds.add_portal_template("urn:template:all", "urn:holon:src", "urn:holon:src", query)
+
+    @pytest.mark.parametrize(
+        "target_interior",
+        [
+            "<urn:existing> <urn:p> 2 .",
+            "<urn:existing> <urn:p> 2 . <urn:thing:1> <urn:q> [ <urn:p> 1 ] .",
+        ],
+        ids=["ground", "holding-an-equal-blank-node-subgraph"],
+    )
+    @pytest.mark.parametrize("by", ["portal", "template"])
+    @pytest.mark.parametrize("path", ["raise", "breach"])
+    def test_fail_on_breach_writes_no_blank_node_triple_when_validation_fails(
+        self, ds, path, by, target_interior
+    ):
+        from holonic import ShapeTargetError
+
+        self._setup_blank_node_traversal(ds, path, target_interior)
+        before = self.backend_nt(ds, "urn:holon:tgt/interior")
+        expected = ShapeTargetError if path == "raise" else MembraneBreachError
+        with pytest.raises(expected):
+            if by == "portal":
+                ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+            else:
+                ds.traverse_template("urn:template:all", "urn:holon:tgt", fail_on_breach=True)
+        assert self.backend_nt(ds, "urn:holon:tgt/interior") == before
+
+    def test_on_validation_hooks_see_the_interior_before_the_write(self, ds):
+        self._setup_blank_node_traversal(ds, "breach", "<urn:existing> <urn:p> 2 .")
+        ds.backend.update(
+            "PREFIX sh: <http://www.w3.org/ns/shacl#> "
+            "DELETE { GRAPH <urn:holon:tgt/boundary> { ?prop sh:path <urn:r> } } "
+            "INSERT { GRAPH <urn:holon:tgt/boundary> { ?prop sh:path <urn:q> } } "
+            "WHERE { GRAPH <urn:holon:tgt/boundary> { ?prop sh:path <urn:r> } }"
+        )
+        seen = []
+        ds.on_validation(
+            lambda holon, result: seen.append(len(ds.backend.get_graph("urn:holon:tgt/interior")))
+        )
+
+        ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+
+        assert seen == [1]
+        assert len(ds.backend.get_graph("urn:holon:tgt/interior")) == 4
+
+    @classmethod
+    def _setup_shared_interior_and_boundary(cls, ds, permits, projected):
+        """Target binds ``urn:g:tgt`` as its interior and its boundary (D-0.9.0-11)."""
+        ds.add_holon("urn:holon:src", "Src")
+        ds.add_interior("urn:holon:src", projected)
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", "", graph_iri="urn:g:tgt")
+        ds.add_boundary("urn:holon:tgt", cls._SHARED_GRAPH_SHAPE + permits, graph_iri="urn:g:tgt")
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        ds.add_portal("urn:portal:all", "urn:holon:src", "urn:holon:tgt", query)
+        ds.add_portal_template("urn:template:all", "urn:holon:src", "urn:holon:src", query)
+
+    @staticmethod
+    def _traverse_by(ds, by):
+        if by == "portal":
+            return ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+        return ds.traverse_template("urn:template:all", "urn:holon:tgt", fail_on_breach=True)
+
+    @pytest.mark.parametrize("by", ["portal", "template"])
+    def test_a_projected_shape_joins_a_boundary_that_is_also_the_receiving_interior(self, ds, by):
+        self._setup_shared_interior_and_boundary(
+            ds,
+            permits=(
+                " <urn:holon:tgt> <urn:holonic:ontology:permitsType>"
+                " <urn:U>, sh:NodeShape, sh:PropertyShape ."
+            ),
+            projected=(
+                "<urn:x> a <urn:U> . <urn:shapes:U> a sh:NodeShape ; sh:targetClass <urn:U> ;"
+                " sh:property [ sh:path <urn:r> ; sh:minCount 1 ] ."
+            ),
+        )
+        before = self.backend_nt(ds, "urn:g:tgt")
+        with pytest.raises(MembraneBreachError):
+            self._traverse_by(ds, by)
+        assert self.backend_nt(ds, "urn:g:tgt") == before
+
+    @pytest.mark.parametrize("by", ["portal", "template"])
+    def test_a_projected_permit_joins_a_boundary_that_is_also_the_receiving_interior(self, ds, by):
+        self._setup_shared_interior_and_boundary(
+            ds,
+            permits="",
+            projected=(
+                "<urn:x> a <urn:V> . <urn:holon:tgt> <urn:holonic:ontology:permitsType> <urn:V> ."
+            ),
+        )
+        _, result = self._traverse_by(ds, by)
+        assert result.health != MembraneHealth.COMPROMISED
+        assert (URIRef("urn:x"), RDF.type, URIRef("urn:V")) in ds.backend.get_graph("urn:g:tgt")
+        assert ds.validate_membrane("urn:holon:tgt").health == result.health
+
+    @pytest.mark.parametrize("given", ["pending", "pending_graph"])
+    def test_validate_membrane_takes_pending_and_its_graph_together(self, ds, given):
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        kwargs = {"pending": Graph()} if given == "pending" else {"pending_graph": "urn:g:tgt"}
+        with pytest.raises(ValueError, match="together"):
+            ds._membrane.validate_membrane("urn:holon:tgt", **kwargs)
+
+    def test_validate_membrane_refuses_pending_for_a_graph_the_holon_does_not_bind(self, ds):
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", "")
+        ds.add_boundary("urn:holon:tgt", self._BREACHED_SHAPE)
+        pending = Graph()
+        pending.add((URIRef("urn:x"), RDF.type, URIRef("urn:T")))
+        with pytest.raises(ValueError, match="neither an interior nor a boundary"):
+            ds._membrane.validate_membrane(
+                "urn:holon:tgt", pending=pending, pending_graph="urn:g:unrelated"
+            )
+
+    @pytest.mark.parametrize("by", ["portal", "template"])
+    def test_a_projected_permit_into_an_interior_that_is_not_a_boundary_exempts_nothing(
+        self, ds, by
+    ):
+        ds.add_holon("urn:holon:src", "Src")
+        ds.add_interior(
+            "urn:holon:src",
+            "<urn:x> a <urn:V> . <urn:holon:tgt> <urn:holonic:ontology:permitsType> <urn:V> .",
+        )
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", "", graph_iri="urn:g:tgt")
+        ds.add_boundary("urn:holon:tgt", self._SHARED_GRAPH_SHAPE)
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        ds.add_portal("urn:portal:all", "urn:holon:src", "urn:holon:tgt", query)
+        ds.add_portal_template("urn:template:all", "urn:holon:src", "urn:holon:src", query)
+        before = self.backend_nt(ds, "urn:g:tgt")
+        with pytest.raises(MembraneBreachError):
+            self._traverse_by(ds, by)
+        assert self.backend_nt(ds, "urn:g:tgt") == before
+
+    def test_fail_on_breach_validates_the_projection_with_the_interior_it_joins(self, ds):
+        ds.add_holon("urn:holon:src", "Src")
+        ds.add_interior("urn:holon:src", "<urn:x> <urn:ref> <urn:e> .")
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", "<urn:e> <urn:ok> true .")
+        ds.add_boundary(
+            "urn:holon:tgt",
+            "<urn:shapes:Ref> a sh:NodeShape ; sh:targetSubjectsOf <urn:ref> ;"
+            " sh:property [ sh:path ( <urn:ref> <urn:ok> ) ; sh:minCount 1 ] .",
+        )
+        ds.add_portal(
+            "urn:portal:all",
+            "urn:holon:src",
+            "urn:holon:tgt",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+
+        _, result = ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+
+        assert result.health == MembraneHealth.INTACT
+        assert len(ds.backend.get_graph("urn:holon:tgt/interior")) == 2
+
+    def test_fail_on_breach_checks_only_nodes_the_projection_adds_for_targeting(self, ds):
+        ds.add_holon("urn:holon:src", "Src")
+        ds.add_interior("urn:holon:src", "<urn:old> a <urn:U> .")
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", "<urn:old> a <urn:U> .")
+        ds.add_boundary("urn:holon:tgt", self._BREACHED_SHAPE)
+        ds.add_portal(
+            "urn:portal:all",
+            "urn:holon:src",
+            "urn:holon:tgt",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+
+        _, result = ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+
+        assert result.untargeted == []
+        assert result.health == MembraneHealth.INTACT
+
+    def test_fail_on_breach_refreshes_eager_metadata_after_the_write(self):
+        from holonic import HolonicDataset, RdflibBackend
+
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        ds.add_holon("urn:holon:src", "Src")
+        ds.add_interior("urn:holon:src", "<urn:x> <urn:p> 1 . <urn:y> <urn:p> 2 .")
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", "<urn:existing> <urn:p> 3 .")
+        ds.add_boundary("urn:holon:tgt", self._BREACHED_SHAPE)
+        ds.add_portal(
+            "urn:portal:all",
+            "urn:holon:src",
+            "urn:holon:tgt",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+
+        ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+
+        assert ds.get_graph_metadata("urn:holon:tgt/interior").triple_count == 3
+
+    def test_a_raise_without_fail_on_breach_keeps_the_injection(self, ds):
+        from holonic import ShapeTargetError
+
+        self._setup_traversal_whose_validation_raises(ds)
+        with pytest.raises(ShapeTargetError):
+            ds.traverse("urn:holon:src", "urn:holon:tgt")
+        interior = ds.backend.get_graph("urn:holon:tgt/interior")
+        assert any(s == URIRef("urn:thing:1") for s, _, _ in interior)
 
     def test_breach_does_not_poison_noop_cache(self, ds):
         # E2: a rolled-back breach must NOT persist the projection hash, so a

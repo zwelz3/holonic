@@ -1076,6 +1076,8 @@ case — get the correct behavior without changes.
 
 **Alternatives considered.** (a) SPARQL UPDATE transactions (backend-specific, Fuseki only). (b) Per-triple removal with overlap detection (complex, error-prone). Snapshot is simpler and backend-neutral.
 
+**Amended by D-0.9.0-18:** A `fail_on_breach=True` traversal no longer writes before it validates, so it neither restores a snapshot nor removes a delta.
+
 ### D-0.6.0-2 -- pydantic removed from hard dependencies
 
 **Context.** pydantic was listed in `dependencies` but imported nowhere in the codebase. It adds ~5MB of compiled extensions for users who only need the core library.
@@ -1280,6 +1282,8 @@ Specified in R4.7 and R5.5, with R4.6 and R9.34 amended.
 **Amended by D-0.9.0-10:** `traverse_template` and `traverse_portal` run the smallest CONSTRUCT query a specification states, not the first the store returns.
 
 **Amended by D-0.9.0-12:** The activity keeps both `prov:used` values (holonic#75). The specification is the `prov:used` value that the activity's `prov:qualifiedAssociation` names with `prov:hadPlan`, and the source holon is the one its target `prov:wasDerivedFrom`. `docs/source/api.md` gives the query that applies both rules, and `MIGRATION.md` gives one pattern for each rule and refers to `api.md` for the query.
+
+**Amended by D-0.9.0-18:** With `fail_on_breach=True` the shared steps run in the order hash comparison, layer registration, validation, injection, with no rollback.
 
 ### D-0.9.0-6 -- `remove_holon` keeps a layer graph only for a registered holon
 
@@ -1608,6 +1612,8 @@ Specified in R3.4, R3.7, and R3.8.
 - `cga-shapes.ttl` declares the `cga` prefix with `sh:declare` on `<urn:holonic:ontology:cga-shapes>`, and `cga:ArchivedHolonShape`'s target and the `sh:sparql` constraints of the cross-holon and pipeline shapes name it with `sh:prefixes`. Without the declaration the target raises `ShapeTargetError` and the constraints raise an unknown-prefix error when the file is a boundary, because the data graph membrane validation builds does not bind `cga`.
 - `find_untargeted` and `target_focus_nodes`, like `pyshacl.validate`, add pyshacl's two system triples (`owl:Class rdfs:subClassOf rdfs:Class` and `owl:DatatypeProperty rdfs:subClassOf rdf:Property`) to the shapes graph they are given.
 
+**Amended by D-0.9.0-18:** With `fail_on_breach=True`, a traversal whose validation reports a breach or raises, `ShapeTargetError` included, writes nothing to the target interior, so there is no injection to roll back or to keep.
+
 ### D-0.9.0-15 -- `register_layer` binds a graph the store already holds
 
 **Context.** The layer writers `add_interior`, `add_boundary`, `add_projection`, and `add_context` take Turtle text, parse it into the layer graph with `parse_into`, and register the graph. Weft builds version holons whose interior and projection graphs hold tens of thousands of triples as rdflib graphs (zwelz3/weft#101). Serializing such a graph to Turtle for a layer writer to parse again cost about 8 seconds on Weft's F Prime model. Weft writes the graph with `backend.put_graph` instead and then calls a layer writer with empty Turtle and the graph's IRI. That depends on the layer writer adding to the graph rather than replacing it. The store protocol states that `parse_into` appends, but no record or docstring states what a layer writer does with a graph that already holds triples. D-0.9.0-6 and D-0.9.0-11 share a context graph with the same idiom, `add_context("urn:holon:peer", "", graph_iri=...)`.
@@ -1660,3 +1666,31 @@ Specified in R9.45 and R9.46.
 
 - `add_boundary(h, "", graph_iri=registry_iri)` followed by `remove_holon(h)` still deletes the registry, as on 0.8.0. holonic#112 tracks it.
 - `remove_layer` cannot remove a layer writer's binding to one of these graphs. `HolonicDataset.update` can delete the binding triples.
+
+### D-0.9.0-18 -- A fail-closed traversal validates the projection before it writes it
+
+Amends D-0.6.0-1, D-0.9.0-5, and D-0.9.0-14, and replaces the delta rollback of C2 (0.8.0, `docs/MIGRATION.md`) for these paths.
+
+**Context.** `traverse` and `traverse_template` with `fail_on_breach=True` wrote the projection into the target interior with `post_graph`, validated the target's membrane, and on a breach removed the triples they had added. Since 0.8.0 (C2 in `docs/MIGRATION.md`) the removal was a `DELETE DATA` of the delta between the projection and the interior read before the write, so that a concurrent writer's triples survive it. `DELETE DATA` cannot name a blank node already in the store, so every injected triple that contains a blank node stayed after a breach (holonic#118). When validation raised instead of reporting, for example `ShapeTargetError`, the injected triples stayed as well (holonic#101). `MembraneValidator.validate_membrane` builds its data graph in Python as the union of the holon's interior graphs, so the projection can join that union without being written.
+
+**Decision.**
+
+- For `traverse` and `traverse_template` with `fail_on_breach=True`, validating the projection before writing it replaces the delta rollback of C2. When membrane validation fails or raises, `KeyboardInterrupt` included, the projection is not written and the target interior is unchanged.
+- With `fail_on_breach=True`, `_deliver` reads the target interior, computes the delta that the untargeted-type check of D-0.9.0-2 reads, and passes the projection to `MembraneValidator.validate_membrane` as `pending`, with the target interior as `pending_graph`. Validation adds `pending` to the data graph, and also to the shapes graph when `pending_graph` is a boundary graph of the target as well as an interior (D-0.9.0-11 allows one graph in both roles), so the result is the one validation after the write would give. Validation writes nothing to the store. `_deliver` writes the projection with `post_graph`, and refreshes the interior's metadata when `metadata_updates="eager"`, only when validation returns a health other than COMPROMISED.
+- The `on_validation` hooks run inside validation, so with `fail_on_breach=True` they now run before the projection is written. The `MembraneResult` they receive describes the interior with the projection, as before. The `on_traversal` hooks still run after the write.
+- With `fail_on_breach=False`, `_deliver` writes the projection before it validates, as before, and keeps it whatever validation reports or raises.
+- `_rollback_injection` is removed, because no path writes a projection that it later removes. `rollback_traversal` (R9.34) is unchanged.
+- The registration of `<target>/interior` and the projection hash are written as before: the registration before validation, which holonic#113 tracks, and the hash only after validation passes (E2). A refused traversal into a target with no registered interior therefore writes three registry triples, `<target> cga:hasInterior <target/interior>`, `<target/interior> a cga:HolonicGraph`, and `<target/interior> cga:graphRole cga:InteriorRole`, and nothing to `<target/interior>`.
+- With `fail_on_breach=True` the steps D-0.9.0-5 lists run in the order hash comparison, layer registration, validation, injection, with no rollback.
+
+Specified in R9.28.
+
+**Alternatives considered.** (a) Keep the delta rollback of C2 and apply it on a raise as on a breach, as #115 first did. Rejected because it keeps every injected triple that contains a blank node: SPARQL Update cannot name a stored blank node, and the Fuseki backend's `post_graph` stores fresh blank nodes, so the rollback cannot delete them by identity. (b) Keep (a) and state the limit in R9.28, the CHANGELOG, and Known issues, as #115 did at `9ec3a82`. Rejected because the requirement would then state that a fail-closed traversal leaves data in the target that its membrane rejected, which contradicts rule 3 of `AGENTS.md`. (c) Delete the injected blank-node triples by pattern, with the blank nodes as variables. Rejected because the pattern also matches a structurally equal subgraph that the interior held before the call or that another writer added during it. (d) Restore a snapshot of the interior with `put_graph`, as D-0.6.0-1 decided. Rejected for the reason C2 replaced it: the whole-graph write removes a concurrent writer's triples. (e) Skolemize the projection's blank nodes before writing it, so that the delta rollback can name them. Rejected because it changes the triples a traversal writes, which rule 4 of `AGENTS.md` treats as a migration. (f) Add `pending` to the data graph only. Rejected because, when the receiving interior is also a boundary graph of the target, a projected shape or `cga:permitsType` would not take part in the validation that decides the write and would take part in every validation after it: a traversal could write a projection that leaves the target COMPROMISED, or be refused for one that validation after the write accepts.
+
+**Rationale.** A write that does not happen needs no undo. Validation already builds the interior's union in memory, so the projection joins it there without a write, and the outcome no longer depends on whether the store can name what was written.
+
+**Implications.**
+
+- A `fail_on_breach=True` call no longer needs exclusive access to the target interior for a projection that carries blank nodes, which `docs/MIGRATION.md` required for C2. A triple another writer adds to the target interior between validation's read and the write is not validated together with the projection.
+- A hook registered with `on_validation` that reads the target interior during a `fail_on_breach=True` traversal sees the interior without the projection. CHANGELOG lists this under Breaking.
+- On a breach or a raise the target interior's metadata is not refreshed, because the interior did not change.
