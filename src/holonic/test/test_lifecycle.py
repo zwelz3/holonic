@@ -16,6 +16,7 @@ from rdflib import BNode, Graph, URIRef
 
 from holonic import HolonicDataset, RdflibBackend
 from holonic import sparql as Q
+from holonic._metadata import _inventory_iri
 from holonic.backends._bindings import substitute_bindings
 
 # ══════════════════════════════════════════════════════════════
@@ -1602,6 +1603,179 @@ class TestRemoveLayer:
 
         assert ds.get_holon("urn:holon:h").interior_graphs == []
         assert ds.backend.graph_exists("urn:graph:g3")
+
+
+RDF_TYPE = "http://www.w3.org/1999/02/22-rdf-syntax-ns#type"
+GRAPH_OWN_PREDICATES = {
+    f"{CGA}graphRole",
+    f"{CGA}tripleCount",
+    f"{CGA}lastModified",
+    f"{CGA}refreshedAt",
+}
+
+
+def without_graph_typing_and_metadata(pairs):
+    """Return ``pairs`` without the ``(predicate, object)`` pairs that describe a graph."""
+    return {
+        (p, o)
+        for p, o in pairs
+        if p not in GRAPH_OWN_PREDICATES and (p, o) != (RDF_TYPE, f"{CGA}HolonicGraph")
+    }
+
+
+REMOVE_C_WITH_LAYER_GRAPH = {
+    "remove_layer": lambda ds, graph_iri: ds.remove_layer("urn:holon:c", graph_iri),
+    "remove_holon": lambda ds, graph_iri: ds.remove_holon("urn:holon:c"),
+}
+
+
+class TestADeletedLayerGraphLosesOnlyItsOwnRegistryTriples:
+    """Releasing a graph keeps what its IRI also names in the registry (holonic#128, item 4).
+
+    A deleted layer graph loses its typing (``rdf:type`` ``cga:HolonicGraph``
+    and its ``cga:graphRole`` values), its metadata, and
+    its ``cga:ClassInstanceCount`` records. Every other registry triple whose
+    subject is the graph's IRI stays: the IRI can also name a holon or a
+    portal.
+    """
+
+    def test_an_interior_named_by_the_holons_iri_leaves_the_holon_registered(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_boundary("urn:holon:a", "")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:holon:a")
+        expected = without_graph_typing_and_metadata(registry_triples_about(ds, "urn:holon:a"))
+        expected.discard((f"{CGA}hasInterior", "urn:holon:a"))
+
+        assert ds.remove_layer("urn:holon:a", "urn:holon:a") is True
+
+        assert not ds.backend.graph_exists("urn:holon:a")
+        assert registry_triples_about(ds, "urn:holon:a") == expected
+        holon = ds.get_holon("urn:holon:a")
+        assert holon is not None
+        assert (holon.label, holon.interior_graphs) == ("A", [])
+        assert holon.boundary_graphs == ["urn:holon:a/boundary"]
+        assert ds.remove_holon("urn:holon:a") is True
+        assert not ds.backend.graph_exists("urn:holon:a/boundary")
+
+    @pytest.mark.parametrize(
+        "remove", REMOVE_C_WITH_LAYER_GRAPH.values(), ids=REMOVE_C_WITH_LAYER_GRAPH
+    )
+    def test_a_context_named_by_another_holons_iri_leaves_that_holon_registered(self, ds, remove):
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_holon("urn:holon:c", "C")
+        ds.add_interior("urn:holon:b", "<urn:x> a <urn:T> .")
+        ds.register_layer("urn:holon:c", "urn:holon:b", "context")
+        expected = without_graph_typing_and_metadata(registry_triples_about(ds, "urn:holon:b"))
+
+        remove(ds, "urn:holon:b")
+
+        assert registry_triples_about(ds, "urn:holon:b") == expected
+        holon = ds.get_holon("urn:holon:b")
+        assert holon is not None
+        assert holon.interior_graphs == ["urn:holon:b/interior"]
+        assert ds.remove_holon("urn:holon:b") is True
+
+    @pytest.mark.parametrize(
+        "remove", REMOVE_C_WITH_LAYER_GRAPH.values(), ids=REMOVE_C_WITH_LAYER_GRAPH
+    )
+    def test_a_graph_named_by_a_portals_iri_leaves_the_portals_registry_mirror(self, ds, remove):
+        for name in "abc":
+            ds.add_holon(f"urn:holon:{name}", name)
+        ds.add_boundary("urn:holon:a", "")
+        ds.add_portal(
+            "urn:portal:a-b",
+            "urn:holon:a",
+            "urn:holon:b",
+            "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }",
+        )
+        mirror = registry_triples_about(ds, "urn:portal:a-b")
+        assert (f"{CGA}sourceHolon", "urn:holon:a") in mirror
+        ds.add_context("urn:holon:c", "<urn:x> a <urn:T> .", graph_iri="urn:portal:a-b")
+
+        remove(ds, "urn:portal:a-b")
+
+        assert not ds.backend.graph_exists("urn:portal:a-b")
+        assert registry_triples_about(ds, "urn:portal:a-b") == mirror
+        assert [p.iri for p in ds.find_portals_from("urn:holon:a")] == ["urn:portal:a-b"]
+
+    def test_the_graphs_typing_metadata_and_inventory_are_deleted(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:holon:a")
+        assert ds.get_graph_metadata("urn:holon:a").triple_count == 1
+
+        ds.remove_layer("urn:holon:a", "urn:holon:a")
+
+        assert ds.get_graph_metadata("urn:holon:a") is None
+        remaining = registry_triples_about(ds, "urn:holon:a")
+        assert remaining == without_graph_typing_and_metadata(remaining)
+        assert (RDF_TYPE, f"{CGA}Holon") in remaining
+        assert not ds.backend.ask(f"""
+            ASK {{ GRAPH <{REGISTRY}> {{ ?record <{CGA}inGraph> <urn:holon:a> }} }}
+        """)
+
+    def test_a_kept_graph_named_by_the_removed_holons_iri_keeps_its_typing_and_metadata(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:holon:a")
+        ds.register_layer("urn:holon:b", "urn:holon:a", "interior")
+
+        assert ds.remove_holon("urn:holon:a") is True
+
+        remaining = registry_triples_about(ds, "urn:holon:a")
+        assert (RDF_TYPE, f"{CGA}HolonicGraph") in remaining
+        assert (f"{CGA}graphRole", f"{CGA}InteriorRole") in remaining
+        assert without_graph_typing_and_metadata(remaining) == set()
+        assert ds.get_holon("urn:holon:a") is None
+        assert ds.get_graph_metadata("urn:holon:a").triple_count == 1
+        assert ds.get_holon("urn:holon:b").interior_graphs == ["urn:holon:a"]
+
+    def test_a_binding_stated_in_another_interior_keeps_the_graphs_typing_and_metadata(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        for name in ("a", "b", "c"):
+            ds.add_holon(f"urn:holon:{name}", name.upper())
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:holon:a")
+        ds.add_interior("urn:holon:c", binding("urn:holon:b", "hasContext", "urn:holon:a"))
+
+        assert ds.remove_holon("urn:holon:a") is True
+
+        remaining = registry_triples_about(ds, "urn:holon:a")
+        assert (RDF_TYPE, f"{CGA}HolonicGraph") in remaining
+        assert without_graph_typing_and_metadata(remaining) == set()
+        assert ds.backend.graph_exists("urn:holon:a")
+        assert ds.get_holon("urn:holon:a") is None
+        assert ds.get_graph_metadata("urn:holon:a").triple_count == 1
+
+    def test_a_graph_named_by_an_inventory_record_leaves_the_records_refresh_time(self):
+        ds = HolonicDataset(RdflibBackend(), metadata_updates="eager")
+        ds.add_holon("urn:holon:a", "A")
+        ds.add_holon("urn:holon:b", "B")
+        ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .", graph_iri="urn:graph:one")
+        record = _inventory_iri("urn:graph:one", "urn:T")
+        ds.add_interior("urn:holon:b", "<urn:y> <urn:p> 1 .", graph_iri=record)
+        before = registry_triples_about(ds, record)
+        assert (RDF_TYPE, f"{CGA}ClassInstanceCount") in before
+
+        ds.remove_layer("urn:holon:b", record)
+
+        kept_predicates = GRAPH_OWN_PREDICATES - {f"{CGA}refreshedAt"}
+        assert registry_triples_about(ds, record) == {
+            (p, o)
+            for p, o in before
+            if p not in kept_predicates and (p, o) != (RDF_TYPE, f"{CGA}HolonicGraph")
+        }
+
+    def test_another_registry_statement_about_the_graph_stays(self, ds):
+        ds.add_holon("urn:holon:a", "A")
+        graph_iri = ds.add_interior("urn:holon:a", "<urn:x> a <urn:T> .")
+        ds.backend.update(f"""
+            INSERT DATA {{ GRAPH <{REGISTRY}> {{ <{graph_iri}> <urn:ex:note> "kept" }} }}
+        """)
+
+        ds.remove_layer("urn:holon:a", graph_iri)
+
+        assert registry_triples_about(ds, graph_iri) == {("urn:ex:note", "kept")}
 
 
 class TestRemoveLayerProvenance:

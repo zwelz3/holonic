@@ -277,6 +277,8 @@ class TraversalEngine:
         from holonic.model import SealedPortalError
 
         _validate_iri(portal_iri, "portal_iri")
+        if inject_into:
+            _validate_iri(inject_into, "inject_into")
         portal = _bind_iri(portal_iri, "portal_iri")
         if self._ds.backend.ask(Q.IS_PORTAL_TEMPLATE, template=portal):
             raise ValueError(
@@ -629,7 +631,16 @@ class TraversalEngine:
             If no direct portal exists, or if every direct portal is
             blocked, a blank node, or named by such an IRI and the one
             ``find_portal`` returns is a blank node or named by such an IRI.
+            Also if :func:`holonic.client.validate_iri` rejects
+            ``source_iri``, ``target_iri``, or a non-empty ``agent_iri``;
+            these are checked before anything is written.
         """
+        from holonic.client import _validate_iri
+
+        _validate_iri(source_iri, "source_iri")
+        _validate_iri(target_iri, "target_iri")
+        if agent_iri:
+            _validate_iri(agent_iri, "agent_iri")
         portal = self._resolve_direct_portal(source_iri, target_iri)
         return self._traverse_via(
             portal,
@@ -660,7 +671,10 @@ class TraversalEngine:
         from holonic.client import _validate_iri
         from holonic.model import SealedPortalError
 
+        _validate_iri(template_iri, "template_iri")
         _validate_iri(target_iri, "target_iri")
+        if agent_iri:
+            _validate_iri(agent_iri, "agent_iri")
         template = self._ds._portals.get_portal_template(template_iri)
         if template is None:
             raise ValueError(
@@ -750,6 +764,10 @@ class TraversalEngine:
         .. versionchanged:: 0.9.0
            Added ``capability`` and ``unscoped_portals_allowed``.
         """
+        from holonic.client import _validate_iri
+
+        if agent_iri:
+            _validate_iri(agent_iri, "agent_iri")
         path = self._ds.find_path(source_iri, target_iri, capability=capability)
         if path is None:
             raise ValueError(f"No path from {source_iri} to {target_iri}")
