@@ -175,14 +175,13 @@ class ProvenanceLog:
     def _build_surface_report(self, holon_iri: str) -> SurfaceReport | None:
         """Build a surface report from a holon's boundary shapes.
 
-        Raises ``ValueError`` if ``holon_iri`` holds a character a SPARQL
-        IRIREF excludes, and leaves out a boundary graph whose IRI holds one.
+        Raises ``ValueError`` if :func:`holonic.client.validate_iri` rejects
+        ``holon_iri``, and leaves out a boundary graph whose IRI holds a
+        character a SPARQL IRIREF excludes.
         """
-        from holonic.client import _bind_stored_iri, _is_iriref
+        from holonic.client import _bind_iri, _is_iriref
 
-        boundary_rows = self._ds.backend.query(
-            Q.GET_HOLON_BOUNDARIES, holon=_bind_stored_iri(holon_iri, "holon_iri")
-        )
+        boundary_rows = self._ds.backend.query(Q.GET_HOLON_BOUNDARIES, holon=_bind_iri(holon_iri))
         if not boundary_rows:
             return None
 
@@ -240,9 +239,10 @@ class ProvenanceLog:
 
         Queries all PROV-O activities across every context graph in the
         dataset, correlates traversals with validations, and builds
-        surface reports from boundary shapes. A holon or boundary graph
-        whose IRI holds a character a SPARQL IRIREF excludes has no
-        surface report and adds nothing to one.
+        surface reports from boundary shapes. A holon whose IRI
+        :func:`holonic.client.validate_iri` rejects has no surface report,
+        and a boundary graph whose IRI holds a character a SPARQL IRIREF
+        excludes adds nothing to one.
 
         Parameters
         ----------
@@ -275,7 +275,7 @@ class ProvenanceLog:
             into the ``FILTER``. A malformed value now raises
             ``ValueError`` rather than reaching the SPARQL engine.
         """
-        from holonic.client import _is_iriref, _xsd_datetime_literal
+        from holonic.client import _is_safe_iri, _xsd_datetime_literal
 
         traversals = []
         validations = []
@@ -350,7 +350,7 @@ class ProvenanceLog:
             participating.add(t.target_iri)
 
         surfaces: dict[str, SurfaceReport] = {}
-        for holon_iri in filter(_is_iriref, participating):
+        for holon_iri in filter(_is_safe_iri, participating):
             report = self._build_surface_report(holon_iri)
             if report:
                 surfaces[holon_iri] = report

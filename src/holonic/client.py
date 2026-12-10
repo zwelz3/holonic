@@ -1629,7 +1629,8 @@ class HolonicDataset:
 
         Uses a direct filtered SPARQL query (5 queries total).
         O(1) in holarchy size. Raises ``ValueError`` if ``holon_iri``
-        holds a character a SPARQL IRIREF excludes.
+        holds a character a SPARQL IRIREF excludes, or if the holon exists
+        and :func:`validate_iri` rejects its IRI.
 
         .. versionchanged:: 0.6.0
             Rewritten from linear scan to direct query.
@@ -1637,7 +1638,6 @@ class HolonicDataset:
             Raises ``ValueError`` for an IRI holding a character a SPARQL
             IRIREF excludes, where it placed the IRI in the query text.
         """
-        holon = _bind_stored_iri(holon_iri, "holon_iri")
         # Check existence + get label in one query
         rows = self.backend.query(
             """
@@ -1650,7 +1650,7 @@ class HolonicDataset:
                 }
             } LIMIT 1
             """,
-            holon=holon,
+            holon=_bind_stored_iri(holon_iri, "holon_iri"),
         )
         if not rows:
             return None
@@ -1658,6 +1658,7 @@ class HolonicDataset:
         info = HolonInfo(iri=holon_iri, label=rows[0].get("label"))
 
         # Fetch layers (4 targeted queries)
+        holon = _bind_iri(holon_iri)
         info.interior_graphs = [
             r["graph"] for r in self.backend.query(Q.GET_HOLON_INTERIORS, holon=holon)
         ]

@@ -901,14 +901,15 @@ on a clause listed under Known issues.
   is one item of a read or removal over many, holonic leaves it out: the
   class inventory leaves out such a class, `remove_holon` skips such a
   portal and keeps its triples (as it already skipped a template IRI that
-  `validate_iri` rejects), `collect_audit_trail` leaves out such a
-  participating holon or boundary graph, and
-  `holarchy_to_yfiles(show_internals=True)` leaves out such a holon. Where
-  the IRI is what the call reads or writes, holonic raises `ValueError`:
-  `derivation_chain`, `portal_traversal_history`, `get_holon`,
+  `validate_iri` rejects), and a surface report leaves out such a boundary
+  graph. Where the IRI is what the call reads or writes, holonic raises
+  `ValueError`: `derivation_chain`, `portal_traversal_history`, `get_holon`,
   `CustomSPARQL`, `FusekiBackend.graph_exists`, and a traversal whose target
   interior is such an IRI, which raises before it writes anything. Every
   layer binding holonic writes to the registry checks both of its IRIs.
+  `collect_audit_trail` and `holarchy_to_yfiles(show_internals=True)` now
+  leave out a holon whose IRI `validate_iri` rejects and continue, where the
+  read of that one holon raised `ValueError` for the whole call.
   `update_portal`, `remove_portal`, and `remove_portal_template` remove the
   stored values with a graph pattern and name no stored IRI.
 - **The pipeline methods and the `store_as` of `project_holon` and

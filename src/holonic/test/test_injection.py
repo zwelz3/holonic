@@ -548,11 +548,16 @@ class TestStoredIriSplices:
 # accepted by validate_iri before 0.9.0, so a store written by 0.8.x can hold it.
 C1 = "\u0085"
 C1_TTL = "\\u0085"
+REGISTERED_C1_HOLON = (
+    f"<urn:holon:x{C1_TTL}y> a <{CGA}Holon> ;\n"
+    '    <http://www.w3.org/2000/01/rdf-schema#label> "X" .'
+)
 
 
 class TestStoredIriWithAC1Control:
     """The read-back sites handle an IRI holding a C1 control as ``main`` at
-    ``c06a056`` does (holonic#142 review).
+    ``c06a056`` does, except where ``main`` raised for a whole bulk read
+    (holonic#142 review).
     """
 
     def test_remove_holon_removes_an_incident_portal(self, ds):
@@ -619,6 +624,57 @@ class TestStoredIriWithAC1Control:
 
     def test_get_holon_of_an_unknown_holon_returns_none(self, ds):
         assert ds.get_holon(f"urn:holon:x{C1}y") is None
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda ds, iri: ds.get_holon(iri),
+            lambda ds, iri: ds._build_surface_report(iri),
+            lambda ds, iri: ds.remove_holon(iri),
+        ],
+        ids=["get_holon", "surface_report", "remove_holon"],
+    )
+    def test_a_registered_holon_is_refused_as_on_main(self, ds, call):
+        ds.backend.parse_into(
+            ds.registry_iri,
+            REGISTERED_C1_HOLON,
+            "turtle",
+        )
+
+        with pytest.raises(ValueError):
+            call(ds, f"urn:holon:x{C1}y")
+        assert _types_of(ds, f"urn:holon:x{C1}y") == {f"{CGA}Holon"}
+
+    def test_the_audit_trail_leaves_out_a_participating_holon(self, ds):
+        """``main`` raised ``ValueError`` for the whole trail."""
+        _traversed(ds)
+        ds.backend.parse_into(
+            "urn:holon:b/context",
+            "<urn:activity:x> a <http://www.w3.org/ns/prov#Activity> ;\n"
+            f"    <http://www.w3.org/ns/prov#used> <urn:holon:x{C1_TTL}y> ;\n"
+            "    <http://www.w3.org/ns/prov#generated> <urn:holon:b> .\n"
+            "<urn:holon:b> <http://www.w3.org/ns/prov#wasDerivedFrom> "
+            f"<urn:holon:x{C1_TTL}y> .",
+            "turtle",
+        )
+
+        trail = ds.collect_audit_trail()
+        assert f"urn:holon:x{C1}y" in {t.source_iri for t in trail.traversals}
+        assert sorted(trail.surfaces) == ["urn:holon:b"]
+
+    def test_the_expanded_holarchy_view_leaves_out_a_registered_holon(self, ds):
+        """``main`` raised ``ValueError`` for the whole view."""
+        from holonic.viz.graph_builder import holarchy_to_yfiles
+
+        ds.add_holon("urn:holon:a", "A")
+        ds.backend.parse_into(
+            ds.registry_iri,
+            REGISTERED_C1_HOLON,
+            "turtle",
+        )
+
+        nodes, _ = holarchy_to_yfiles(ds, show_internals=True)
+        assert {n["id"] for n in nodes if n["properties"].get("type") == "holon"} == {"urn:holon:a"}
 
     def test_custom_sparql_evaluates_the_candidate(self, ds):
         from holonic import CustomSPARQL

@@ -281,9 +281,9 @@ def _holarchy_expanded(
     all_nodes: list[dict] = []
     all_edges: list[dict] = []
 
-    from holonic.client import _is_iriref
+    from holonic.client import _is_safe_iri
 
-    holons = [h for h in ds.list_holons() if _is_iriref(h.iri)]
+    holons = [h for h in ds.list_holons() if _is_safe_iri(h.iri)]
     for holon_info in holons:
         h_nodes, h_edges = holon_to_yfiles(
             ds,
@@ -336,7 +336,7 @@ def holarchy_to_yfiles(
         A HolonicDataset instance.
     show_internals :
         If True, expand each holon to show its layer contents.
-        A holon whose IRI holds a character a SPARQL IRIREF excludes
+        A holon whose IRI :func:`holonic.client.validate_iri` rejects
         is left out.
         If False, show holons as single nodes with portal edges.
     layers :
