@@ -204,8 +204,10 @@ skips both kinds unless called with `include_blocked=True`, and
 returns. Where a blocked and an open portal join the same two holons,
 `traverse()` and `dry_run()` use the open one. Traversing a portal typed
 `cga:IconPortal` or a subclass of it yields an empty graph and writes
-nothing to the target. A subclass is recognized when one named graph
-states its `rdfs:subClassOf` chain.
+nothing to the target. A subclass is recognized when the registry or the
+ontology graph `urn:holonic:ontology:cga` states its whole
+`rdfs:subClassOf` chain within that one graph (R4.8). An axiom in a holon's
+boundary or interior is not read.
 
 **Batch validation.** `validate_all()` validates every holon's
 membrane and returns `dict[str, MembraneResult]`.

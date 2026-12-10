@@ -7,8 +7,8 @@ feeds the progress score, and — once built — a `verifiedBy` link to the test
 that holds it.
 
 This file is the human-readable view of the same thing. It exists so a reader
-can see where the project has been and where it is going without parsing a
-69KB specification. **When the two disagree, `SPEC.md` is right.**
+can see where the project has been and where it is going without parsing the
+whole specification. **When the two disagree, `SPEC.md` is right.**
 
 Each iteration names its theme; implementation order within an iteration is
 fluid.
@@ -31,7 +31,7 @@ Roughly in priority order, though items are not strictly sequenced.
 - Async variant of `HolonicStore` (R2.5)
 - Holarchy graph with `to_graphology()` (upstream #7)
 - `find_path()` adjacency caching (upstream #9)
-- Decide the fate of the 13 CGA terms that are modelled but not implemented;
+- Decide the fate of the CGA terms that are modelled but not implemented;
   see `test_ontology_utilization.py` for the current accounting.
 
 See [`source/dom-comparison.md`](./source/dom-comparison.md) for the framing of
@@ -40,6 +40,18 @@ question is whether explicit machinery is warranted.
 
 ## Shipped
 
+- **0.9.0** — Portal templates (`add_portal_template`, `traverse_template`),
+  capabilities on portals (`cga:servesCapability`), `register_layer` and
+  `remove_layer`, and a check in membrane validation for injected nodes of a
+  type no shape targets (`cga:permitsType`, `cga:untargetedTypeSeverity`).
+  **Breaking:** a portal's statements are read only from the registry and its
+  owners' boundaries (R4.8), boundary shapes with SPARQL-based targets apply
+  and SHACL rules do not run, `fail_on_breach=True` rejects untargeted types
+  and validates the projection before writing it, `find_path` and `traverse`
+  honor sealed, closed, and icon portals and their subclasses, a
+  `cga:isTraversable` value other than `true` blocks, portal discovery orders
+  by IRI, and `remove_holon` keeps layer graphs other holons bind. Eight
+  clauses ship Provisional, to be confirmed in 0.10.0 (holonic#137).
 - **0.8.0** — Security and correctness hardening driven by a third-party audit
   (3 critical, 37 high findings). **Breaking:** portal CONSTRUCTs scope to the
   source holon instead of widening to the whole dataset,

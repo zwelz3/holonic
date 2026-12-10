@@ -98,9 +98,18 @@ ds = HolonicDataset(
 )
 ```
 
-> Upgrading? 0.8.0 carries breaking changes -- portal CONSTRUCT scoping, argument
-> validation on `collect_audit_trail(since=)` and type terms, and the backend
-> `**bindings` contract. Older jumps have their own entries (the `GraphBackend`
+> Upgrading? 0.9.0 carries breaking changes -- a portal's statements are read
+> only from the graphs that declare it, boundary shapes with SPARQL-based
+> targets apply, `fail_on_breach=True` rejects injected types no shape targets,
+> a `cga:isTraversable` value other than `true` blocks a portal, and
+> `remove_holon` keeps layer graphs other holons bind. A persistent store keeps
+> the ontology and shapes an earlier version loaded until the graphs
+> `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes` are deleted.
+> Deleting the ontology graph also deletes any statement added to it, such as
+> a sealing `rdfs:subClassOf` axiom, so export those statements first.
+> 0.8.0 changed portal CONSTRUCT scoping, argument validation on
+> `collect_audit_trail(since=)` and type terms, and the backend `**bindings`
+> contract. Older jumps have their own entries (the `GraphBackend`
 > alias and `registry_graph` kwarg were removed in 0.5.0). See
 > [`docs/MIGRATION.md`](./docs/MIGRATION.md) for the full checklist.
 

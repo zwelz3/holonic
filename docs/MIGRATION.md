@@ -32,6 +32,10 @@ The following data reads differently:
   or declare a portal of its own. This includes statements added by hand to
   the boundary graph `add_portal` or `add_portal_template` wrote, when no
   layer writer or `register_layer` has bound that graph to the owner.
+  A traversal can still write such a statement into a declaring graph, or
+  make a graph a holon's boundary, because the layer bindings that select a
+  traversal's target interior and a holon's boundaries are read from every
+  graph (#116, #121). CHANGELOG.md lists these paths under Known issues.
 - A statement in the registry or in an owner's bound boundary is read as
   before. The declaring graphs are read together: a sealed type or a
   `cga:isTraversable` value other than `true` in any of them blocks the
@@ -412,8 +416,9 @@ duplicated rows reads different pages.
 and a blank-node portal only when no IRI portal joins the pair, where it
 returned the first the store gave. `traverse()` and `dry_run()` take
 the open portal with the smallest IRI. Each `PortalInfo` reports one type,
-label, and query: the type a named graph states as a subclass of
-`cga:Portal` (the smallest, if several), else the smallest type other than
+label, and query: the type whose whole `rdfs:subClassOf` chain to
+`cga:Portal` the registry or `urn:holonic:ontology:cga` states within that
+one graph (the smallest, if several), else the smallest type other than
 `cga:Portal`, and `None` for a portal typed only `cga:Portal`. The traversal
 methods run the smallest CONSTRUCT query a portal or template states.
 
@@ -473,11 +478,29 @@ Registry validation against `cga-shapes.ttl` now reports a
 such a value, as "Traversal blocks a portal or template marked with a value
 other than `true`" describes. Write `false` or `true` as an `xsd:boolean`.
 
-`HolonicDataset` loads `cga-shapes.ttl` only into a store that lacks the
-`urn:holonic:ontology:cga-shapes` graph, so a persistent store loaded by an
-earlier version keeps the earlier shapes. To load the new ones, call
-`backend.delete_graph("urn:holonic:ontology:cga-shapes")` and construct the
-`HolonicDataset` again.
+`HolonicDataset` loads `cga.ttl` into the graph `urn:holonic:ontology:cga`
+and `cga-shapes.ttl` into `urn:holonic:ontology:cga-shapes`, each only when
+the store does not already hold that graph. A persistent store loaded by an
+earlier version therefore keeps the earlier ontology and shapes: the 0.8.x
+domains, none of the terms 0.9.0 adds, and the 0.8.x shapes. Deleting only
+the shapes graph leaves the ontology graph stale. To load both, delete both
+graphs and construct the `HolonicDataset` again:
+
+```python
+backend.delete_graph("urn:holonic:ontology:cga")
+backend.delete_graph("urn:holonic:ontology:cga-shapes")
+ds = HolonicDataset(backend)
+```
+
+Deleting `urn:holonic:ontology:cga` also deletes every statement added to
+that graph after holonic loaded it. Such a statement can be an
+`rdfs:subClassOf` axiom that seals or empties every portal of a class, which
+0.9.0 reads from that graph (R4.5), and a portal of that class reads as
+open once the axiom is gone. A store that 0.8.x loaded holds no axiom that
+holonic honored, because 0.8.x did not honor subclasses, but it can hold
+other statements a caller added. Export the statements that the stored
+graph holds and the earlier version's `cga.ttl` does not, delete the
+graphs, and add those statements back after the reload.
 
 ### Traversal activities use their portal or template (#60)
 
@@ -546,6 +569,96 @@ each template IRI the registry records the removed holon as offering. A registry
 Per-run portals can be replaced by portal templates: declare the template once
 with `add_portal_template()` and call `traverse_template(template, target)` in
 each run instead of `add_portal()`, `traverse()`, and `remove_portal()`.
+
+### `cga:Portal` is disjoint with `cga:PortalTemplate` (#69)
+
+`cga.ttl` now states `cga:Portal owl:disjointWith cga:PortalTemplate`. An
+OWL reasoner reports a graph inconsistent when it infers that one resource is
+both a `cga:PortalTemplate` and a `cga:Portal`. `add_portal()` and
+`add_portal_template()` refuse an IRI that a graph declares as the other
+kind, so the library's writers do not produce such a resource. Data written
+by other means can.
+
+The following query returns each resource that a graph types
+`cga:PortalTemplate` and for which one of these is stated:
+
+- A graph types it `cga:Portal`, or a class that the ontology graph
+  `urn:holonic:ontology:cga` states, through `rdfs:subClassOf` statements, is
+  a subclass of `cga:Portal`.
+- A graph types it with a class whose `rdfs:subClassOf` chain the registry
+  states to `cga:Portal` or to a class of the previous item.
+- A graph states for it `cga:targetHolon`, `cga:portalType`,
+  `cga:usesAlignment`, `cga:sourceRealizes`, `cga:targetRealizes`, or
+  `cga:activationEvent`, the six properties whose domain `cga.ttl` states is
+  `cga:Portal`.
+
+The query reads the registry at `urn:holarchy:registry`; replace that IRI
+where the dataset uses another `registry_iri`. The query is not a complete
+check. A reasoner infers that a resource is a portal from other statements as
+well, for example the range of `cga:exposesPortal`, a subproperty of one of
+the six properties, a subclass chain split between the ontology graph and the
+registry, or a subclass axiom stated in any other graph.
+
+```sparql
+PREFIX cga:  <urn:holonic:ontology:>
+PREFIX rdfs: <http://www.w3.org/2000/01/rdf-schema#>
+SELECT DISTINCT ?resource WHERE {
+    GRAPH ?templateGraph { ?resource a cga:PortalTemplate }
+    {
+        GRAPH ?typeGraph { ?resource a ?class }
+        {
+            GRAPH <urn:holonic:ontology:cga> { ?class rdfs:subClassOf* cga:Portal }
+        } UNION {
+            GRAPH <urn:holarchy:registry> { ?class rdfs:subClassOf+ ?portalClass }
+            GRAPH <urn:holonic:ontology:cga> { ?portalClass rdfs:subClassOf* cga:Portal }
+        }
+    } UNION {
+        VALUES ?property {
+            cga:targetHolon cga:portalType cga:usesAlignment
+            cga:sourceRealizes cga:targetRealizes cga:activationEvent
+        }
+        GRAPH ?propertyGraph { ?resource ?property ?value }
+    }
+}
+```
+
+The following check computes the RDFS closure of the union of the store's
+graphs and returns each resource that the closure types both `cga:Portal` and
+`cga:PortalTemplate`. It also returns the cases named above as missed by
+the query. It computes RDFS entailment only, so it does not follow OWL
+axioms such as `owl:equivalentClass` or `owl:sameAs`: a template typed with
+a class that a graph states equivalent to `cga:Portal`, or a template stated
+`owl:sameAs` a portal, is not returned. Those cases need an OWL reasoner, as
+named at the start of this section. The check needs owlrl, which the
+`entailment` extra installs, and it holds a copy of every graph in memory.
+For a `HolonicDataset` `ds`:
+
+```python
+import owlrl
+from rdflib import RDF, Graph, Namespace
+
+CGA = Namespace("urn:holonic:ontology:")
+union = Graph()
+for graph_iri in ds.backend.list_named_graphs():
+    union += ds.backend.get_graph(graph_iri)
+owlrl.DeductiveClosure(owlrl.RDFS_Semantics).expand(union)
+both = set(union.subjects(RDF.type, CGA.Portal)) & set(
+    union.subjects(RDF.type, CGA.PortalTemplate)
+)
+```
+
+Remove such a resource and declare it again with `add_portal()` or
+`add_portal_template()`.
+
+Registry validation against `cga-shapes.ttl` applies
+`cga:PortalSourceExistsShape` to templates as well as portals, so it reports
+a template whose `cga:sourceHolon` the validated graph does not type
+`cga:Holon` as a Violation. The shape's message changed from "Portal source
+holon does not exist in the holarchy." to "Portal or template source holon
+does not exist in the holarchy.", so code that matches the message text
+needs the new text. A persistent store keeps the shapes an earlier version
+loaded until it reloads them, as "Subclasses of sealed and icon portals are
+honored" describes.
 
 ### Removing a layer graph removes the registry mirror of its portals (#74)
 

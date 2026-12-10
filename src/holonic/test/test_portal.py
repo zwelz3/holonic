@@ -852,6 +852,51 @@ class TestPortalSubclassTraversability:
         assert len(projected) == 1
 
 
+class TestSubclassAxiomInTheOntologyGraph:
+    """R9.24: ``traverse()`` honors a subclass whose axiom ``urn:holonic:ontology:cga`` states."""
+
+    AGENT = "urn:agent:test"
+
+    @pytest.fixture
+    def portal_of(self, ds):
+        def declare(blocking):
+            ds.backend.parse_into(
+                "urn:holonic:ontology:cga",
+                "<urn:ext:MaintenancePortal> <http://www.w3.org/2000/01/rdf-schema#subClassOf> "
+                f"<urn:holonic:ontology:{blocking}> .",
+            )
+            ds.add_holon("urn:holon:s", "S")
+            ds.add_interior("urn:holon:s", "<urn:x> a <urn:T> .")
+            ds.add_holon("urn:holon:t", "T")
+            ds.add_portal(
+                "urn:portal:p",
+                "urn:holon:s",
+                "urn:holon:t",
+                COPY_ALL,
+                portal_type="urn:ext:MaintenancePortal",
+            )
+            return ds
+
+        return declare
+
+    def test_traverse_a_sealed_subclass_raises(self, portal_of):
+        ds = portal_of("SealedPortal")
+        with pytest.raises(SealedPortalError) as raised:
+            ds.traverse("urn:holon:s", "urn:holon:t", agent_iri=self.AGENT)
+        assert not raised.value.declared_not_traversable
+        assert not ds.backend.graph_exists("urn:holon:t/interior")
+
+    def test_traverse_an_icon_subclass_returns_empty_and_writes_nothing(self, portal_of):
+        ds = portal_of("IconPortal")
+        projected, _ = ds.traverse("urn:holon:s", "urn:holon:t", agent_iri=self.AGENT)
+        assert len(projected) == 0
+        assert not ds.backend.graph_exists("urn:holon:t/interior")
+        assert not ds.backend.ask("""
+            PREFIX prov: <http://www.w3.org/ns/prov#>
+            ASK { GRAPH ?g { <urn:holon:t> prov:wasDerivedFrom ?source } }
+        """)
+
+
 SEALED_SHAPE_MESSAGE = "SealedPortal should not carry a constructQuery"
 ICON_SHAPE_MESSAGE = "IconPortal should not carry a constructQuery"
 

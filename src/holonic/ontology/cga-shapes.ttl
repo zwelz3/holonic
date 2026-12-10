@@ -8,7 +8,7 @@
 @prefix owl:    <http://www.w3.org/2002/07/owl#> .
 
 # ══════════════════════════════════════════════════════════════
-# SHACL Shapes for the CGA Ontology  v0.4.3
+# SHACL Shapes for the CGA Ontology  v0.9.0
 #
 # Validates holarchy registry graphs.  Organized by concern:
 #   1. Core structural shapes (holon, portal)
