@@ -1,13 +1,13 @@
-![holonic](./static/holonic_banner.png)
+![holonic](https://raw.githubusercontent.com/zwelz3/holonic/main/static/holonic_banner.png)
 
 [![PyPI](https://img.shields.io/pypi/v/holonic.svg)](https://pypi.org/project/holonic/)
-[![Try on JupyterLite](./static/jlite-badge.svg)](https://zwelz3.github.io/holonic/jupyterlite/index.html)
-[![spec maturity](https://zwelz3.github.io/holonic/badges/spec.svg)](./docs/SPEC.md)
+[![Try on JupyterLite](https://raw.githubusercontent.com/zwelz3/holonic/main/static/jlite-badge.svg)](https://zwelz3.github.io/holonic/jupyterlite/index.html)
+[![spec maturity](https://zwelz3.github.io/holonic/badges/spec.svg)](https://github.com/zwelz3/holonic/blob/main/docs/SPEC.md)
 
 
 > **[Try holonic in your browser](https://zwelz3.github.io/holonic/jupyterlite/index.html)** -- 13 example notebooks running on JupyterLite. No install required.
 
-A lightweight Python client for building holonic knowledge graphs (based on Cagel's four-graph holonic RDF model) backed by rdflib, Apache Jena Fuseki, or any SPARQL-compliant quad store.
+A lightweight Python client for building holonic knowledge graphs (based on Cagle's four-graph holonic RDF model) backed by rdflib, Apache Jena Fuseki, or any SPARQL-compliant quad store.
 
 ## The Four-Graph Model
 
@@ -34,7 +34,7 @@ A holon is not a Python object containing four `rdflib.Graph` attributes. A holo
 pip install holonic
 ```
 
-Optional extras: `holonic[dev]`, `holonic[docs]`, `holonic[fuseki]`, `holonic[notebooks]`, `holonic[viz]`.
+Optional extras: `holonic[entailment]` (owlrl, for `materialize_rdfs`), `holonic[fuseki]` (aiohttp, for `FusekiBackend`), `holonic[viz]` (networkx and yFiles widgets), `holonic[notebooks]`, and, for development, `holonic[dev]`, `holonic[docs]`, `holonic[lint]`, `holonic[test]`.
 
 > `conda-forge` support is in progress. Until the feedstock lands, install via `pip` inside a conda or mamba environment.
 
@@ -48,7 +48,7 @@ pixi run -e dev test     # tests only
 pixi run serve           # jupyterlab with the example notebooks
 ```
 
-See [`CONTRIBUTING.md`](./CONTRIBUTING.md) for the full development setup, including the separate `spec` pixi environment used by the SPEC validation pipeline.
+See [`CONTRIBUTING.md`](https://github.com/zwelz3/holonic/blob/main/CONTRIBUTING.md) for the full development setup, including the separate `spec` pixi environment used by the SPEC validation pipeline.
 
 ## Quick Start
 
@@ -86,7 +86,7 @@ rows = ds.query('''
 | Backend         | Import                                                      | Infrastructure   |
 | --------------- | ----------------------------------------------------------- | ---------------- |
 | `RdflibBackend` | `from holonic import RdflibBackend`                         | None (in-memory) |
-| `FusekiBackend` | `from holonic.backends.fuseki_backend import FusekiBackend` | Fuseki server    |
+| `FusekiBackend` | `from holonic.backends.fuseki_backend import FusekiBackend` | Fuseki server; `pip install holonic[fuseki]` |
 | Custom          | Implement `HolonicStore` protocol                           | Any quad store   |
 
 ```python
@@ -101,17 +101,21 @@ ds = HolonicDataset(
 > Upgrading? 0.9.0 carries breaking changes -- a portal's statements are read
 > only from the graphs that declare it, boundary shapes with SPARQL-based
 > targets apply, `fail_on_breach=True` rejects injected types no shape targets,
-> a `cga:isTraversable` value other than `true` blocks a portal, and
-> `remove_holon` keeps layer graphs other holons bind. A persistent store keeps
-> the ontology and shapes an earlier version loaded until the graphs
-> `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes` are deleted.
+> a `cga:isTraversable` value other than `true` blocks a portal (0.8.x read
+> none, `false` included), `remove_holon` keeps layer graphs other holons
+> bind, `add_portal` refuses the registry graph, writers refuse an IRI holding
+> `|`, `^`, or a backtick, a traversal activity also records its portal with
+> `prov:used`, and rdflib 7.4 is the lowest supported version. A persistent store keeps
+> the ontology and the shapes an earlier version loaded until the graph
+> `urn:holonic:ontology:cga`, or `urn:holonic:ontology:cga-shapes`, is deleted.
 > Deleting the ontology graph also deletes any statement added to it, such as
 > a sealing `rdfs:subClassOf` axiom, so export those statements first.
+> From 0.9.0 holonic is licensed under Apache-2.0; earlier releases remain MIT.
 > 0.8.0 changed portal CONSTRUCT scoping, argument validation on
 > `collect_audit_trail(since=)` and type terms, and the backend `**bindings`
 > contract. Older jumps have their own entries (the `GraphBackend`
 > alias and `registry_graph` kwarg were removed in 0.5.0). See
-> [`docs/MIGRATION.md`](./docs/MIGRATION.md) for the full checklist.
+> [`docs/MIGRATION.md`](https://github.com/zwelz3/holonic/blob/main/docs/MIGRATION.md) for the full checklist.
 
 ## Key Concepts
 
@@ -191,7 +195,7 @@ topo = ds.project_holarchy()
 
 ## CGA Ontology
 
-The package includes a lightweight OWL 2 RL vocabulary (`holonic/ontology/cga.ttl`) and SHACL shapes (`cga-shapes.ttl`) defining the structural concepts: `cga:Holon`, `cga:Portal` with subclasses `cga:TransformPortal` / `cga:IconPortal` / `cga:SealedPortal`, `cga:hasInterior`, `cga:hasBoundary`, `cga:constructQuery`, and others. Per-subtype portal semantics (TransformPortal requires a `constructQuery`; IconPortal and SealedPortal must not carry one) are enforced by SHACL shapes. See [`docs/source/ontology.md`](./docs/source/ontology.md) for the full concept map.
+The package includes a lightweight OWL vocabulary (`holonic/ontology/cga.ttl`) and SHACL shapes (`cga-shapes.ttl`) defining the structural concepts: `cga:Holon`, `cga:Portal` with subclasses `cga:TransformPortal` / `cga:IconPortal` / `cga:SealedPortal`, `cga:hasInterior`, `cga:hasBoundary`, `cga:constructQuery`, and others. Per-subtype portal semantics (TransformPortal requires a `constructQuery`; IconPortal and SealedPortal must not carry one) are enforced by SHACL shapes. See [`docs/source/ontology.md`](https://github.com/zwelz3/holonic/blob/main/docs/source/ontology.md) for the full concept map.
 
 ## Example Notebooks
 
@@ -208,10 +212,10 @@ The package includes a lightweight OWL 2 RL vocabulary (`holonic/ontology/cga.tt
 | `notebooks/09_console_views.ipynb`       | Console dataclasses, neighborhood graphs, graphology export                             |
 | `notebooks/10_projection_plugins.ipynb`  | Projection plugin system, pipeline registration, provenance                             |
 | `notebooks/11_dispatch_patterns.ipynb`   | Synchronous, event-queue, and asyncio dispatch patterns                                 |
-| `notebooks/12_holarchy_viz.ipynb`        | Holarchy topology (data-structure view, no optional deps)                               |
+| `notebooks/12_holarchy_viz.ipynb`        | Holarchy topology (data-structure view; its last cell requires `networkx`, in `holonic[viz]`) |
 | `notebooks/13_visualization.ipynb`       | Interactive yFiles widgets for holons, holarchies, provenance (requires `holonic[viz]`) |
 
-Notebooks 01-12 run with the base install. Notebook 13 requires the optional `viz` extra (`pip install holonic[viz]`) for the yFiles-based widgets.
+Notebooks 01-11 run with the base install. Notebook 12's last cell requires `networkx`, and notebook 13 requires the optional `viz` extra (`pip install holonic[viz]`) for the yFiles-based widgets.
 
 **Try in browser:** The [hosted documentation](https://zwelz3.github.io/holonic/) includes a JupyterLite build that runs notebooks 01-13 in your browser without any local installation. The yFiles widgets in notebook 13 work there too -- their frontend is a JupyterLab extension bundled into the site at build time, and the notebook installs the matching Python package on first run.
 
@@ -279,7 +283,7 @@ Backends inherit `AbstractHolonicStore` for the recommended path (abstract-metho
 
 ## References
 
-- Kurt Cagel, "The Living Graph: Holons and the Four-Graph Model," *The Ontologist*, March 2026
+- Kurt Cagle, "The Living Graph: Holons and the Four-Graph Model," *The Ontologist*, March 2026
 - Arthur Koestler, *The Ghost in the Machine*, 1967
 - W3C SHACL Specification
 - W3C PROV-O Ontology

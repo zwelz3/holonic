@@ -39,10 +39,9 @@ are SHACL shapes; all state lives in the graph.
 No installation required. The example notebooks run entirely in your browser via JupyterLite and Pyodide.
 
 13 notebooks covering holons, portals, projections, governance,
-scope resolution, and dispatch patterns. Notebooks 01-12 run in
-the browser; notebook 13 (yFiles visualization) requires a local
-Jupyter install. See `00_start_here.ipynb` inside the lab for the
-full guide.
+scope resolution, and dispatch patterns, all of which run in the
+browser. Notebook 13 installs the yFiles widget package on first
+run. See `00_start_here.ipynb` inside the lab for the full guide.
 
 ## Quick Start
 
@@ -84,18 +83,17 @@ print(ds.summary())
 
 See [`backends`](./backends) for the full protocol surface.
 
-## Migrating from 0.3.x
+## Migrating between releases
 
-`GraphBackend` was renamed to `HolonicStore` in 0.4.0; the old name
-remains as a deprecated alias through all of 0.4.x. Migration guide:
-[`docs/MIGRATION.md`](migration).
+`GraphBackend` was renamed to `HolonicStore` in 0.4.0, and the
+deprecated alias was removed in 0.5.0. The [migration guide](migration)
+covers every release with breaking changes, including 0.9.0.
 
 ## Generating Documentation
 
 ```bash
 pip install holonic[docs]
-cd docs
-sphinx-build -b html . _build/html
+sphinx-build -b html docs/source docs/_build/html
 ```
 
 ## Running the Example Notebooks
@@ -108,4 +106,4 @@ This launches JupyterLab with the thirteen example notebooks in `notebooks/` ava
 
 ## Roadmap
 
-See the project README for the headline roadmap. Full requirements tracked in [`SPEC`](spec) under R9.11–R9.22.
+The [roadmap](https://github.com/zwelz3/holonic/blob/main/docs/ROADMAP.md) lists what shipped in each release and what comes next. The [specification](spec) states the requirements.

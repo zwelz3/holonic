@@ -127,7 +127,7 @@ The current library implements several DOM-like concepts natively and leaves oth
 - Containment structure via `cga:memberOf` and registry queries
 - Opaque interiors (callers can query but the library does not force introspection)
 - Membrane validation on governed traversals
-- PROV-O records of every traversal, including what happened and why
+- PROV-O records of every traversal run with an `agent_iri`, including what happened and why
 - Multi-hop path finding that could serve as the capture-phase walk
 
 **Left to caller discipline:**

@@ -1,6 +1,6 @@
 # CGA Ontology
 
-The **Context-Graph Architecture (CGA) Ontology** is a lightweight OWL 2 RL
+The **Context-Graph Architecture (CGA) Ontology** is a lightweight OWL
 vocabulary that defines the structural concepts for holonic RDF systems.
 
 ## Files
@@ -64,10 +64,18 @@ A portal typed with a downstream subclass of `cga:SealedPortal` is blocked, and 
 
 | Property | Domain → Range | Description |
 |----------|---------------|-------------|
+| `cga:hasLayer` | Holon → LayerGraph | Superproperty of the four bindings below; `remove_layer` removes the binding it names (0.9.0) |
 | `cga:hasInterior` | Holon → graph | Associates interior named graph(s) |
 | `cga:hasBoundary` | Holon → graph | Associates boundary named graph(s) |
 | `cga:hasProjection` | Holon → graph | Associates projection named graph(s) |
 | `cga:hasContext` | Holon → graph | Associates context named graph(s) |
+
+### Membrane validation (0.9.0)
+
+| Property | Domain → Range | Description |
+|----------|---------------|-------------|
+| `cga:permitsType` | Holon → class | Stated in the holon's boundary; the class and its subclasses may enter the interior without a boundary shape that targets them |
+| `cga:untargetedTypeSeverity` | Holon → `sh:Severity` | Stated in the holon's boundary; the severity at which validation reports an interior node no boundary shape targets. Default `sh:Info`, and `sh:Violation` for injected nodes in a fail-closed traversal. Two values refuse validation with `ValueError` |
 
 ### Portal (0.2.x, refined 0.4.2)
 
@@ -75,8 +83,9 @@ A portal typed with a downstream subclass of `cga:SealedPortal` is blocked, and 
 |----------|---------------|-------------|
 | `cga:sourceHolon` | TraversalSpecification → Holon | Traversal origin (all portal subtypes and templates; domain widened from Portal in 0.9.0) |
 | `cga:targetHolon` | Portal → Holon | Traversal destination (all portal subtypes; never on a template) |
-| `cga:sourceLayer` | TraversalSpecification → layer role | Part of the source the query reads: `cga:ProjectionRole`, `cga:InteriorRole`, or `cga:DatasetRole` for the whole dataset (declared in 0.9.0) |
+| `cga:sourceLayer` | TraversalSpecification → layer role | Part of the source the query reads: `cga:ProjectionRole`, `cga:InteriorRole`, or `cga:DatasetRole` for the whole dataset (declared in 0.9.0). `cga:DatasetRole` itself is not yet declared in `cga.ttl` (holonic#151) |
 | `cga:constructQuery` | TraversalSpecification or ProjectionPipelineStep → string | SPARQL CONSTRUCT query (required for TransformPortal and PortalTemplate; forbidden on IconPortal and SealedPortal by SHACL shape) |
+| `cga:isTraversable` | TraversalSpecification → boolean | A value other than the `xsd:boolean` `true` (`true` or `"1"^^xsd:boolean`) in a declaring graph blocks the portal or template; no value leaves it open. `add_portal`, `add_portal_template`, and `bulk_load` refuse a value that is not an `xsd:boolean` (0.9.0) |
 | `cga:memberOf` | Holon → Holon | Holarchy containment |
 | `cga:offersTemplate` | Holon → PortalTemplate | The holon offers the template; `add_portal_template` writes it to the registry, and `remove_holon` removes each template IRI the registry records the holon as offering (0.9.0). `cga:OffersTemplateShape` reports a value that is not an IRI typed `cga:PortalTemplate` as a Violation. |
 | `cga:servesCapability` | TraversalSpecification → Capability | A capability whose input the portal or template carries; `find_path`, `find_portals_from`, and `find_portal_templates` filter on it (0.9.0). The portal filters read the triple only from a graph that also states the portal's `cga:sourceHolon` and `cga:targetHolon`. `find_portal_templates` reads it only from a graph that also types the template `cga:PortalTemplate` and states its `cga:sourceHolon`. `add_portal` and `add_portal_template` refuse a literal or blank-node value, from `capabilities` or `extra_ttl`, with `ValueError`. `cga:ServesCapabilityShape` checks a registry written by other means when a caller validates it against `cga-shapes.ttl`. |
