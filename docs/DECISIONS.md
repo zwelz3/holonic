@@ -1534,6 +1534,8 @@ Specified as R9.45, with R9.20 amended.
 
 **Amended by D-0.9.0-17.**
 
+**Amended by D-0.9.0-19.**
+
 ### D-0.9.0-12 -- Portal and template validation follows what the library refuses
 
 Amends D-0.9.0-5 and D-0.9.0-8.
@@ -1765,3 +1767,46 @@ Specified in R9.28.
 - A portal stored under an IRI the check rejects is not removed by `remove_holon`, and `remove_portal` rejects its IRI, so only a store-level delete removes it. Discovery returns such a portal with `is_traversable` false, because a query cannot name it (D-0.9.0-9), so `find_path` and `traverse` do not use it.
 - holonic#87 expects `remove_holon` to refuse such a portal before it changes the store. Under this record it skips the portal and removes the holon.
 - A layer graph the check rejects still makes `remove_holon` raise part-way, as in holonic#87's second case, because the layer removal binds the graph with `_bind_iri` after it has removed the holon's portals.
+
+### D-0.9.0-19 -- A deleted layer graph loses only its own registry triples
+
+Amends D-0.9.0-11.
+
+**Context.** `_release_layer_graph` deleted every registry triple whose subject is the IRI of a layer graph it deletes, as D-0.9.0-11 decided ("deleted with its registry triples"). That IRI can also name a holon or a portal. `add_interior("urn:holon:a", ttl, graph_iri="urn:holon:a")` followed by `remove_layer("urn:holon:a", "urn:holon:a")` removed the registration of the holon that R9.45 says the call keeps: `get_holon` then returned `None`, and `remove_holon` returned `False` and left the holon's other layer graphs in the store. A layer graph named by another holon's IRI unregistered that holon, and one named by a portal's IRI removed the portal's registry mirror (holonic#128, item 4). `remove_holon` releases each layer graph through the same helper, and 0.8.0's `remove_holon` ran the same deletion.
+
+**Decision.**
+
+- A deleted layer graph loses from the registry the triples that describe it as a graph: `rdf:type` with the object `cga:HolonicGraph`, every `cga:graphRole` value, its metadata `cga:tripleCount`, `cga:lastModified`, and `cga:refreshedAt`, and the `cga:ClassInstanceCount` records whose `cga:inGraph` is the graph. Every other registry triple whose subject is the graph's IRI stays.
+- The rule applies to `remove_layer` and `remove_holon`, which share `_release_layer_graph`.
+- A `cga:ClassInstanceCount` record whose IRI is the deleted graph's IRI keeps its `cga:refreshedAt`, because that value describes the record and not the graph. The deleted graph's own `cga:refreshedAt` value has the same subject and predicate, so the registry cannot tell the two apart, and the graph's value stays as well. Until the graph that owns the record is refreshed again, its `class_inventory` can then list the record's type twice.
+- `remove_holon` deletes the removed holon's own registry triples in a later step. When another registered holon binds a graph whose IRI is the removed holon's IRI, that step keeps the graph's typing and metadata, because R9.20 keeps every layer graph another holon binds.
+
+**Alternatives considered.** (a) Keep deleting every registry triple about the graph unless the registry types the IRI `cga:Holon` or states a `cga:sourceHolon` for it. Rejected because the exception lists the kinds of resource holonic names today, and a registry statement of any other kind about the IRI would still be deleted with a graph that it does not describe. (b) Delete only the triples holonic's writers emit about a graph: the type `cga:HolonicGraph`, the four layer-registration roles, and the metadata. Rejected because another `cga:graphRole` value would then outlive the graph it describes; `cga:graphRole` has the domain `cga:HolonicGraph`, so each value describes a graph whoever wrote it. (c) Refuse a graph IRI that names a holon or a portal. Rejected because the layer writers accept such an IRI, so a refusal in `remove_layer` would leave a binding that no call removes. (d) Also delete `rdf:type cga:LayerGraph`. Not adopted, because no writer emits that typing and the ontology audit registers `cga:LayerGraph` as a term the library does not instantiate; a caller's `cga:LayerGraph` typing of a deleted graph stays, as any other caller statement does.
+
+**Rationale.** R9.45 names what a deleted graph takes with it: its registry typing, its metadata, and its `cga:ClassInstanceCount` records. R9.20 names the same for `remove_holon`. Selecting those triples by predicate, and by object for `rdf:type`, deletes what describes the graph and keeps what describes another resource under the same IRI.
+
+**Implications.**
+
+- A registry triple about a deleted graph's IRI that is neither graph typing nor metadata, such as a label a caller wrote, stays after `remove_layer` or `remove_holon`. Before, it was deleted.
+- `MetadataRefresher.forget_graph` deletes the same three metadata predicates and the same records, and keeps the typing.
+- Before, `remove_holon` of a holon whose IRI named a graph that another holon binds deleted that graph's typing and metadata from the registry; the graph stayed bound without them.
+
+### D-0.9.0-20 -- Two values of `cga:untargetedTypeSeverity` refuse membrane validation
+
+**Context.** `untargeted_policy` read the holon's `cga:untargetedTypeSeverity` with `Graph.value` over the union of its boundary graphs, which returns one of the values when several are stated. With `sh:Info` and `sh:Violation` both stated, whether `traverse(fail_on_breach=True)` wrote an injected node no shape targets or raised `MembraneBreachError` depended on the hash seed of the process when both values sat in one graph, and on the order of the boundary graphs when they sat in two (holonic#128, item 6). R3.7 says the declared value is resolved as R3.6 resolves a SHACL severity. R3.6 classifies the one severity of a result and says nothing about a subject with two.
+
+**Decision.**
+
+- `untargeted_policy` reads every value of `cga:untargetedTypeSeverity` whose subject is the holon in the union of its boundary graphs. With two or more distinct values it raises `ValueError` naming the holon and the values. One value, stated in one graph or in several, is resolved as before.
+- `validate_membrane`, `validate_all`, `dry_run`, and every traversal that validates read the policy, so each raises. A traversal with `fail_on_breach=True` raises before it writes the projection (D-0.9.0-18). One with `fail_on_breach=False` writes the projection before it validates and keeps it, as D-0.9.0-18 decides for a validation that raises.
+- The check runs whether or not validation finds an untargeted node.
+
+Specified in R3.7.
+
+**Alternatives considered.** (a) Resolve each value as R3.6 does and apply the most severe. Deterministic, and it fails closed. It is the narrower of the readings, so rule 3 of `AGENTS.md` ("A value holonic does not recognize refuses rather than defaults to a wider reading") does not exclude it. Not adopted, because it chooses a reading the boundary does not state, and because a refusal leaves both choices open: a refusal can later be relaxed to this rule without breaking a holon that declares one value, while the reverse change would break a holon that declares two. (b) Refuse only when the values resolve to different labels, so that `sh:Violation` with a custom severity IRI passes as Violation. Rejected because the rule would then depend on R3.6's mapping, and a boundary that states two terms for one setting is ambiguous whichever label they map to. (c) Raise only when validation finds an untargeted node. Rejected because whether a validation succeeds would then depend on the data validated, and the ambiguity lies in the boundary.
+
+**Rationale.** A holon's untargeted-node severity is one setting. Two values in its boundary graphs leave the setting undecided, and any rule that picks one makes the outcome depend on something the boundary does not state.
+
+**Implications.**
+
+- A holon whose boundary graphs state two values, for example a shared boundary and a holon's own boundary that each declare one, cannot be validated until one value is removed. `validate_all` raises at that holon.

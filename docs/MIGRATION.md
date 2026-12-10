@@ -566,6 +566,26 @@ portal, declare it in a graph that stays, for example the boundary of its source
 holon. A portal also declared in another graph keeps its declarations there and
 its mirror, and triples about a portal in any other graph are not deleted.
 
+### Writers check the graph and agent IRIs they write before writing (#128)
+
+`project_holon()`, `apply_pipeline()`, and `run_projection()` raise
+`ValueError` for a `store_as` that `validate_iri()` rejects, `run_projection()`
+for such an `agent_iri`, and `traverse_portal()` for such an `inject_into`.
+Each raises before it writes anything. Two kinds of call that returned in
+0.8.x now raise:
+
+- `project_holon()`, `apply_pipeline()`, and `run_projection()` with an unsafe
+  `store_as`, and `traverse_portal()` with an unsafe `inject_into`, when
+  `metadata_updates="off"`. Each wrote the graph unchecked. Under the default
+  eager metadata each wrote the graph and then raised from the metadata
+  refresh, so the graph stayed although the call failed.
+- `run_projection()` with an unsafe `agent_iri`. It recorded a relative value
+  such as `agent with space` as a `file://` IRI resolved against the working
+  directory, and an absolute value such as `urn:agent with space` verbatim.
+
+An empty value still means none. Percent-encode an unsafe character instead,
+as for every `add_*` method.
+
 ### `cga:sourceLayer` matches the `cga:` terms exactly (#70)
 
 `traverse_portal()` and `traverse_template()` compared the `cga:sourceLayer`
@@ -706,7 +726,9 @@ target's boundary graph:
 
 `cga:permitsType` also exempts subclasses. To report such nodes without
 failing the traversal, declare `cga:untargetedTypeSeverity sh:Warning` (or
-`sh:Info`) on the holon instead. `validate_membrane()` and `dry_run()` keep
+`sh:Info`) on the holon instead. Declare one value: when the holon's boundary
+graphs state two distinct values, membrane validation raises `ValueError`.
+`validate_membrane()` and `dry_run()` keep
 their health; they list untargeted nodes in `MembraneResult.untargeted` at Info
 unless the holon declares a severity.
 
