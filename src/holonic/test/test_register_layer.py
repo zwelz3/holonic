@@ -270,7 +270,7 @@ def holons(ds):
     return {str(row["h"]) for row in rows}
 
 
-class TestDatasetGraphsAreNeverLayers:
+class TestRegisterAndRemoveLayerRefuseDatasetGraphs:
     """``register_layer`` does not bind, and ``remove_layer`` does not release, a dataset graph.
 
     A dataset graph is the registry or an ontology graph (holonic#106). The

@@ -714,11 +714,11 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - acceptance: Given 2 holons, when `validate_all()` is called, then a dict with 2 entries is returned, each value a `MembraneResult`.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestValidateAll
 
-- R9.28 `traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST roll back injected triples and raise `MembraneBreachError`. Rollback restores a pre-injection snapshot of the target interior.
+- R9.28 `traverse()` MUST accept `fail_on_breach: bool = False`. When True and validation returns COMPROMISED, it MUST raise `MembraneBreachError`. When True and membrane validation fails or raises, `KeyboardInterrupt` included, the projection MUST NOT be written and the target interior MUST be unchanged. `traverse_template()` MUST do the same.
   - priority: MUST
   - implementation: verified
-  - constrains: holonic/client.py (traverse)
-  - acceptance: Given a traversal that produces COMPROMISED validation, when `fail_on_breach=True`, then `MembraneBreachError` is raised and the target interior is unchanged. Injected nodes of a type no shape targets compromise the membrane (R3.7).
+  - constrains: holonic/client.py (traverse), holonic/client.py (traverse_template), holonic/_traversal.py (_deliver)
+  - acceptance: Given a traversal that produces COMPROMISED validation, when `fail_on_breach=True`, then `MembraneBreachError` is raised and the target interior is unchanged. Injected nodes of a type no shape targets compromise the membrane (R3.7). Given a target boundary whose shape's targets cannot be evaluated, when `traverse()` or `traverse_template()` is called with `fail_on_breach=True`, then the target interior is unchanged; when validation raises any other exception, `KeyboardInterrupt` included, then the target interior is unchanged. Given a projection that carries blank nodes, and a target interior that already holds an equal blank-node subgraph, when validation returns COMPROMISED or raises under `fail_on_breach=True`, then the target interior is unchanged.
   - verifiedBy: src/holonic/test/test_verified_gaps.py::TestFailClosedTraversal
 
 - R9.29 `update_portal()` MUST update portal properties in-place without requiring remove+add. Uses per-graph SPARQL DELETE for old values and Turtle parse for new values.
@@ -854,7 +854,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_lifecycle.py::TestRemoveLayerProvenance
   - verifiedBy: src/holonic/test/test_fuseki_integration.py::TestFusekiRemoveLayer
   - verifiedBy: src/holonic/test/test_fuseki_integration.py::TestFusekiRemoveLayerProvenance
-  - verifiedBy: src/holonic/test/test_register_layer.py::TestDatasetGraphsAreNeverLayers
+  - verifiedBy: src/holonic/test/test_register_layer.py::TestRegisterAndRemoveLayerRefuseDatasetGraphs
 
 - R9.46 The library MUST provide `HolonicDataset.register_layer(holon_iri, graph_iri, role)`, which registers a named graph as a layer of a holon without writing to the graph. `role` MUST be one of `"interior"`, `"boundary"`, `"projection"`, and `"context"`. The method MUST write to the registry the binding `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`, or `cga:hasContext` from the holon to the graph, the graph's `cga:HolonicGraph` typing, and its `cga:graphRole`, as the layer writer for the role does, and MUST return `graph_iri`. The graph MUST hold the same triples after the call as before. The method MUST register a graph that holds no triples or that the store does not hold. A second call with the same arguments MUST leave the registry's binding and typing triples and the graph unchanged. The method MUST raise `ValueError` and write nothing when `role` is not one of the four strings, when either IRI is invalid, or when `graph_iri` is the registry graph or one of the ontology graphs `urn:holonic:ontology:cga` and `urn:holonic:ontology:cga-shapes`. `remove_holon` and `remove_layer` MUST release a graph registered by this method by the rules R9.20 and R9.45 state. When `metadata_updates="eager"`, the metadata of the graph MUST be refreshed.
   - priority: MUST
@@ -864,7 +864,7 @@ Make it practical to build holarchies for digital engineering, enterprise knowle
   - verifiedBy: src/holonic/test/test_register_layer.py::TestRegisterLayer
   - verifiedBy: src/holonic/test/test_register_layer.py::TestRegisterLayerRemoval
   - verifiedBy: src/holonic/test/test_register_layer.py::TestRegisterLayerTraversability
-  - verifiedBy: src/holonic/test/test_register_layer.py::TestDatasetGraphsAreNeverLayers
+  - verifiedBy: src/holonic/test/test_register_layer.py::TestRegisterAndRemoveLayerRefuseDatasetGraphs
   - verifiedBy: src/holonic/test/test_fuseki_integration.py::TestFusekiRegisterLayer
 
 ### Deferred to 0.8.0+

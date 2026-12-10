@@ -596,7 +596,7 @@ class HolonicDataset:
 
         # Traversal engine (0.8.0, AR1/CQ1 decomposition). Owns portal
         # crossing: layer scoping, CONSTRUCT execution, projection
-        # injection/rollback, and traversal outcome recording.
+        # injection, and traversal outcome recording.
         from holonic._traversal import TraversalEngine
 
         self._traversal = TraversalEngine(self)
@@ -2262,10 +2262,18 @@ class HolonicDataset:
         inject :
             If True, inject projected triples into the target's first interior.
         validate :
-            If True, validate the target membrane after injection.
+            If True, validate the target membrane: after injection, or
+            before it when ``fail_on_breach`` is True.
         fail_on_breach :
-            If True and validation returns COMPROMISED, roll back the
-            injected triples and raise :class:`MembraneBreachError`.
+            If True, validate the projection together with the target's
+            interiors before writing it, and write it only when the
+            membrane is not COMPROMISED. When validation returns
+            COMPROMISED, raise :class:`MembraneBreachError`; when it raises,
+            such as :class:`ShapeTargetError`, propagate the exception. In
+            both cases nothing is written to the target interior; a
+            target with no registered interior still gets
+            ``<target>/interior`` bound in the registry. The
+            ``on_validation`` hooks run before the write.
             Implies ``validate=True``.
         agent_iri :
             If provided, record PROV-O provenance.
@@ -2348,11 +2356,19 @@ class HolonicDataset:
         inject :
             If True, inject projected triples into the target's first interior.
         validate :
-            If True, validate the target membrane after injection.
+            If True, validate the target membrane: after injection, or
+            before it when ``fail_on_breach`` is True.
         fail_on_breach :
-            If True and validation returns COMPROMISED, remove the injected
-            triples and raise :class:`MembraneBreachError`. Implies
-            ``validate=True``.
+            If True, validate the projection together with the target's
+            interiors before writing it, and write it only when the
+            membrane is not COMPROMISED. When validation returns
+            COMPROMISED, raise :class:`MembraneBreachError`; when it raises,
+            such as :class:`ShapeTargetError`, propagate the exception. In
+            both cases nothing is written to the target interior; a
+            target with no registered interior still gets
+            ``<target>/interior`` bound in the registry. The
+            ``on_validation`` hooks run before the write.
+            Implies ``validate=True``.
         agent_iri :
             If provided, record a PROV-O traversal activity in the target's
             context graph that names the template with ``prov:used`` and

@@ -228,8 +228,8 @@ membrane reported `Intact` whatever the interior held. It is now applied:
 
 - a holon whose interior violates such a shape is reported `Weakened` or
   `Compromised` by `validate_membrane()`, `validate_all()`, and `dry_run()`;
-- `traverse(..., fail_on_breach=True)` raises `MembraneBreachError` and rolls
-  the injection back where it used to inject;
+- `traverse(..., fail_on_breach=True)` raises `MembraneBreachError` and
+  writes nothing to the target interior where it used to inject;
 - `MembraneResult.untargeted` no longer comes back empty for such a boundary,
   and lists the typed nodes no target selects, at Info unless the holon
   declares `cga:untargetedTypeSeverity`;
@@ -618,11 +618,36 @@ records no traversal activity. With `validate=True` and an `agent_iri` it
 records the validation activity in the target's context graph, as for any
 other portal.
 
+### `fail_on_breach` validates the projection before it writes it (#101, #118)
+
+`traverse(..., fail_on_breach=True)` and `traverse_template(...,
+fail_on_breach=True)` validate the projection together with the target's
+interiors before writing it, and write it only when the membrane is not
+COMPROMISED (D-0.9.0-18). A breach or a validation that raises writes nothing
+to the target interior, so the blank-node triples that the 0.8.0 rollback
+(C2, below) kept are not written either. A `fail_on_breach=True` call no
+longer needs the exclusive access to the target interior that C2 required for
+a projection that carries blank nodes. A triple another writer adds to the
+target interior between validation and the write is not validated together
+with the projection. A refused traversal into a target with no registered
+interior still binds `<target>/interior` in the registry (#113). When the
+target interior is also one of the target's boundary graphs, the projection
+joins the shapes as well, so validation gives the result it would give after
+the write.
+
+The `on_validation` hooks now run before the projection is written. A hook
+that reads the target interior during a `fail_on_breach=True` traversal sees
+the interior without the projection, where it saw the projection before 0.9.0.
+The `MembraneResult` it receives describes the interior with the projection, as
+before. A hook that needs the written interior reads it from an `on_traversal`
+hook, which still runs after the write. Without `fail_on_breach` the order is
+unchanged.
+
 ### `fail_on_breach` rejects injected types no shape targets (#50)
 
 `traverse(..., fail_on_breach=True)` now treats each node it injects whose
-types no boundary shape targets as a violation, rolls the injection back, and
-raises `MembraneBreachError`. Before 0.9.0 such nodes passed, because SHACL
+types no boundary shape targets as a violation, writes nothing to the target
+interior, and raises `MembraneBreachError`. Before 0.9.0 such nodes passed, because SHACL
 validates only the nodes its shapes target.
 
 A traversal breaks under this change when its portal injects auxiliary node

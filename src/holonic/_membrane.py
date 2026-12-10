@@ -334,7 +334,14 @@ class MembraneValidator:
     def __init__(self, ds: HolonicDataset):
         self._ds = ds
 
-    def validate_membrane(self, holon_iri: str, *, injected: Graph | None = None) -> MembraneResult:
+    def validate_membrane(
+        self,
+        holon_iri: str,
+        *,
+        injected: Graph | None = None,
+        pending: Graph | None = None,
+        pending_graph: str | None = None,
+    ) -> MembraneResult:
         """Validate a holon's interior(s) against its boundary shape(s).
 
         Collects all cga:hasInterior graphs as data and all cga:hasBoundary
@@ -352,13 +359,28 @@ class MembraneValidator:
         that injects a type no shape covers breaches the membrane while nodes
         already in the interior do not.
 
+        ``pending`` is triples not yet written to ``pending_graph``, validated
+        as if they were: they join the data graph when ``pending_graph`` is an
+        interior of the holon, and the shapes graph when it is a boundary of
+        the holon, so a graph bound in both roles contributes them to both.
+        The store is not changed, and the ``on_validation`` hooks receive the
+        result before the caller writes them.
+
         Raises:
             ShapeTargetError: When the targets of a boundary shape cannot be
                 evaluated.
+            ValueError: When only one of ``pending`` and ``pending_graph`` is
+                given, or when ``pending_graph`` is neither an interior nor a
+                boundary of the holon.
         """
         from holonic.client import _bind_iri, _health_from_report, _parse_shacl_report
 
         log.debug("validate_membrane(%s)", holon_iri)
+        if (pending is None) != (pending_graph is None):
+            raise ValueError("pending and pending_graph are given together or not at all")
+
+        def receives_pending(graph_iri: object) -> bool:
+            return pending is not None and str(graph_iri) == pending_graph
 
         # Collect interior graphs (union)
         interior_rows = self._ds.backend.query(Q.GET_HOLON_INTERIORS, holon=_bind_iri(holon_iri))
@@ -367,6 +389,8 @@ class MembraneValidator:
             g = self._ds._safe_layer_graph(row["graph"])
             for triple in g:
                 data_graph.add(triple)
+            if receives_pending(row["graph"]):
+                data_graph += pending
 
         # Collect boundary graphs (union)
         boundary_rows = self._ds.backend.query(Q.GET_HOLON_BOUNDARIES, holon=_bind_iri(holon_iri))
@@ -376,6 +400,14 @@ class MembraneValidator:
             g = self._ds._safe_layer_graph(row["graph"], missing=missing_boundaries)
             for triple in g:
                 shapes_graph.add(triple)
+            if receives_pending(row["graph"]):
+                shapes_graph += pending
+        if pending_graph is not None and not any(
+            receives_pending(row["graph"]) for row in (*interior_rows, *boundary_rows)
+        ):
+            raise ValueError(
+                f"{pending_graph} is neither an interior nor a boundary of {holon_iri}"
+            )
 
         if len(shapes_graph) == 0:
             return MembraneResult(

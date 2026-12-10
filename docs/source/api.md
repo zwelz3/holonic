@@ -161,21 +161,23 @@ consumers using mypy or pyright get full type-checking support.
 ## Governance & Safety (0.6.0)
 
 **Fail-closed traversal.** `traverse(fail_on_breach=True)` validates
-the target membrane after injection. If COMPROMISED, exactly the
-triples this call injected are removed and `MembraneBreachError` is
-raised, leaving the target as it was. The projection hash is written
-only after validation passes, so a rolled-back breach never suppresses a
-later retry.
+the projection together with the target's interiors before it writes
+the projection, and writes it only when the membrane is not COMPROMISED
+(D-0.9.0-18). If COMPROMISED, `MembraneBreachError` is raised; if
+validation raises, the exception propagates. Either way nothing is
+written to the target interior, blank-node triples included; a target
+with no registered interior still gets `<target>/interior` bound in the
+registry. The
+`on_validation` hooks run before the write. The projection hash is
+written only after validation passes, so a refused traversal never
+suppresses a later retry.
 
 SHACL `sh:targetClass` reports conformant when the target class has no
 instances, so a boundary shape that targets the *expected* type does not
 catch a portal that injects the *wrong* one. Since 0.9.0 a fail-closed
 traversal also treats injected nodes whose types no boundary shape
 targets as violations (R3.7; see "Untargeted types" below), which closes
-SPEC OQ11. One limitation remains: because the rollback uses
-`DELETE DATA`, a projection that injects blank nodes requires exclusive
-access to the target interior for the duration of the call (see
-`docs/MIGRATION.md`).
+SPEC OQ11.
 
 **Dry-run simulation.** `dry_run(source, target)` runs the portal's
 CONSTRUCT, merges with the target's existing interior in memory, and
@@ -326,7 +328,8 @@ source_layer=None, capabilities=(), ...)` writes it to the boundary
 graph of `holon_iri`, the holon that offers it, and mirrors it into the
 registry. `traverse_template(iri, target_iri, ...)` takes the same
 keywords as `traverse()`: it runs the query against the source, injects
-into the target, validates, rolls back on breach, and records an
+into the target, validates, writes nothing to the target interior on
+breach, and records an
 activity that names the template. Nothing is written to the source
 holon's graphs, so concurrent traversals into per-run target holons
 leave no portals behind. `find_portal_templates(capability=)` and
