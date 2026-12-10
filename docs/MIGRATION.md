@@ -541,6 +541,17 @@ portal, declare it in a graph that stays, for example the boundary of its source
 holon. A portal also declared in another graph keeps its declarations there and
 its mirror, and triples about a portal in any other graph are not deleted.
 
+### The projection writers and `traverse_portal` reject an unsafe graph or agent IRI (#128)
+
+`project_holon()`, `apply_pipeline()`, and `run_projection()` raise
+`ValueError` for a `store_as` that `validate_iri()` rejects, `run_projection()`
+for such an `agent_iri`, and `traverse_portal()` for such an `inject_into`.
+Each raises before it writes anything. Before 0.9.0 each wrote the graph and
+then raised while registering or recording it, or stored the IRI: an
+`agent_iri` containing a space was recorded as a `file://` IRI, and an
+`inject_into` was never checked. An empty value still means none. Percent-encode
+an unsafe character instead, as for every `add_*` method.
+
 ### `cga:sourceLayer` matches the `cga:` terms exactly (#70)
 
 `traverse_portal()` and `traverse_template()` compared the `cga:sourceLayer`
@@ -670,7 +681,9 @@ target's boundary graph:
 
 `cga:permitsType` also exempts subclasses. To report such nodes without
 failing the traversal, declare `cga:untargetedTypeSeverity sh:Warning` (or
-`sh:Info`) on the holon instead. `validate_membrane()` and `dry_run()` keep
+`sh:Info`) on the holon instead. Declare one value: when the holon's boundary
+graphs state two distinct values, membrane validation raises `ValueError`.
+`validate_membrane()` and `dry_run()` keep
 their health; they list untargeted nodes in `MembraneResult.untargeted` at Info
 unless the holon declares a severity.
 

@@ -305,12 +305,26 @@ def untargeted_policy(shapes: Graph, holon: URIRef) -> tuple[set[URIRef], Node |
     subject: ``cga:permitsType`` names a class whose instances need no
     targeting shape, and ``cga:untargetedTypeSeverity`` names the
     severity (``sh:Violation``, ``sh:Warning``, or ``sh:Info``) at which an
-    untargeted node is reported.
+    untargeted node is reported. The severity is ``None`` when none is
+    declared.
+
+    Raises:
+        ValueError: When ``shapes`` holds two or more distinct values of
+            ``cga:untargetedTypeSeverity`` for ``holon``.
 
     .. versionadded:: 0.9.0
     """
     permitted = {t for t in shapes.objects(holon, CGA.permitsType) if isinstance(t, URIRef)}
-    return permitted, shapes.value(holon, CGA.untargetedTypeSeverity)
+    declared = sorted(
+        set(shapes.objects(holon, CGA.untargetedTypeSeverity)), key=lambda value: value.n3()
+    )
+    if len(declared) > 1:
+        values = ", ".join(value.n3() for value in declared)
+        raise ValueError(
+            f"{holon} declares {len(declared)} values of cga:untargetedTypeSeverity in its "
+            f"boundary graphs ({values}); declare one"
+        )
+    return permitted, declared[0] if declared else None
 
 
 def untargeted_severity_label(declared: Node | None, default: str) -> str:
@@ -369,6 +383,9 @@ class MembraneValidator:
         Raises:
             ShapeTargetError: When the targets of a boundary shape cannot be
                 evaluated.
+            ValueError: When the holon's boundary graphs state two or more
+                distinct values of ``cga:untargetedTypeSeverity`` for it
+                (:func:`untargeted_policy`).
             ValueError: When only one of ``pending`` and ``pending_graph`` is
                 given, or when ``pending_graph`` is neither an interior nor a
                 boundary of the holon.

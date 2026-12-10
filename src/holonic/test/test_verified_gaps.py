@@ -19,6 +19,9 @@ from holonic import (
     MembraneBreachError,
     MembraneHealth,
     MembraneResult,
+    ProjectionPipeline,
+    ProjectionPipelineSpec,
+    ProjectionPipelineStep,
     RdflibBackend,
 )
 
@@ -930,6 +933,153 @@ class TestIncrementalTraversal:
         assert any("no-op" in lbl.lower() or "skip" in lbl.lower() for lbl in labels), (
             "No traversal marked as no-op despite identical source data."
         )
+
+
+# ══════════════════════════════════════════════════════════
+# Arguments checked before the first write (holonic#128, item 7)
+# ══════════════════════════════════════════════════════════
+
+
+INVALID_IRI = "urn:not valid"
+COPY_ALL = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+
+
+def dataset_state(ds):
+    """Return every named graph of ``ds`` with its triples as sorted N-Triples lines."""
+    return {
+        str(graph_iri): sorted(ds.backend.get_graph(graph_iri).serialize(format="nt").splitlines())
+        for graph_iri in ds.backend.list_named_graphs()
+    }
+
+
+def traversal_labels(ds):
+    return sorted(t.portal_label for t in ds.collect_audit_trail().traversals)
+
+
+class TestTraversalArgumentsAreCheckedBeforeAnyWrite:
+    """An argument a writer refuses changes nothing in the store (R4.4, R5.1)."""
+
+    TRAVERSALS = {
+        "traverse": lambda ds, **kw: ds.traverse("urn:holon:src", "urn:holon:tgt", **kw),
+        "traverse_template": lambda ds, **kw: ds.traverse_template(
+            "urn:template:src", "urn:holon:tgt", **kw
+        ),
+        "traverse_path": lambda ds, **kw: ds.traverse_path("urn:holon:src", "urn:holon:tgt", **kw),
+    }
+
+    STORE_AS_WRITERS = {
+        "project_holon": lambda ds, **kw: ds.project_holon("urn:holon:src", **kw),
+        "apply_pipeline": lambda ds, **kw: ds.apply_pipeline(
+            "urn:holon:src", ProjectionPipeline("copy").add_construct("copy", COPY_ALL), **kw
+        ),
+        "run_projection": lambda ds, **kw: ds.run_projection(
+            "urn:holon:src", "urn:pipeline:copy", **kw
+        ),
+    }
+
+    @pytest.fixture
+    def ds(self):
+        ds = HolonicDataset(RdflibBackend())
+        ds.add_holon("urn:holon:src", "Src")
+        ds.add_interior("urn:holon:src", "<urn:thing:1> a <urn:ex:Thing> .")
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_portal("urn:portal:src-tgt", "urn:holon:src", "urn:holon:tgt", COPY_ALL)
+        ds.add_portal_template("urn:template:src", "urn:holon:src", "urn:holon:src", COPY_ALL)
+        return ds
+
+    @pytest.mark.parametrize("fail_on_breach", [False, True])
+    @pytest.mark.parametrize("run", TRAVERSALS.values(), ids=TRAVERSALS)
+    def test_an_invalid_agent_writes_nothing(self, ds, run, fail_on_breach):
+        before = dataset_state(ds)
+
+        with pytest.raises(ValueError, match="agent_iri"):
+            run(ds, fail_on_breach=fail_on_breach, agent_iri=INVALID_IRI)
+
+        assert dataset_state(ds) == before
+
+    @pytest.mark.parametrize("fail_on_breach", [False, True])
+    @pytest.mark.parametrize("run", TRAVERSALS.values(), ids=TRAVERSALS)
+    def test_a_retry_with_a_valid_agent_delivers_and_records(self, ds, run, fail_on_breach):
+        with pytest.raises(ValueError, match="agent_iri"):
+            run(ds, fail_on_breach=fail_on_breach, agent_iri=INVALID_IRI)
+
+        run(ds, fail_on_breach=fail_on_breach, agent_iri="urn:agent:a")
+
+        interior = ds.backend.get_graph("urn:holon:tgt/interior")
+        assert (URIRef("urn:thing:1"), RDF.type, URIRef("urn:ex:Thing")) in interior
+        labels = traversal_labels(ds)
+        assert len(labels) == 1
+        assert not labels[0].startswith("no-op")
+
+    @pytest.mark.parametrize(
+        "call",
+        [
+            lambda ds: ds.traverse(INVALID_IRI, "urn:holon:tgt"),
+            lambda ds: ds.traverse("urn:holon:src", INVALID_IRI),
+            lambda ds: ds.traverse_template(INVALID_IRI, "urn:holon:tgt"),
+            lambda ds: ds.traverse_template("urn:template:src", INVALID_IRI),
+            lambda ds: ds.traverse_path(INVALID_IRI, "urn:holon:tgt"),
+            lambda ds: ds.traverse_path("urn:holon:src", INVALID_IRI),
+        ],
+        ids=[
+            "traverse-source",
+            "traverse-target",
+            "traverse_template-template",
+            "traverse_template-target",
+            "traverse_path-source",
+            "traverse_path-target",
+        ],
+    )
+    def test_an_invalid_holon_or_template_writes_nothing(self, ds, call):
+        before = dataset_state(ds)
+
+        with pytest.raises(ValueError):
+            call(ds)
+
+        assert dataset_state(ds) == before
+
+    def test_traverse_portal_refuses_an_invalid_inject_into_before_writing(self, ds):
+        eager = HolonicDataset(ds.backend, metadata_updates="eager")
+        before = dataset_state(eager)
+
+        with pytest.raises(ValueError, match="inject_into"):
+            eager.traverse_portal("urn:portal:src-tgt", inject_into=INVALID_IRI)
+
+        assert dataset_state(eager) == before
+
+    @staticmethod
+    def _register_copy_pipeline(ds):
+        ds.register_pipeline(
+            ProjectionPipelineSpec(
+                iri="urn:pipeline:copy",
+                name="Copy",
+                steps=[ProjectionPipelineStep(name="copy", construct_query=COPY_ALL)],
+            )
+        )
+
+    @pytest.mark.parametrize("write", STORE_AS_WRITERS.values(), ids=STORE_AS_WRITERS)
+    def test_an_invalid_store_as_writes_nothing(self, ds, write):
+        self._register_copy_pipeline(ds)
+        before = dataset_state(ds)
+
+        with pytest.raises(ValueError, match="store_as"):
+            write(ds, store_as=INVALID_IRI)
+
+        assert dataset_state(ds) == before
+
+    def test_run_projection_refuses_an_invalid_agent_before_writing(self, ds):
+        self._register_copy_pipeline(ds)
+        before = dataset_state(ds)
+
+        with pytest.raises(ValueError, match="agent_iri"):
+            ds.run_projection(
+                "urn:holon:src",
+                "urn:pipeline:copy",
+                store_as="urn:holon:src/projection/copy",
+                agent_iri=INVALID_IRI,
+            )
+
+        assert dataset_state(ds) == before
 
 
 # ══════════════════════════════════════════════════════════

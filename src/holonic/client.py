@@ -959,8 +959,13 @@ class HolonicDataset:
 
         ``keep`` says whether the removal keeps the graph, as
         :meth:`_layer_graphs_kept_on_removal` decides it. A deleted graph
-        loses its registry typing, metadata, and class inventory records;
-        the caller removes the registry mirrors it backs first, with
+        loses its registry typing (``rdf:type`` ``cga:HolonicGraph`` and
+        every ``cga:graphRole`` value), its metadata
+        (``cga:tripleCount``, ``cga:lastModified``, ``cga:refreshedAt``), and
+        its ``cga:ClassInstanceCount`` records. Every other registry triple
+        whose subject is ``graph_iri`` stays, such as the registration of a
+        holon or the mirror of a portal named by the same IRI. The caller
+        removes the registry mirrors the graph backs first, with
         :meth:`_remove_registry_mirrors_declared_only_in`. No graph other
         than the registry and ``graph_iri`` changes. A kept graph loses
         the triples whose subject is ``holon_iri`` and whose predicate is
@@ -992,8 +997,16 @@ class HolonicDataset:
             self.backend.update(
                 f"""
                 PREFIX cga: <urn:holonic:ontology:>
-                DELETE WHERE {{
+                PREFIX rdf: <http://www.w3.org/1999/02/22-rdf-syntax-ns#>
+                DELETE {{
                     GRAPH <{registry}> {{ <{graph_iri}> ?p ?o . }}
+                }}
+                WHERE {{
+                    GRAPH <{registry}> {{ <{graph_iri}> ?p ?o . }}
+                    FILTER(
+                        ?p IN (cga:graphRole, cga:tripleCount, cga:lastModified, cga:refreshedAt)
+                        || (?p = rdf:type && ?o = cga:HolonicGraph)
+                    )
                 }} ;
                 DELETE WHERE {{
                     GRAPH <{registry}> {{
@@ -1291,7 +1304,10 @@ class HolonicDataset:
         binding from the holon to the graph in the registry. The graph,
         with its typing and metadata, is deleted when no other registered
         holon binds it, by the rule :meth:`remove_holon` applies to each
-        layer graph. A portal or portal template that states its
+        layer graph. The registry triples about ``graph_iri`` that are not
+        its typing or metadata stay, so a holon or a portal named by the
+        same IRI keeps its registration or registry mirror. A portal or
+        portal template that states its
         ``cga:sourceHolon`` in the deleted graph loses its triples there
         with the graph. It loses its registry mirror, and the registry's
         ``cga:offersTemplate`` triples naming it, unless one remaining graph
@@ -2222,7 +2238,8 @@ class HolonicDataset:
             IRI of the portal to traverse.
         inject_into :
             If provided, the resulting triples are also appended into
-            this named graph in the dataset.
+            this named graph in the dataset. Raises :class:`ValueError`,
+            before anything is written, if :func:`validate_iri` rejects it.
         unscoped_portals_allowed :
             Opt in to the legacy behaviour of running the CONSTRUCT against
             the entire dataset. Equivalent to declaring
@@ -2306,6 +2323,9 @@ class HolonicDataset:
             If no direct portal exists, or if every direct portal is
             blocked, a blank node, or named by such an IRI and the one
             ``find_portal`` returns is a blank node or named by such an IRI.
+            Also if :func:`validate_iri` rejects ``source_iri``,
+            ``target_iri``, or a non-empty ``agent_iri``; these are checked
+            before anything is written.
         """
         return self._traversal.traverse(
             source_iri,
@@ -2391,7 +2411,9 @@ class HolonicDataset:
         ValueError
             If ``template_iri`` is not a ``cga:PortalTemplate`` with a
             ``cga:sourceHolon``, is typed ``cga:IconPortal``, carries no
-            CONSTRUCT query, or cannot be scoped.
+            CONSTRUCT query, or cannot be scoped, or if :func:`validate_iri`
+            rejects ``template_iri``, ``target_iri``, or a non-empty
+            ``agent_iri``. An argument is checked before anything is written.
         MembraneBreachError
             If ``fail_on_breach=True`` and the target is COMPROMISED.
 
@@ -2453,7 +2475,9 @@ class HolonicDataset:
         Raises:
         ------
         ValueError
-            If no path exists between source and target.
+            If no path exists between source and target, or if
+            :func:`validate_iri` rejects a non-empty ``agent_iri``, which is
+            checked before the first hop.
         MembraneBreachError
             If ``fail_on_breach=True`` and a hop produces COMPROMISED.
 
@@ -2530,6 +2554,8 @@ class HolonicDataset:
             If no direct portal exists, or if every direct portal is
             blocked, a blank node, or named by such an IRI and the one
             ``find_portal`` returns is a blank node or named by such an IRI.
+            Also if the target's boundary graphs state two or more distinct
+            values of ``cga:untargetedTypeSeverity`` for the target.
         ShapeTargetError
             If the targets of one of the target's boundary shapes cannot be
             evaluated.
@@ -2552,6 +2578,8 @@ class HolonicDataset:
         Raises:
             ShapeTargetError: When the targets of a boundary shape cannot be
                 evaluated.
+            ValueError: When the holon's boundary graphs state two or more
+                distinct values of ``cga:untargetedTypeSeverity`` for it.
 
         .. versionchanged:: 0.9.0
            Applies SPARQL-based targets, ignores SHACL rules, and fills
@@ -2806,6 +2834,8 @@ class HolonicDataset:
         store_as :
             If provided, serialize the LPG back to triples and store
             in this named graph (registered as a projection layer).
+            Raises :class:`ValueError`, before anything is written, if
+            :func:`validate_iri` rejects it.
         **lpg_kwargs :
             Forwarded to project_to_lpg() -- collapse_types, resolve_blanks, etc.
 
@@ -2815,6 +2845,8 @@ class HolonicDataset:
         """
         from holonic.projections import project_to_lpg
 
+        if store_as:
+            _validate_iri(store_as, "store_as")
         interior_rows = self.backend.query(Q.GET_HOLON_INTERIORS, holon=_bind_iri(holon_iri))
         graphs = [self.backend.get_graph(r["graph"]) for r in interior_rows]
 
@@ -2915,12 +2947,16 @@ class HolonicDataset:
         pipeline :
             A ProjectionPipeline instance.
         store_as :
-            If provided, store the result as a named graph.
+            If provided, store the result as a named graph. Raises
+            :class:`ValueError`, before anything is written, if
+            :func:`validate_iri` rejects it.
 
         Returns:
         -------
         rdflib.Graph
         """
+        if store_as:
+            _validate_iri(store_as, "store_as")
         interior_rows = self.backend.query(Q.GET_HOLON_INTERIORS, holon=_bind_iri(holon_iri))
         graphs = [self.backend.get_graph(r["graph"]) for r in interior_rows]
         merged = sum(graphs, Graph()) if graphs else Graph()
@@ -3719,10 +3755,16 @@ class HolonicDataset:
         Raises:
         ------
         ValueError
-            If ``spec_iri`` is not registered.
+            If ``spec_iri`` is not registered, or if :func:`validate_iri`
+            rejects a non-empty ``store_as`` or ``agent_iri``. These are
+            checked before anything is written.
         TransformNotFoundError
             If a step references an unknown transform.
         """
+        if store_as:
+            _validate_iri(store_as, "store_as")
+        if agent_iri:
+            _validate_iri(agent_iri, "agent_iri")
         return self._pipelines.run_projection(
             holon_iri,
             spec_iri,

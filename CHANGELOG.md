@@ -188,6 +188,17 @@ on a clause listed under Known issues.
   `conforms=True` for a report that holds only `sh:Info` results.
   Provisional: R3.6. MIGRATION section: "Unrecognized SHACL severities
   compromise the membrane".
+- **The projection writers and `traverse_portal` validate the graph and agent
+  IRIs they write before writing** (R9.41; holonic#128). `project_holon`,
+  `apply_pipeline`, and `run_projection` raise `ValueError` for a `store_as`
+  that `validate_iri` rejects, `run_projection` for such an `agent_iri`, and
+  `traverse_portal` for such an `inject_into`, before anything is written.
+  Before, each wrote the graph and then raised while registering or
+  recording it, or accepted the IRI: rdflib's Turtle parser stored an
+  `agent_iri` containing a space as a `file://` IRI, and `inject_into` was
+  never checked. An empty value still means none. MIGRATION section: "The
+  projection writers and `traverse_portal` reject an unsafe graph or agent
+  IRI".
 
 ### Changed
 
@@ -532,6 +543,38 @@ on a clause listed under Known issues.
 
 ### Fixed
 
+- **`remove_layer` and `remove_holon` keep the registration of a holon or
+  portal that a deleted graph's IRI names** ([#128](https://github.com/zwelz3/holonic/issues/128),
+  R9.45, R9.20, D-0.9.0-19). Deleting a layer graph removed every registry
+  triple whose subject is the graph's IRI. When that IRI also named a holon,
+  `remove_layer` unregistered it, including the holon the call keeps; when it
+  named a portal, the portal lost its registry mirror. `remove_holon` did the
+  same, as in 0.8.0. A deleted graph now loses only its typing (`rdf:type`
+  `cga:HolonicGraph` and `cga:graphRole`), its metadata
+  (`cga:tripleCount`, `cga:lastModified`, `cga:refreshedAt`), and its
+  `cga:ClassInstanceCount` records. Any other registry triple about the IRI,
+  such as a label a caller wrote about the graph, now stays.
+- **Two values of `cga:untargetedTypeSeverity` refuse membrane validation**
+  ([#128](https://github.com/zwelz3/holonic/issues/128), R3.7, D-0.9.0-20).
+  The severity was read with `Graph.value` over the holon's boundary graphs.
+  With `sh:Info` and `sh:Violation` both stated, whether
+  `traverse(fail_on_breach=True)` wrote an untargeted node or raised
+  `MembraneBreachError` depended on the process's hash seed, or on the order
+  of the boundary graphs. `validate_membrane`, `validate_all`, `dry_run`, and
+  every traversal that validates now raise `ValueError` naming the values
+  when the holon's boundary graphs state two or more distinct values. A
+  fail-closed traversal raises before it writes. Provisional: R3.7.
+- **An invalid argument no longer leaves a traversal half written**
+  ([#128](https://github.com/zwelz3/holonic/issues/128), R4.4, R5.1).
+  `traverse` and `traverse_template` checked `agent_iri` only when recording
+  provenance, after they had written the projection and
+  `cga:lastProjectionHash`. An invalid agent left the data in the target with
+  no traversal activity, and a retry with a valid agent was recorded as
+  "no-op: source unchanged". `traverse`, `traverse_template`, and
+  `traverse_path` now check `source_iri`, `target_iri`, `template_iri`, and a
+  non-empty `agent_iri` before the first write, with or without
+  `fail_on_breach`. The projection writers and `traverse_portal` check the
+  graph and agent IRIs they write first as well (see Breaking).
 - **A traversal with `fail_on_breach=True` writes nothing to the target
   interior when validation fails or raises** ([#101](https://github.com/zwelz3/holonic/issues/101),
   [#118](https://github.com/zwelz3/holonic/issues/118), R9.28, D-0.9.0-18).
@@ -880,8 +923,9 @@ on a clause listed under Known issues.
     interior, and applying the same rule in `dry_run()`.
   - R3.6: the whole requirement.
   - R3.7: the whole requirement, including the conditions under which
-    `ShapeTargetError` is raised and the ontology terms `cga:permitsType` and
-    `cga:untargetedTypeSeverity`.
+    `ShapeTargetError` is raised, the refusal of two or more values of
+    `cga:untargetedTypeSeverity`, and the ontology terms `cga:permitsType`
+    and `cga:untargetedTypeSeverity`.
   - R4.1: the refusal of the registry graph by `add_portal` and
     `add_portal_template`.
   - R4.6: the whole requirement, including the ontology term

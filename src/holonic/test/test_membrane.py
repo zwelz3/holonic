@@ -1,8 +1,14 @@
 """Tests for SHACL membrane validation."""
 
+import os
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 from rdflib import RDF, Graph, URIRef
 
+import holonic
 from holonic import (
     MembraneBreachError,
     MembraneHealth,
@@ -13,6 +19,36 @@ from holonic import (
 
 _PREFIXES = """@prefix sh: <http://www.w3.org/ns/shacl#> .
 @prefix xsd: <http://www.w3.org/2001/XMLSchema#> .
+"""
+
+
+TWO_SEVERITIES_SCRIPT = """
+import sys
+from holonic import HolonicDataset, MembraneBreachError, RdflibBackend
+
+policy = "<urn:holon:tgt> <urn:holonic:ontology:untargetedTypeSeverity> {} ."
+ds = HolonicDataset(RdflibBackend())
+ds.add_holon("urn:holon:tgt", "Tgt")
+ds.add_interior("urn:holon:tgt", "", graph_iri="urn:holon:tgt/interior")
+ds.add_boundary(
+    "urn:holon:tgt",
+    "<urn:shapes:S> a sh:NodeShape ; sh:targetClass <urn:ex:Item> . "
+    + policy.format(sys.argv[1]),
+)
+if sys.argv[2]:
+    ds.add_boundary("urn:holon:tgt", policy.format(sys.argv[2]), graph_iri="urn:graph:policy")
+ds.add_holon("urn:holon:src", "Src")
+ds.add_interior("urn:holon:src", "<urn:o:1> a <urn:ex:Other> .")
+ds.add_portal(
+    "urn:portal:all", "urn:holon:src", "urn:holon:tgt", "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+)
+try:
+    ds.traverse("urn:holon:src", "urn:holon:tgt", fail_on_breach=True)
+    print("written")
+except MembraneBreachError:
+    print("breach")
+except ValueError:
+    print("refused")
 """
 
 
@@ -631,6 +667,13 @@ class TestUntargetedTypes:
         """
     PERMIT_OTHER = "<urn:holon:tgt> <urn:holonic:ontology:permitsType> <urn:ex:Other> ."
 
+    SEVERITY_POLICY = "<urn:holon:tgt> <urn:holonic:ontology:untargetedTypeSeverity> {} ."
+    TWO_SEVERITIES = {
+        "one-graph": ("sh:Info , sh:Violation", None),
+        "two-graphs": ("sh:Info", "sh:Violation"),
+        "two-graphs-reversed": ("sh:Violation", "sh:Info"),
+    }
+
     def _target(self, ds, *, interior: str = "", policy: str = "") -> None:
         ds.add_holon("urn:holon:tgt", "Tgt")
         ds.add_interior("urn:holon:tgt", interior, graph_iri="urn:holon:tgt/interior")
@@ -768,6 +811,60 @@ class TestUntargetedTypes:
         _, result = ds.dry_run("urn:holon:src", "urn:holon:tgt")
         assert result.health == MembraneHealth.INTACT
         assert [u.focus_node for u in result.untargeted] == ["urn:o:new"]
+
+    def _target_declaring(self, ds, first: str, second: str | None, interior: str = "") -> None:
+        self._target(ds, interior=interior, policy=self.SEVERITY_POLICY.format(first))
+        if second is not None:
+            ds.add_boundary(
+                "urn:holon:tgt",
+                self.SEVERITY_POLICY.format(second),
+                graph_iri="urn:holon:tgt/boundary/policy",
+            )
+
+    @pytest.mark.parametrize(("first", "second"), TWO_SEVERITIES.values(), ids=TWO_SEVERITIES)
+    def test_two_declared_severities_refuse_validation(self, ds, first, second):
+        self._target_declaring(ds, first, second, interior="<urn:o:1> a <urn:ex:Other> .")
+        self._portal_from(ds, "<urn:o:2> a <urn:ex:Other> .")
+        with pytest.raises(ValueError, match="untargetedTypeSeverity"):
+            ds.validate_membrane("urn:holon:tgt")
+        with pytest.raises(ValueError, match="untargetedTypeSeverity"):
+            ds.dry_run("urn:holon:src", "urn:holon:tgt")
+
+    @pytest.mark.parametrize(("first", "second"), TWO_SEVERITIES.values(), ids=TWO_SEVERITIES)
+    def test_two_declared_severities_refuse_a_fail_closed_traversal_before_it_writes(
+        self, ds, first, second
+    ):
+        self._target_declaring(ds, first, second)
+        self._portal_from(ds, "<urn:o:1> a <urn:ex:Other> .")
+        with pytest.raises(ValueError, match="untargetedTypeSeverity"):
+            ds.traverse(
+                "urn:holon:src", "urn:holon:tgt", fail_on_breach=True, agent_iri="urn:agent:a"
+            )
+        assert len(ds.backend.get_graph("urn:holon:tgt/interior")) == 0
+        assert ds.collect_audit_trail().traversals == []
+
+    def test_one_severity_declared_in_two_graphs_applies(self, ds):
+        self._target_declaring(ds, "sh:Violation", "sh:Violation")
+        self._portal_from(ds, "<urn:o:1> a <urn:ex:Other> .")
+        with pytest.raises(MembraneBreachError, match="1 untargeted node"):
+            self._traverse_closed(ds)
+
+    @pytest.mark.parametrize(("first", "second"), TWO_SEVERITIES.values(), ids=TWO_SEVERITIES)
+    def test_the_refusal_does_not_depend_on_the_hash_seed(self, first, second):
+        src = Path(holonic.__file__).resolve().parents[1]
+        outcomes = set()
+        for seed in ("0", "1", "2", "3", "4", "5"):
+            env = {**os.environ, "PYTHONHASHSEED": seed}
+            env["PYTHONPATH"] = os.pathsep.join(filter(None, [str(src), env.get("PYTHONPATH")]))
+            completed = subprocess.run(
+                [sys.executable, "-c", TWO_SEVERITIES_SCRIPT, first, second or ""],
+                env=env,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            outcomes.add(completed.stdout.strip())
+        assert outcomes == {"refused"}
 
 
 class TestConformsAgreesAcrossCallers:
