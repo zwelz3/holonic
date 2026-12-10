@@ -762,6 +762,37 @@ class TestFailClosedTraversal:
         with pytest.raises(ValueError, match="together"):
             ds._membrane.validate_membrane("urn:holon:tgt", **kwargs)
 
+    def test_validate_membrane_refuses_pending_for_a_graph_the_holon_does_not_bind(self, ds):
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", "")
+        ds.add_boundary("urn:holon:tgt", self._BREACHED_SHAPE)
+        pending = Graph()
+        pending.add((URIRef("urn:x"), RDF.type, URIRef("urn:T")))
+        with pytest.raises(ValueError, match="neither an interior nor a boundary"):
+            ds._membrane.validate_membrane(
+                "urn:holon:tgt", pending=pending, pending_graph="urn:g:unrelated"
+            )
+
+    @pytest.mark.parametrize("by", ["portal", "template"])
+    def test_a_projected_permit_into_an_interior_that_is_not_a_boundary_exempts_nothing(
+        self, ds, by
+    ):
+        ds.add_holon("urn:holon:src", "Src")
+        ds.add_interior(
+            "urn:holon:src",
+            "<urn:x> a <urn:V> . <urn:holon:tgt> <urn:holonic:ontology:permitsType> <urn:V> .",
+        )
+        ds.add_holon("urn:holon:tgt", "Tgt")
+        ds.add_interior("urn:holon:tgt", "", graph_iri="urn:g:tgt")
+        ds.add_boundary("urn:holon:tgt", self._SHARED_GRAPH_SHAPE)
+        query = "CONSTRUCT { ?s ?p ?o } WHERE { ?s ?p ?o }"
+        ds.add_portal("urn:portal:all", "urn:holon:src", "urn:holon:tgt", query)
+        ds.add_portal_template("urn:template:all", "urn:holon:src", "urn:holon:src", query)
+        before = self.backend_nt(ds, "urn:g:tgt")
+        with pytest.raises(MembraneBreachError):
+            self._traverse_by(ds, by)
+        assert self.backend_nt(ds, "urn:g:tgt") == before
+
     def test_fail_on_breach_validates_the_projection_with_the_interior_it_joins(self, ds):
         ds.add_holon("urn:holon:src", "Src")
         ds.add_interior("urn:holon:src", "<urn:x> <urn:ref> <urn:e> .")

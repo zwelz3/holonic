@@ -370,7 +370,8 @@ class MembraneValidator:
             ShapeTargetError: When the targets of a boundary shape cannot be
                 evaluated.
             ValueError: When only one of ``pending`` and ``pending_graph`` is
-                given.
+                given, or when ``pending_graph`` is neither an interior nor a
+                boundary of the holon.
         """
         from holonic.client import _bind_iri, _health_from_report, _parse_shacl_report
 
@@ -401,6 +402,12 @@ class MembraneValidator:
                 shapes_graph.add(triple)
             if receives_pending(row["graph"]):
                 shapes_graph += pending
+        if pending_graph is not None and not any(
+            receives_pending(row["graph"]) for row in (*interior_rows, *boundary_rows)
+        ):
+            raise ValueError(
+                f"{pending_graph} is neither an interior nor a boundary of {holon_iri}"
+            )
 
         if len(shapes_graph) == 0:
             return MembraneResult(
