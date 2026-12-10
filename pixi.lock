@@ -9111,7 +9111,7 @@ packages:
   name: holonic
   requires_dist:
   - pyshacl>=0.25
-  - rdflib>=7,<8
+  - rdflib>=7.4,<8
   - holonic[docs,entailment,fuseki,notebooks,test,viz] ; extra == 'dev'
   - ruff ; extra == 'dev'
   - myst-parser ; extra == 'docs'
