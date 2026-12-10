@@ -16,7 +16,9 @@ declare it (R4.8, D-0.9.0-17). Those graphs are the registry and each graph
 the registry binds with `cga:hasBoundary` to an owner of the portal or
 template. The owners of a template are the holons the registry states offer
 it with `cga:offersTemplate`. The owners of a portal, and of a template no
-holon offers, are its source holons. A graph the registry binds as a holon's
+holon offers, are the source holons the registry states; when the registry
+states none, they are the holons whose bound boundary names them as its
+source. A graph the registry binds as a holon's
 interior, projection, or context declares nothing, and neither does another
 holon's boundary or a graph the registry binds to no holon. 0.8.x read these
 statements from every graph.
@@ -95,6 +97,7 @@ WHERE {
                         GRAPH <urn:holarchy:registry> { ?layerHolon ?layerRole ?ownBoundary }
                         FILTER(?layerRole IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
                     }
+                    FILTER NOT EXISTS { GRAPH <urn:holarchy:registry> { ?specification cga:sourceHolon ?registeredSource } }
                 }
                 FILTER NOT EXISTS { GRAPH <urn:holarchy:registry> { ?offering cga:offersTemplate ?specification } }
             }
@@ -146,6 +149,7 @@ WHERE {
                             GRAPH <urn:holarchy:registry> { ?layerHolon ?layerRole ?ownBoundary }
                             FILTER(?layerRole IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
                         }
+                        FILTER NOT EXISTS { GRAPH <urn:holarchy:registry> { ?specification cga:sourceHolon ?registeredSource } }
                     }
                     FILTER NOT EXISTS { GRAPH <urn:holarchy:registry> { ?offering cga:offersTemplate ?specification } }
                 }
@@ -176,6 +180,7 @@ WHERE {
                             GRAPH <urn:holarchy:registry> { ?layerHolon ?layerRole ?ownBoundary }
                             FILTER(?layerRole IN (cga:hasInterior, cga:hasProjection, cga:hasContext))
                         }
+                        FILTER NOT EXISTS { GRAPH <urn:holarchy:registry> { ?specification cga:sourceHolon ?registeredSource } }
                     }
                     FILTER NOT EXISTS { GRAPH <urn:holarchy:registry> { ?offering cga:offersTemplate ?specification } }
                 }

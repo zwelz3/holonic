@@ -30,9 +30,10 @@ All notable changes to this project will be documented in this file.
   holonic#107, holonic#108). The graphs that declare a portal or template are
   the registry and each graph the registry binds with `cga:hasBoundary` to
   an owner: a holon that offers the template, or, for a portal and a template
-  no holon offers, its source holon. Interiors, projections, contexts, other
-  holons' boundaries, and graphs the registry binds to no holon declare
-  nothing. Discovery, `holarchy_summary`, the walks of `resolve`,
+  no holon offers, a source holon the registry states, or the holon whose
+  bound boundary names it as source when the registry states none.
+  Interiors, projections, contexts, other holons' boundaries, and graphs the
+  registry binds to no holon declare nothing. Discovery, `holarchy_summary`, the walks of `resolve`,
   `PortalInfo.is_traversable`, `traverse_portal`, `traverse`, `dry_run`,
   `traverse_template`, and `find_portal_templates` read a portal's types,
   source and target, `cga:sourceLayer`, `cga:constructQuery`, `rdfs:label`,

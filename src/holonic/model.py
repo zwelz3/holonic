@@ -159,7 +159,11 @@ class PortalInfo(_DictMixin):
     subclass of ``cga:Portal``; else the smallest type IRI other than ``cga:Portal``;
     and None for a portal typed only ``cga:Portal``. Where a portal has
     several labels or queries, ``label`` and ``construct_query`` are the
-    smallest, and traversal runs that query.
+    smallest of those the declaring graphs state. Traversal runs that query
+    when every declaring graph that states a query states the same set. When
+    two declaring graphs state different sets, traversal raises ``ValueError``
+    and runs nothing, while ``construct_query`` still reports the smallest
+    and ``is_traversable`` stays True.
 
     .. versionchanged:: 0.9.0
        Added ``is_traversable`` and ``capabilities``.

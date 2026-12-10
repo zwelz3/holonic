@@ -817,8 +817,9 @@ class PortalRegistry:
         Only the provided keyword arguments are changed; unspecified
         properties are preserved. The portal IRI and source/target
         holons are immutable (use remove + add to change those). Each
-        new value is written to every graph that declares the portal and
-        to the registry.
+        new value is written to the registry and to every graph that
+        states the portal's source and target, other than a holon's
+        interior, projection, or context.
 
         Parameters
         ----------
@@ -838,10 +839,11 @@ class PortalRegistry:
 
         .. versionadded:: 0.6.0
         .. versionchanged:: 0.9.0
-           Writes the new query and label to the graphs that declare the
-           portal as well as to the registry, and the new type to all of
-           them, where it wrote the query and label to the registry only
-           and the type to the registry and one other graph.
+           Writes the new query, label, and type to the registry and to
+           every graph that states the portal's source and target, other
+           than a holon's interior, projection, or context, where it wrote
+           the query and label to the registry only and the type to the
+           registry and one other graph.
         """
         from holonic.client import _SENTINEL, _escape_ttl, _type_term
 

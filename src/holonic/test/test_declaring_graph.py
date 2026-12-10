@@ -381,6 +381,64 @@ class TestTheDeclaringGraphsCombine:
         assert delivered(ds) == {PUBLIC}
 
 
+class TestAnotherHolonsBoundaryNamingItselfAsSource:
+    """``m``'s bound boundary states ``p`` with ``m`` as its source; the registry names ``s``."""
+
+    ROGUE = "<urn:portal:p> cga:sourceHolon <urn:holon:m> ; cga:targetHolon <urn:holon:t> ."
+
+    @pytest.mark.parametrize(
+        "extra",
+        [
+            "",
+            "<urn:portal:p> a cga:SealedPortal .",
+            "<urn:portal:p> cga:isTraversable false .",
+            f'<urn:portal:p> cga:constructQuery "{INJECTED}" .',
+        ],
+        ids=["declaration", "sealed", "closed", "query"],
+    )
+    def test_it_decides_nothing(self, stores, extra):
+        state_in(stores, "urn:holon:m/boundary", f"{self.ROGUE}\n{extra}")
+
+        assert stores.find_portals_from("urn:holon:m") == []
+        assert stores.get_portal("urn:portal:p").source_iri == "urn:holon:s"
+        assert stores.find_portal("urn:holon:s", "urn:holon:t").is_traversable
+        assert [p.iri for p in stores.find_path("urn:holon:s", "urn:holon:t")] == ["urn:portal:p"]
+        stores.traverse("urn:holon:s", "urn:holon:t", validate=False)
+        assert delivered(stores) == {PUBLIC}
+
+
+@pytest.mark.parametrize("role", ["interior", "projection", "context"])
+class TestABoundaryAlsoBoundAsADataLayer:
+    """``s``'s boundary is also bound as a data layer of ``m``, so it declares nothing."""
+
+    def test_its_statements_are_not_read(self, stores, role):
+        stores.register_layer("urn:holon:m", "urn:holon:s/boundary", role)
+        state_in(
+            stores,
+            "urn:holon:s/boundary",
+            """<urn:portal:p> cga:sourceLayer cga:DatasetRole ;
+                cga:isTraversable false .""",
+        )
+
+        assert stores.find_portal("urn:holon:s", "urn:holon:t").is_traversable
+        projected = stores.traverse_portal("urn:portal:p")
+        assert SECRET not in {tuple(map(str, triple)) for triple in projected}
+
+    def test_a_portal_only_it_states_is_not_declared(self, stores, role):
+        stores.register_layer("urn:holon:m", "urn:holon:s/boundary", role)
+        state_in(
+            stores,
+            "urn:holon:s/boundary",
+            f"""<urn:portal:boundary-only> cga:sourceHolon <urn:holon:s> ;
+                cga:targetHolon <urn:holon:x> ;
+                cga:constructQuery "{COPY_ALL}" .""",
+        )
+
+        assert stores.find_portal("urn:holon:s", "urn:holon:x") is None
+        with pytest.raises(ValueError):
+            stores.traverse_portal("urn:portal:boundary-only")
+
+
 class TestTraversalOutputDeclaresNothing:
     def test_inject_into_an_unbound_graph_does_not_widen_a_portal(self, stores):
         """``inject_into`` names a graph no holon binds."""
@@ -530,6 +588,39 @@ class TestSealingBySubclassAxioms:
         with pytest.raises(SealedPortalError):
             stores.traverse("urn:holon:s", "urn:holon:t")
         assert delivered(stores) == set()
+
+
+class TestPortalTypeAxioms:
+    """R4.2: ``portal_type`` counts a subclass axiom of the registry or the ontology graph.
+
+    ``urn:ex:B`` sorts before ``cga:TransformPortal``, the type ``add_portal`` writes.
+    """
+
+    @pytest.mark.parametrize(
+        "graph,expected",
+        [("urn:holon:m/interior", f"{CGA}TransformPortal"), ("registry", "urn:ex:B")],
+    )
+    def test_the_reported_type(self, stores, graph, expected):
+        state_in(stores, stores.registry_iri, "<urn:portal:p> a <urn:ex:B> .")
+        state_in(
+            stores,
+            stores.registry_iri if graph == "registry" else graph,
+            f"<urn:ex:B> {SUBCLASS_OF} cga:Portal .",
+        )
+
+        [found] = stores.find_portals_from("urn:holon:s")
+        assert found.portal_type == expected
+
+    def test_an_axiom_in_the_ontology_graph_seals(self, stores):
+        state_in(
+            stores,
+            "urn:holonic:ontology:cga",
+            f"cga:TransformPortal {SUBCLASS_OF} cga:SealedPortal .",
+        )
+
+        assert not stores.find_portal("urn:holon:s", "urn:holon:t").is_traversable
+        with pytest.raises(SealedPortalError):
+            stores.traverse_portal("urn:portal:p")
 
 
 class TestUpdatePortal:

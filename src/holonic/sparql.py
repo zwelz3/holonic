@@ -337,6 +337,9 @@ def _owns(specification: str, owner: str) -> str:
             GRAPH ?registry {{ {owner} cga:hasBoundary ?{name}Boundary }}
             {_not_a_data_layer(f"?{name}Boundary")}
             GRAPH ?{name}Boundary {{ {specification} cga:sourceHolon {owner} }}
+            FILTER NOT EXISTS {{
+                GRAPH ?registry {{ {specification} cga:sourceHolon ?{name}RegisteredSource }}
+            }}
         }}
         FILTER NOT EXISTS {{
             GRAPH ?registry {{ ?{name}Offering cga:offersTemplate {specification} }}
@@ -376,9 +379,17 @@ def _declares(graph: str, specification: str) -> str:
             }},
             EXISTS {{ GRAPH ?registry {{ {owner} cga:offersTemplate {specification} }} }},
             IF(
-                EXISTS {{ GRAPH {graph} {{ {specification} cga:sourceHolon {owner} }} }},
-                true,
-                EXISTS {{ {_owns(specification, owner)} }}
+                EXISTS {{ GRAPH ?registry {{ {specification} cga:sourceHolon ?{name}AnySource }} }},
+                EXISTS {{ GRAPH ?registry {{ {specification} cga:sourceHolon {owner} }} }},
+                IF(
+                    EXISTS {{ GRAPH {graph} {{ {specification} cga:sourceHolon {owner} }} }},
+                    true,
+                    EXISTS {{
+                        GRAPH ?registry {{ {owner} cga:hasBoundary ?{name}OwnBoundary }}
+                        {_not_a_data_layer(f"?{name}OwnBoundary")}
+                        GRAPH ?{name}OwnBoundary {{ {specification} cga:sourceHolon {owner} }}
+                    }}
+                )
             )
         ))
     }}))"""
