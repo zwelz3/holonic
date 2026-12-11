@@ -30,7 +30,7 @@ cga: a owl:Ontology ;
         for enterprise deployment.""" ;
     owl:versionInfo "0.9.0" ;
     dcterms:created  "2026-04-03"^^xsd:date ;
-    dcterms:modified "2026-12-10"^^xsd:date ;
+    dcterms:modified "2026-12-11"^^xsd:date ;
     rdfs:seeAlso <https://zwelz3.github.io/holonic/> ;
     rdfs:seeAlso <http://www.w3.org/ns/prov#> ;
     rdfs:seeAlso <http://www.w3.org/ns/shacl#> ;

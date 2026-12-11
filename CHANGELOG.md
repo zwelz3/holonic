@@ -2,7 +2,7 @@
 
 All notable changes to this project will be documented in this file.
 
-## [0.9.0] - 2026-12-10
+## [0.9.0] - 2026-12-11
 
 ### Breaking
 
@@ -258,6 +258,16 @@ on a clause listed under Known issues.
   unit suite, and runs it again on Python 3.14 with the newest releases,
   which the classifiers list and no job tested before. MIGRATION section:
   "rdflib 7.4 is the lowest supported version".
+- **`remove_holon` and `remove_layer` keep other registry triples about a
+  deleted layer graph** (R9.20, R9.45, D-0.9.0-19; holonic#128). 0.8.x
+  deleted every registry triple whose subject is the IRI of a layer graph it
+  deleted. 0.9.0 deletes only the graph's typing, metadata, and class
+  inventory records, so a triple a caller wrote about the graph, such as its
+  `rdfs:label`, a `cga:layerRole`, or `rdf:type cga:LayerGraph`, stays in the
+  registry. The Fixed entry "`remove_layer` and `remove_holon` keep the
+  registration of a holon or portal that a deleted graph's IRI names" gives
+  the reason. MIGRATION section: "Removing a layer graph keeps other registry
+  triples about it".
 
 ### Changed
 
@@ -479,8 +489,9 @@ on a clause listed under Known issues.
   registered holon binds it, by the rule `remove_holon` applies, and returns
   `True`. The registry mirror of a portal or portal template declared in the
   deleted graph, and the registry's `cga:offersTemplate` triples naming such a
-  template, are removed unless one remaining graph other than the registry
-  states what discovery reads for the mirror's kind, so `find_portals_from`,
+  template, are removed unless one remaining graph other than the registry,
+  an interior, a projection, or a context states what discovery reads for the
+  mirror's kind, so `find_portals_from`,
   `find_path`, and `find_portal_templates` no longer return a portal or template
   whose only declaring graph was deleted. A template's mirror, which the
   registry types `cga:PortalTemplate`, is kept by the type `cga:PortalTemplate`
@@ -596,7 +607,7 @@ on a clause listed under Known issues.
   by hand and had already drifted, still citing `OQ1`–`OQ10`.
 - **`docs/spec-history.ttl`** — spec maturity recorded as `specl:MaturityAssessment`
   activities, seeded with a baseline on 2026-08-20 and given the 0.9.0
-  assessment on 2026-12-10 (maturity 100%, progress 87%, 94 of 94
+  assessment on 2026-12-11 (maturity 100%, progress 87%, 94 of 94
   requirements clean). Written
   at release cadence by `spec-history`, deliberately not in CI: the file is
   append-only and must be committed to persist, so a CI job would have to push it
@@ -779,7 +790,8 @@ on a clause listed under Known issues.
   `remove_portal_template` and `remove_holon` delete the `cga:offersTemplate`
   triples naming a removed template, and `remove_holon` and `remove_layer`
   delete them with the registry mirror of a template unless one graph other than
-  the registry and the layer graphs the call deletes types it
+  the registry, an interior, a projection, a context, and the layer graphs the
+  call deletes types it
   `cga:PortalTemplate` and states its `cga:sourceHolon`; an untyped
   `cga:sourceHolon` with a `cga:targetHolon` in another graph keeps neither
   (D-0.9.0-11). With `metadata_updates="eager"`, `remove_holon` deletes the
@@ -911,8 +923,9 @@ on a clause listed under Known issues.
   after its other metadata was deleted. `remove_holon` and `remove_layer` now
   release a layer graph through one helper, which deletes them. Both methods
   also remove the registry mirror of a portal or portal template declared in a
-  deleted graph unless a graph the call does not delete declares it as
-  discovery reads its kind, so a portal between two other holons written only
+  deleted graph unless a graph the call does not delete, other than the
+  registry, an interior, a projection, or a context, declares it as discovery
+  reads its kind, so a portal between two other holons written only
   into the removed holon's boundary no longer stays in the registry.
 - **`remove_holon` ignores a binding stated in a layer graph it deletes**
   ([#84](https://github.com/zwelz3/holonic/issues/84), R9.20). The sharing
@@ -1000,7 +1013,7 @@ on a clause listed under Known issues.
   entrypoint. The image's entrypoint installs a `shiro.ini` that requires
   admin credentials for the `/data` and `/update` endpoints. Fuseki's default
   `shiro.ini` leaves dataset endpoints anonymous.
-- **`docs/SPEC.md` reports zero SHACL warnings** (was 11). On 2026-12-10
+- **`docs/SPEC.md` reports zero SHACL warnings** (was 11). On 2026-12-11
   its maturity is 100% and its Requirement subscore 94/94. Open issues gained accountability metadata: OQ6
   a recommendation and owner (and lost a duplicated `status:` line), OQ10 and
   OQ11 an owner. OQ4 moved to `resolved` — its lazy-mode gate was usage
@@ -1071,7 +1084,9 @@ on a clause listed under Known issues.
   neither an IRI nor a prefixed name raised `ValueError`, and one with a
   prefix other than `cga:` raised rdflib's `BadSyntax`; either left a
   `cga:SealedPortal` untyped and traversable. Both now raise before
-  anything is removed or written, so a refused call changes nothing.
+  anything is removed or written, so a refused call changes nothing. Two
+  values still pass the check and open a sealed portal: `"cga:"` and a
+  blank-node label such as `"_:x"` ([#146](https://github.com/zwelz3/holonic/issues/146), Known issues).
 
 ### Known issues
 
@@ -1086,9 +1101,10 @@ on a clause listed under Known issues.
     not writing the interior, and applying the same rule in `dry_run()`.
   - R3.6: the whole requirement.
   - R3.7: the whole requirement, including the conditions under which
-    `ShapeTargetError` is raised, the refusal of two or more values of
-    `cga:untargetedTypeSeverity`, and the ontology terms `cga:permitsType`
-    and `cga:untargetedTypeSeverity`.
+    `ShapeTargetError` is raised and the ontology terms `cga:permitsType`
+    and `cga:untargetedTypeSeverity`. Its last sentence, which refuses two
+    or more values of `cga:untargetedTypeSeverity`, was confirmed by the
+    maintainer on holonic#143.
   - R4.1: the refusal of the registry graph by `add_portal` and
     `add_portal_template`.
   - R4.6: the whole requirement, including the ontology term
@@ -1142,17 +1158,35 @@ on a clause listed under Known issues.
   - A layer graph that `remove_holon` keeps because of a binding stated
     outside the registry outlives every holon that bound it
     ([#94](https://github.com/zwelz3/holonic/issues/94)).
+  - `update_portal` removes the portal's old query, label, and types from
+    every graph that states them, including another holon's interior,
+    projection, or context ([#141](https://github.com/zwelz3/holonic/issues/141)).
+  - `remove_holon(X)` removes, as a portal, every IRI that any graph states
+    with `cga:sourceHolon` or `cga:targetHolon` X, by subject and from every
+    graph. When that IRI is a registered holon, the holon is unregistered and
+    its layer graphs stay in the store. `add_portal` accepts a registered
+    holon's IRI as a portal IRI, and `remove_portal` on it unregisters the
+    holon ([#153](https://github.com/zwelz3/holonic/issues/153)).
+  - `project_holon`, `apply_pipeline`, and `run_projection` replace the graph
+    `store_as` names, which can be the registry, the ontology or shapes
+    graph, or another holon's boundary ([#154](https://github.com/zwelz3/holonic/issues/154)).
+  - A `cga:hasLayer` statement in any graph that binds a holon to an IRI
+    `validate_iri` rejects makes `refresh_metadata` of that holon raise
+    `ValueError` ([#156](https://github.com/zwelz3/holonic/issues/156)).
   - Data delivered or stored for one holon can change another holon's
     membrane or portal on a default configuration, because the layer
     bindings are read from every graph (#116) and a traversal writes into
-    the graph they select (#121). In the first path, a traversal into a
-    target whose interior and boundary are separate graphs delivers an
-    untyped statement that binds the target's interior as one of its
-    boundaries. The untargeted check reads only typed nodes, so the delivery
-    passes, and statements delivered with it then act as boundary
-    statements: they can deactivate a shape or permit a type, and a later
-    `fail_on_breach=True` traversal writes data the target's shapes reject
-    and reports INTACT. In the second path, a statement in one holon's
+    the graph they select (#121). In the first path, no earlier traversal
+    is needed. Three statements stored in any named graph G, whether G is
+    another holon's interior, a context, or a graph bound to no holon,
+    namely `<T> cga:hasBoundary <G>`, `<S> sh:deactivated true` for a shape
+    S of T, and `<T> cga:permitsType <C>`, make G a boundary of T. T's next
+    `traverse(..., fail_on_breach=True)` then writes a node that S rejects
+    and reports INTACT. A traversal can also deliver such statements: one
+    into a target whose interior and boundary are separate graphs delivers
+    an untyped statement that binds the target's interior as one of its
+    boundaries, and the untargeted check reads only typed nodes. In the
+    second path, a statement in one holon's
     interior binds the registry as another holon's interior, so a
     traversal into that holon writes its projection into the registry,
     which declares every portal (R4.8), and a statement in the projection
@@ -1161,6 +1195,22 @@ on a clause listed under Known issues.
     as `context_graph`
     ([#112](https://github.com/zwelz3/holonic/issues/112),
     [#121](https://github.com/zwelz3/holonic/issues/121)).
+    The following query lists each layer binding that is stated outside the
+    registry and is therefore read; replace `<urn:holarchy:registry>` with
+    the dataset's `registry_iri` when it differs. A row names a graph that
+    acts as a layer of `?holon` although the registry does not bind it.
+
+    ```sparql
+    PREFIX cga: <urn:holonic:ontology:>
+    SELECT ?g ?holon ?p ?graph WHERE {
+      GRAPH ?g {
+        ?holon ?p ?graph .
+        FILTER(?p IN (cga:hasInterior, cga:hasBoundary, cga:hasProjection,
+                      cga:hasContext, cga:hasLayer))
+      }
+      FILTER(?g != <urn:holarchy:registry>)
+    }
+    ```
 - **`remove_holon` skips a portal whose IRI a SPARQL query cannot name**
   (R9.20, D-0.9.0-21; [#87](https://github.com/zwelz3/holonic/issues/87)).
   Such an IRI holds a character that a SPARQL IRIREF excludes, such as `>`
@@ -1180,6 +1230,16 @@ on a clause listed under Known issues.
   every portal named by an IRI where the holon is source or target. #87, in
   the 0.10.0 milestone, proposes that `remove_holon` remove such a portal by
   that graph pattern.
+- **`remove_holon` raises part-way for a layer binding whose graph IRI the
+  check rejects** (R9.20, D-0.9.0-21, Implications;
+  [#87](https://github.com/zwelz3/holonic/issues/87)). When a graph states a
+  layer binding of a holon to such an IRI, `remove_holon` of that holon
+  removes the holon's incident portals and then raises `ValueError`; the
+  holon stays registered without them. Caller Turtle can write the binding
+  with a `\u` escape, and `add_portal(..., extra_ttl=...)` for another holon
+  accepts it. `refresh_metadata` of the bound holon then raises as well
+  ([#156](https://github.com/zwelz3/holonic/issues/156)). Only
+  `HolonicDataset.update` with a `GRAPH ?g` pattern removes the binding.
 - **Defects tracked for a later release.** Each is an open issue:
   - `MembraneResult.conforms` is true when a node shape declared at
     `sh:Info` has a property shape that reports a Violation, though health
@@ -1222,6 +1282,20 @@ on a clause listed under Known issues.
   - `cga.ttl` does not declare `cga:DatasetRole`, which traversal reads as a
     value of `cga:sourceLayer` and `cga:PortalTemplateShape` lists
     ([#151](https://github.com/zwelz3/holonic/issues/151)).
+  - `update_portal(portal_iri, portal_type="cga:")` and
+    `portal_type="_:x"` replace a `cga:SealedPortal` type, and `find_path`
+    and `traverse` then use the portal ([#146](https://github.com/zwelz3/holonic/issues/146)).
+  - `get_activity`, `last_traversal`, and `build_construct` place the
+    caller's IRI in query text without `validate_iri`
+    ([#140](https://github.com/zwelz3/holonic/issues/140)).
+  - `validate_all` raises `ValueError` for the whole dataset when any graph
+    types as `cga:Holon` an IRI that `validate_iri` rejects
+    ([#147](https://github.com/zwelz3/holonic/issues/147)).
+  - On a backend that binds by substitution, as `FusekiBackend` does, a
+    bound IRI that contains the name of a later binding is rewritten
+    ([#93](https://github.com/zwelz3/holonic/issues/93)), and a portal IRI that contains `?registry` makes
+    `find_portals_from` and `find_path` raise a parse error
+    ([#155](https://github.com/zwelz3/holonic/issues/155)).
 - `add_portal` and `add_portal_template` write the default boundary graph
   `<holon>/boundary` without binding it to the holon, so a statement added to
   that graph by hand is not read, where 0.8.x read it. Whether the writers

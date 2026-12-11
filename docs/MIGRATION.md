@@ -715,6 +715,27 @@ portal, declare it in a graph that stays, for example the boundary of its source
 holon. A portal also declared in another graph keeps its declarations there and
 its mirror, and triples about a portal in any other graph are not deleted.
 
+### Removing a layer graph keeps other registry triples about it (#128)
+
+When `remove_holon()` or `remove_layer()` deletes a layer graph, 0.9.0 deletes
+the graph's typing (`rdf:type cga:HolonicGraph`, `cga:graphRole`), its metadata
+(`cga:tripleCount`, `cga:lastModified`, `cga:refreshedAt`), and its
+`cga:ClassInstanceCount` records from the registry. Any other registry triple
+whose subject is the graph's IRI stays, such as an `rdfs:label`, a
+`cga:layerRole`, or `rdf:type cga:LayerGraph` that a caller wrote. 0.8.x
+deleted every registry triple whose subject is the graph's IRI, which also
+unregistered a holon or portal named by the same IRI (D-0.9.0-19).
+
+A caller that relied on the earlier cleanup deletes its own triples about the
+graph after the call, when the IRI names no holon or portal it keeps:
+
+```sparql
+DELETE WHERE { GRAPH <urn:holarchy:registry> { <graph> ?p ?o } }
+```
+
+Replace `<urn:holarchy:registry>` with the dataset's `registry_iri` when it
+differs, and `<graph>` with the deleted graph's IRI.
+
 ### Writers check the graph and agent IRIs they write before writing (#128)
 
 `project_holon()`, `apply_pipeline()`, and `run_projection()` raise
