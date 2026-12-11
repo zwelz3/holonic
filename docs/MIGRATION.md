@@ -728,8 +728,10 @@ IRI, which also unregistered a holon or portal named by the same IRI
 (D-0.9.0-19); `remove_layer()` is new in 0.9.0.
 
 A caller that relied on the earlier cleanup deletes its own triples about the
-graph after the call, when the IRI names no holon, portal, or portal template
-it keeps:
+graph after the call, when the registry describes nothing the caller keeps
+under the same IRI, such as a holon, a portal, a portal template, or a
+projection pipeline. The update deletes every registry triple whose subject is
+the IRI:
 
 ```sparql
 DELETE WHERE { GRAPH <urn:holarchy:registry> { <graph> ?p ?o } }

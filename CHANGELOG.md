@@ -1199,7 +1199,7 @@ on a clause listed under Known issues.
     the registry states and the registry does not; replace
     `<urn:holarchy:registry>` with the dataset's `registry_iri` when it
     differs. A row names a graph that acts as a layer of `?holon` although
-    the registry does not bind it.
+    the registry does not state that binding.
 
     ```sparql
     PREFIX cga: <urn:holonic:ontology:>
