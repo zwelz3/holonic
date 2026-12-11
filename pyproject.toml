@@ -18,7 +18,7 @@ classifiers = [
   "Intended Audience :: Developers",
   "Intended Audience :: Education",
   "Intended Audience :: Science/Research",
-  "License :: OSI Approved :: BSD License",
+  "License :: OSI Approved :: Apache Software License",
   "Natural Language :: English",
   "Operating System :: OS Independent",
   "Programming Language :: Python :: 3 :: Only",
@@ -94,6 +94,10 @@ optional-dependencies.viz = [
   # both work, but a future major would repeat the incident.
   "yfiles-jupyter-graphs>=1.7,<3",
 ]
+urls.Changelog = "https://github.com/zwelz3/holonic/blob/main/CHANGELOG.md"
+urls.Documentation = "https://zwelz3.github.io/holonic/"
+urls.Issues = "https://github.com/zwelz3/holonic/issues"
+urls.Source = "https://github.com/zwelz3/holonic"
 scripts.holonic-migrate-registry = "holonic.cli.migrate_registry:main"
 entry-points."holonic.projections".localize_predicates = "holonic.projections:localize_predicates"
 # First-party projection transforms. Third-party packages register

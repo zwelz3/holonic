@@ -28,8 +28,11 @@ The following data reads differently:
 - A statement about a portal or template in a graph that does not declare it
   is no longer read. Such a statement could widen a portal's scope with
   `cga:sourceLayer cga:DatasetRole`, redirect it with a second
-  `cga:sourceHolon`, replace its query, seal or close it, serve a capability,
-  or declare a portal of its own. This includes statements added by hand to
+  `cga:sourceHolon`, replace its query, seal it with `a cga:SealedPortal`,
+  or declare a portal of its own. 0.8.x did not read `cga:isTraversable`,
+  `cga:servesCapability`, or `rdfs:subClassOf` axioms for portals at all;
+  0.9.0 reads the first two from the declaring graphs only, and the axioms
+  as the bullet on `rdfs:subClassOf` below states. This includes statements added by hand to
   the boundary graph `add_portal` or `add_portal_template` wrote, when no
   layer writer or `register_layer` has bound that graph to the owner.
   A traversal can still write such a statement into a declaring graph, or
@@ -43,12 +46,13 @@ The following data reads differently:
 - Traversal raises `ValueError` and runs nothing when the declaring graphs
   state more than one `cga:sourceHolon`, more than one IRI value of
   `cga:sourceLayer`, or, in two of them, different sets of
-  `cga:constructQuery` values. In 0.8.x, store order chose the source holon
-  and the source layer, and the smallest query ran.
-- An `rdfs:subClassOf` axiom is read only from the registry and from
+  `cga:constructQuery` values. In 0.8.x, store order chose the source holon,
+  the source layer, and the query.
+- 0.9.0 reads an `rdfs:subClassOf` axiom toward a portal class, which
+  0.8.x did not, only from the registry and from
   `urn:holonic:ontology:cga`. A downstream class whose axiom is in another
-  graph is an ordinary portal class, so a portal typed with a subclass of
-  `cga:SealedPortal` declared there is traversed. An axiom passed in
+  graph stays an ordinary portal class, as in 0.8.x, so a portal typed with
+  a subclass of `cga:SealedPortal` declared there is traversed. An axiom passed in
   `extra_ttl` to `add_portal` is written to the registry and is still read.
 - `update_portal` in 0.6.0 to 0.8.x deleted the old query, label, or type from
   every graph. It wrote a new query or label to the registry only. It wrote a
@@ -61,8 +65,9 @@ The following data reads differently:
 - When `remove_holon` or `remove_layer` deletes the layer graph that declared
   a portal, the registry mirror is now kept only when a graph that is not
   deleted, not the registry, and not an interior, projection, or context
-  still states the declaration (R9.20, R9.45). In 0.8.x, a statement in any
-  other graph kept it.
+  still states the declaration (R9.20, R9.45). In 0.8.x, deleting a layer
+  graph removed no mirror; `remove_holon` removed only the portals that
+  named the removed holon as source or target.
 
 The statements that `add_portal`, `add_portal_template`, and `update_portal`
 write read as before. The three queries below find the data that
@@ -336,12 +341,12 @@ not write it or the items after it; the holons and the earlier portals of
 the call stay written ([#98](https://github.com/zwelz3/holonic/issues/98)
 tracks making `bulk_load()` all or nothing). In
 0.8.x a value of another datatype, such as `"false"`, `"0"`, `0`, or
-`"false"^^xsd:string`, was written and left the portal or template open. An
-ill-typed `xsd:boolean`, such as `"no"^^xsd:boolean`, `"FALSE"^^xsd:boolean`,
-or `" false "^^xsd:boolean`, was written and blocked it: rdflib rewrites
-its lexical form to `false` when it parses `extra_ttl`, on the rdflib and
-the Fuseki backend alike. Each such call now raises `ValueError`, including
-one that used to write a blocked portal or template. Write `false` or
+`"false"^^xsd:string`, was written. An ill-typed `xsd:boolean`, such as
+`"no"^^xsd:boolean`, `"FALSE"^^xsd:boolean`, or `" false "^^xsd:boolean`,
+was written as `false`: rdflib rewrites its lexical form when it parses
+`extra_ttl`, on the rdflib and the Fuseki backend alike. 0.8.x did not read
+`cga:isTraversable`, so neither value had an effect. Each such call now
+raises `ValueError`. Write `false` or
 `true`:
 
 ```python
@@ -369,19 +374,24 @@ with `ValueError`.
 ### Traversal blocks a portal or template marked with a value other than `true`
 
 Traversal treats a portal or template as open with respect to
-`cga:isTraversable` only when no graph states a value of it, or every value
-is the `xsd:boolean` `true`, written `true` or `"1"^^xsd:boolean`. Any other
+`cga:isTraversable` only when no declaring graph states a value of it, or
+every value is the `xsd:boolean` `true`, written `true` or `"1"^^xsd:boolean`. Any other
 value blocks it: a plain literal such as `"false"` or `"true"`, a number
 such as `0` or `1`, a language-tagged literal, an ill-typed `xsd:boolean`
 such as `"TRUE"^^xsd:boolean` written with `update()`, an IRI, or a blank
-node. In 0.8.x such a value left the portal or template open. `find_path()`
+node. 0.8.x did not read `cga:isTraversable`, so every value, `false`
+included, left the portal open; the section "`find_path` and `traverse`
+honor sealed, closed, and icon portals" covers `false`. `find_path()`
 no longer crosses such a portal, its `PortalInfo.is_traversable` is
 `False`, and `traverse_portal()`, `traverse()`, `traverse_path()`,
 `dry_run()`, and `traverse_template()` raise `SealedPortalError` with
 `declared_not_traversable` set to `True`. The error's message now says that
 the portal declares a `cga:isTraversable` value other than `true`.
 
-This query lists the values that are newly blocking:
+This query lists the values that block in 0.9.0 other than `false`. It
+also lists values in graphs that do not declare the portal, which 0.9.0 does
+not read; the first query under "A portal's statements are read only from
+the graphs that declare it" lists those:
 
 ```sparql
 PREFIX cga: <urn:holonic:ontology:>
@@ -549,11 +559,12 @@ recorded before 0.9.0 roll back as before. An activity recorded from 0.9.0
 whose portal or template has since been removed raises `ValueError` and
 removes nothing. Roll back before removing the portal or template.
 
-`cga:sourceHolon` and `cga:servesCapability` now have the domain
-`cga:TraversalSpecification`, a superclass of `cga:Portal`, and
+`cga:sourceHolon` now has the domain `cga:TraversalSpecification`, a
+superclass of `cga:Portal` and a subclass of `prov:Plan`, as does the new
+`cga:servesCapability`, and
 `cga:constructQuery` has the domain `cga:TraversalSpecification` or
 `cga:ProjectionPipelineStep`. Under RDFS inference a portal keeps every class
-it had, since `cga:targetHolon` still has the domain `cga:Portal`, except that
+it had and also has the classes `cga:TraversalSpecification` and `prov:Plan`, since `cga:targetHolon` still has the domain `cga:Portal`, except that
 carrying `cga:constructQuery` no longer implies `cga:TransformPortal`.
 `cga:isTraversable` now has the domain `cga:TraversalSpecification`, so
 carrying it no longer implies `cga:Portal` either. The domain of
@@ -569,6 +580,31 @@ each template IRI the registry records the removed holon as offering. A registry
 Per-run portals can be replaced by portal templates: declare the template once
 with `add_portal_template()` and call `traverse_template(template, target)` in
 each run instead of `add_portal()`, `traverse()`, and `remove_portal()`.
+
+### The ontology's version and annotations change
+
+`cga.ttl` states `owl:versionInfo "0.9.0"`, where 0.8.x stated `"0.4.3"`,
+and a changed `dcterms:modified`. From 0.9.0 the ontology's `owl:versionInfo`
+is the package version (D-0.9.0-22). The `skos:definition` of
+`cga:BoundaryRole`, `cga:constructQuery`, and `cga:isTraversable` is
+reworded, and `cga:MembraneHealth`, `cga:interiorTripleCount`,
+`cga:lastIngestion`, `cga:mergeRationale`, `cga:splitRationale`, and
+`cga:splitTarget` gain a definition, and `cga:MembraneHealth` gains a
+label. A query that selects on
+`owl:versionInfo` or on definition text returns different rows.
+
+A persistent store keeps the `cga.ttl` an earlier version loaded until the
+graph `urn:holonic:ontology:cga` is deleted, and the next `HolonicDataset`
+constructed on the store loads the 0.9.0 ontology. Deleting the graph also
+deletes any statement added to it, such as a sealing `rdfs:subClassOf`
+axiom, so export those statements first.
+
+### rdflib 7.4 is the lowest supported version
+
+0.9.0 requires `rdflib>=7.4,<8`, where 0.8.x accepted `rdflib>=7,<8`. On
+rdflib 7.0, holonic 0.9.0 reads a portal closed by `cga:isTraversable false`
+as open (holonic#128). An environment pinned to rdflib 7.0 to 7.3 raises the pin to
+7.4 or later before it installs holonic 0.9.0.
 
 ### `cga:Portal` is disjoint with `cga:PortalTemplate` (#69)
 
@@ -664,8 +700,8 @@ honored" describes.
 
 `remove_holon()` and the new `remove_layer()` remove the registry mirror of a
 portal or portal template that states its `cga:sourceHolon` in a deleted layer
-graph, unless one remaining graph other than the registry states what discovery
-reads for the mirror's kind. A remaining graph is one the call does not delete:
+graph, unless one remaining graph other than the registry, an interior, a
+projection, or a context states what discovery reads for the mirror's kind. A remaining graph is one the call does not delete:
 `remove_holon()` applies the rule once to all the layer graphs it deletes, so
 the order in which the holon bound them does not change the outcome. A
 template's mirror, which the registry types `cga:PortalTemplate`, is kept by the

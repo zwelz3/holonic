@@ -138,8 +138,10 @@ shapes: `cga:TransformPortal` requires one, `cga:IconPortal` and
 asserts the functional subtype at creation time without raw SPARQL.
 
 **Generators with pagination.** `iter_holons(limit=, offset=)`,
-`iter_portals_from(iri, limit=, offset=)`, and
+`iter_portals_from(iri, limit=, offset=, capability=)`, and
 `iter_portals_to(iri, limit=, offset=)` yield results lazily.
+`capability` (0.9.0) restricts outbound discovery to portals that serve
+that capability; inbound discovery takes no capability filter.
 The `list_holons()` and `find_portals_*()` methods delegate to these
 generators and also accept `limit`/`offset`.
 
@@ -437,6 +439,12 @@ nothing when that portal or template has been removed.
    :members:
 
 .. autoclass:: holonic.ShapeTargetError
+   :members:
+
+.. autoclass:: holonic.SealedPortalError
+   :members:
+
+.. autoclass:: holonic.UntargetedNode
    :members:
 
 .. autoclass:: holonic.SurfaceReport
