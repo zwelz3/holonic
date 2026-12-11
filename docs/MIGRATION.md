@@ -722,12 +722,14 @@ the graph's typing (`rdf:type cga:HolonicGraph`, `cga:graphRole`), its metadata
 (`cga:tripleCount`, `cga:lastModified`, `cga:refreshedAt`), and its
 `cga:ClassInstanceCount` records from the registry. Any other registry triple
 whose subject is the graph's IRI stays, such as an `rdfs:label`, a
-`cga:layerRole`, or `rdf:type cga:LayerGraph` that a caller wrote. 0.8.x
-deleted every registry triple whose subject is the graph's IRI, which also
-unregistered a holon or portal named by the same IRI (D-0.9.0-19).
+`cga:layerRole`, or `rdf:type cga:LayerGraph` that a caller wrote. In 0.8.x,
+`remove_holon()` deleted every registry triple whose subject is the graph's
+IRI, which also unregistered a holon or portal named by the same IRI
+(D-0.9.0-19); `remove_layer()` is new in 0.9.0.
 
 A caller that relied on the earlier cleanup deletes its own triples about the
-graph after the call, when the IRI names no holon or portal it keeps:
+graph after the call, when the IRI names no holon, portal, or portal template
+it keeps:
 
 ```sparql
 DELETE WHERE { GRAPH <urn:holarchy:registry> { <graph> ?p ?o } }

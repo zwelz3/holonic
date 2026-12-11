@@ -1151,7 +1151,8 @@ class HolonicDataset:
           into this holon's boundary: its triples go with the graph, and
           its registry mirror and the registry's ``cga:offersTemplate``
           triples naming it go unless one remaining graph other than the
-          registry states what discovery reads for the mirror's kind: the
+          registry, an interior, a projection, or a context states what
+          discovery reads for the mirror's kind: the
           type ``cga:PortalTemplate`` with the ``cga:sourceHolon`` for a
           template's mirror, and the ``cga:sourceHolon`` with the
           ``cga:targetHolon`` for a portal's, while no remaining graph
@@ -1379,8 +1380,9 @@ class HolonicDataset:
         ``cga:sourceHolon`` in the deleted graph loses its triples there
         with the graph. It loses its registry mirror, and the registry's
         ``cga:offersTemplate`` triples naming it, unless one remaining graph
-        other than the registry states what discovery reads for the
-        mirror's kind: the type ``cga:PortalTemplate`` with the
+        other than the registry, an interior, a projection, or a context
+        states what discovery reads for the mirror's kind: the type
+        ``cga:PortalTemplate`` with the
         ``cga:sourceHolon`` for a template's mirror, which the registry
         types ``cga:PortalTemplate``, and the ``cga:sourceHolon`` with the
         ``cga:targetHolon`` for a portal's, while no remaining graph types

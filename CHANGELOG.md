@@ -259,9 +259,9 @@ on a clause listed under Known issues.
   which the classifiers list and no job tested before. MIGRATION section:
   "rdflib 7.4 is the lowest supported version".
 - **`remove_holon` and `remove_layer` keep other registry triples about a
-  deleted layer graph** (R9.20, R9.45, D-0.9.0-19; holonic#128). 0.8.x
-  deleted every registry triple whose subject is the IRI of a layer graph it
-  deleted. 0.9.0 deletes only the graph's typing, metadata, and class
+  deleted layer graph** (R9.20, R9.45, D-0.9.0-19; holonic#128). In 0.8.x,
+  `remove_holon` deleted every registry triple whose subject is the IRI of a
+  layer graph it deleted; `remove_layer` is new in 0.9.0. Both delete only the graph's typing, metadata, and class
   inventory records, so a triple a caller wrote about the graph, such as its
   `rdfs:label`, a `cga:layerRole`, or `rdf:type cga:LayerGraph`, stays in the
   registry. The Fixed entry "`remove_layer` and `remove_holon` keep the
@@ -1195,10 +1195,11 @@ on a clause listed under Known issues.
     as `context_graph`
     ([#112](https://github.com/zwelz3/holonic/issues/112),
     [#121](https://github.com/zwelz3/holonic/issues/121)).
-    The following query lists each layer binding that is stated outside the
-    registry and is therefore read; replace `<urn:holarchy:registry>` with
-    the dataset's `registry_iri` when it differs. A row names a graph that
-    acts as a layer of `?holon` although the registry does not bind it.
+    The following query lists each layer binding that a graph other than
+    the registry states and the registry does not; replace
+    `<urn:holarchy:registry>` with the dataset's `registry_iri` when it
+    differs. A row names a graph that acts as a layer of `?holon` although
+    the registry does not bind it.
 
     ```sparql
     PREFIX cga: <urn:holonic:ontology:>
@@ -1209,6 +1210,7 @@ on a clause listed under Known issues.
                       cga:hasContext, cga:hasLayer))
       }
       FILTER(?g != <urn:holarchy:registry>)
+      FILTER NOT EXISTS { GRAPH <urn:holarchy:registry> { ?holon ?p ?graph } }
     }
     ```
 - **`remove_holon` skips a portal whose IRI a SPARQL query cannot name**
@@ -1232,14 +1234,18 @@ on a clause listed under Known issues.
   that graph pattern.
 - **`remove_holon` raises part-way for a layer binding whose graph IRI the
   check rejects** (R9.20, D-0.9.0-21, Implications;
-  [#87](https://github.com/zwelz3/holonic/issues/87)). When a graph states a
-  layer binding of a holon to such an IRI, `remove_holon` of that holon
-  removes the holon's incident portals and then raises `ValueError`; the
-  holon stays registered without them. Caller Turtle can write the binding
-  with a `\u` escape, and `add_portal(..., extra_ttl=...)` for another holon
-  accepts it. `refresh_metadata` of the bound holon then raises as well
-  ([#156](https://github.com/zwelz3/holonic/issues/156)). Only
-  `HolonicDataset.update` with a `GRAPH ?g` pattern removes the binding.
+  [#87](https://github.com/zwelz3/holonic/issues/87)). When the registry
+  states a layer binding of a holon to such an IRI, `remove_holon` of that
+  holon removes the holon's incident portals and then raises `ValueError`;
+  the holon stays registered without them. Caller Turtle can write the
+  binding with a `\u` escape. `add_portal(..., extra_ttl=...)` for another
+  holon accepts it, and the portal's registry mirror copies it into the
+  registry. `remove_portal`, `remove_holon` of the portal's source, and
+  `remove_layer` leave the binding in the registry, so only
+  `HolonicDataset.update` removes it. A binding stated only outside the
+  registry is not read by `remove_holon`, which removes the holon. In
+  either case, while the holon is registered, `refresh_metadata` of it
+  raises ([#156](https://github.com/zwelz3/holonic/issues/156)).
 - **Defects tracked for a later release.** Each is an open issue:
   - `MembraneResult.conforms` is true when a node shape declared at
     `sh:Info` has a property shape that reports a Violation, though health
