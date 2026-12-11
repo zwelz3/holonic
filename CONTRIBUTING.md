@@ -4,7 +4,7 @@ All contributions, bug reports, bug fixes, documentation improvements, enhanceme
 
 ## How do I report an issue?
 
-Using the [Github issues] feature, please explain in as much detail as possible:
+Using [GitHub issues](https://github.com/zwelz3/holonic/issues), please explain in as much detail as possible:
 
 1. The Python version and environment
 2. How `holonic` was installed
@@ -17,7 +17,7 @@ there is an active issue to work against. If there is not one please create one.
 
 ### Create a Fork
 
-You will need your own copy of `holonic` (aka fork) to work on the code. Go to the [`holonic` project page] and hit the `Fork` button.
+You will need your own copy of `holonic` (aka fork) to work on the code. Go to the [`holonic` project page](https://github.com/zwelz3/holonic) and hit the `Fork` button.
 
 ### Set Up the Development Environment
 
@@ -36,7 +36,7 @@ tests, and builds the docs. Any errors from that command should be reported as i
 Code quality is enforced using the following tools:
 
 1. [`pyproject-fmt`](https://pyproject-fmt.readthedocs.io/en/latest/) - pyproject.toml formatter
-2. [`ssort`](https://pyproject-fmt.readthedocs.io/en/latest/) - source code sorter
+2. [`ssort`](https://github.com/bwhmather/ssort) - source code sorter
 3. [`ruff`](https://docs.astral.sh/ruff/) - linter and code formatter
 4. [`mypy`](https://mypy-lang.org/) - static type checker
 

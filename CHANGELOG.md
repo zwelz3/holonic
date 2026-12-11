@@ -15,17 +15,17 @@ on a clause listed under Known issues.
   portal or template in an interior, a projection, a context, another holon's
   boundary, or a graph the registry binds to no holon is not read when holonic
   discovers, lists, checks, or traverses the portal or template. In 0.8.x
-  such a statement could widen, redirect, seal, or close a portal, replace its
-  query, or declare a portal. A traversal can still write such a statement
+  such a statement could widen, redirect, or seal a portal, replace its query,
+  or declare a portal. A traversal can still write such a statement
   into a declaring graph or make a graph a holon's boundary, because the layer
   bindings that select a traversal's target interior and a holon's boundaries
   are read from every graph (holonic#116, holonic#121), so data delivered or
   stored for one holon can still change another's portal or membrane (Known
   issues). Traversal raises `ValueError` and runs nothing
   when the declaring graphs state more than one `cga:sourceHolon`, more than
-  one IRI `cga:sourceLayer`, or different CONSTRUCT queries. An
-  `rdfs:subClassOf` axiom toward a portal class counts only in the registry
-  and in `urn:holonic:ontology:cga`. When `remove_holon` or `remove_layer`
+  one IRI `cga:sourceLayer`, or different CONSTRUCT queries. 0.9.0
+  reads an `rdfs:subClassOf` axiom toward a portal class, which 0.8.x did not
+  read, only from the registry and `urn:holonic:ontology:cga`. When `remove_holon` or `remove_layer`
   deletes the graph that declared a portal, the registry mirror is kept only
   when a remaining graph other than the registry, an interior, a projection,
   or a context still states the declaration, so a copy in another holon's
@@ -79,15 +79,16 @@ on a clause listed under Known issues.
 - **`add_portal`, `add_portal_template`, and `bulk_load` refuse a
   `cga:isTraversable` value that is not an `xsd:boolean`** (R9.24,
   D-0.9.0-13). Each raises `ValueError` when its Turtle states such a value,
-  including an ill-typed `xsd:boolean` that 0.8.x wrote as a blocked portal.
+  including an ill-typed `xsd:boolean`, which 0.8.x wrote as rdflib rewrote it.
   `bulk_load` keeps the holons and the earlier portals of the call
   (holonic#98). MIGRATION section: "`add_portal_template` refuses the
   registry graph, and `cga:isTraversable` must be a boolean".
 - **Traversal blocks a portal or template marked with a `cga:isTraversable`
   value other than `true`** (R9.24, D-0.9.0-13). A plain literal such as
   `"false"` or `"true"`, a number, a language-tagged literal, an ill-typed
-  `xsd:boolean`, an IRI, or a blank node now blocks it, where 0.8.x left it
-  open. `find_path` does not cross it, and the traversal methods raise
+  `xsd:boolean`, an IRI, or a blank node now blocks it. 0.8.x did not read
+  `cga:isTraversable`, so every value, `false` included, left a portal open;
+  the holonic#58 entry covers `false`. `find_path` does not cross it, and the traversal methods raise
   `SealedPortalError`. MIGRATION section: "Traversal blocks a portal or
   template marked with a value other than `true`".
 - **Portal discovery orders by IRI and pages by portal** (R4.2,
@@ -113,9 +114,9 @@ on a clause listed under Known issues.
   with a subclass of `cga:IconPortal` returns an empty graph where it raised
   `ValueError`. The `rdfs:subClassOf` chain counts when the registry or
   `urn:holonic:ontology:cga` states it within that one graph. A persistent
-  store keeps the `cga.ttl` and `cga-shapes.ttl` an earlier version loaded
-  until the graphs `urn:holonic:ontology:cga` and
-  `urn:holonic:ontology:cga-shapes` are both deleted. MIGRATION section:
+  store keeps the `cga.ttl` an earlier version loaded until the graph
+  `urn:holonic:ontology:cga` is deleted, and the `cga-shapes.ttl` until
+  `urn:holonic:ontology:cga-shapes` is deleted. MIGRATION section:
   "Subclasses of sealed and icon portals are honored".
 - **A traversal activity records its portal or template** (R5.5, R9.34,
   D-0.9.0-5, D-0.9.0-12; holonic#60, holonic#75). The activity carries a
@@ -237,8 +238,45 @@ on a clause listed under Known issues.
   `urn:agent with space` verbatim. An empty value still means none.
   MIGRATION section: "Writers check the graph and agent IRIs they write
   before writing".
+- **The ontology's version and annotations change** (D-0.9.0-22).
+  `cga.ttl` states `owl:versionInfo "0.9.0"`, where 0.8.x stated `"0.4.3"`,
+  and a changed `dcterms:modified`; from 0.9.0 the ontology's version is the
+  package version. The `skos:definition` of `cga:BoundaryRole`,
+  `cga:constructQuery`, and `cga:isTraversable` is reworded, and
+  `cga:MembraneHealth`, `cga:interiorTripleCount`, `cga:lastIngestion`,
+  `cga:mergeRationale`, `cga:splitRationale`, and `cga:splitTarget` gain a
+  definition, and `cga:MembraneHealth` a label. MIGRATION section: "The ontology's version and annotations
+  change".
+- **rdflib 7.4 is the lowest supported version** (`pyproject.toml`;
+  holonic#128). The dependency was `rdflib>=7,<8`. The audit in holonic#128
+  found that with rdflib 7.0.0 and pyshacl 0.25.0, 45 tests failed and
+  `find_portals_from` reported a portal closed by `cga:isTraversable false`
+  as traversable, and that one test failed on rdflib 7.1.4 and 7.2.1. It is
+  now `rdflib>=7.4,<8`; rdflib 7.3 was not tested. The floor of `pyshacl`
+  stays 0.25. The new `dependency-range` job in `.github/workflows/ci.yml`
+  installs `rdflib==7.4.0` and `pyshacl==0.25.0` on Python 3.11 and runs the
+  unit suite, and runs it again on Python 3.14 with the newest releases,
+  which the classifiers list and no job tested before. MIGRATION section:
+  "rdflib 7.4 is the lowest supported version".
 
 ### Changed
+
+- **The license is Apache-2.0** (`LICENSE`, `pyproject.toml`). 0.8.x and
+  earlier releases remain under the MIT License they shipped with. The
+  package classifier, which named the BSD License, names the Apache Software
+  License.
+- **The query templates in `holonic.sparql` are internal.** The public API is
+  `HolonicDataset` and the names `holonic` exports; a template changes
+  without a Breaking entry. In 0.9.0, `ALL_PORTALS`, `COUNT_PORTALS`,
+  `FIND_PORTALS_FROM`, `FIND_PORTALS_TO`, `FIND_PORTAL_DIRECT`,
+  `GET_PORTAL_QUERY`, `WALK_OUTBOUND_PORTAL_NEIGHBORS_TEMPLATE`, and
+  `WALK_INBOUND_PORTAL_NEIGHBORS_TEMPLATE` take a `registry` binding.
+  Without it `COUNT_PORTALS` counts 0, `GET_PORTAL_QUERY` reads every graph,
+  and the others return no rows. `ALL_PORTALS`, `FIND_PORTALS_FROM`,
+  `FIND_PORTALS_TO`, and `FIND_PORTAL_DIRECT` return the column
+  `portalIsBlank`, the last three also return `served`, and
+  `FIND_PORTALS_FROM` and `FIND_PORTALS_TO` hold a `#PAGE` placeholder. `RECORD_TRAVERSAL` takes the
+  format keys `association_iri` and `specification_iri`.
 
 - **A portal's statements are read only from the graphs that declare it**
   (R4.8, R4.2, R4.5, R4.7, R9.20, R9.24, R9.45, D-0.9.0-17; holonic#83,
@@ -257,16 +295,16 @@ on a clause listed under Known issues.
   blocks. Before, a statement in any graph counted: a `cga:sourceLayer
   cga:DatasetRole` triple in another holon's interior widened a portal to the
   whole dataset, a second `cga:sourceHolon` there redirected it, and a
-  `cga:constructQuery` there replaced its query when it sorted first. A
+  `cga:constructQuery` there replaced its query when the store returned it
+  first. A
   traversal can still deliver such a statement into a declaring graph, or
   make a graph a holon's boundary, because the layer bindings it reads are
   read from every graph (Known issues). An
-  `rdfs:subClassOf` axiom now counts only in the registry or in
-  `urn:holonic:ontology:cga`, where one axiom in any interior sealed or emptied
-  every portal of a class. Traversal raises `ValueError` and runs nothing when
+  `rdfs:subClassOf` axiom, which 0.8.x did not read, counts only in the
+  registry or in `urn:holonic:ontology:cga`. Traversal raises `ValueError` and runs nothing when
   the declaring graphs state more than one source holon, more than one IRI
-  `cga:sourceLayer`, or different CONSTRUCT queries, where store order or the
-  smallest query chose before. The registry mirror of a portal is now removed
+  `cga:sourceLayer`, or different CONSTRUCT queries, where store order chose
+  before. The registry mirror of a portal is now removed
   with its layer graph unless a graph other than the registry, an interior, a
   projection, or a context still states it. `get_portal` raises `ValueError`
   for an IRI it cannot bind. MIGRATION.md gives the queries that find the
@@ -293,12 +331,12 @@ on a clause listed under Known issues.
   `?this`, or calls a SHACL function the boundary declares.
 - **Traversal fails closed on a `cga:isTraversable` value other than
   `true`** (R4.5, R4.7, R9.24, D-0.9.0-13). A portal or template is open
-  with respect to `cga:isTraversable` only when no graph states a value of
-  it, or every value is the `xsd:boolean` `true` (`true` or
+  with respect to `cga:isTraversable` only when no declaring graph states a
+  value of it, or every value is the `xsd:boolean` `true` (`true` or
   `"1"^^xsd:boolean`). Any other value now blocks it, including a plain
   literal such as `"false"` or `"true"`, a number, a language-tagged
-  literal, an ill-typed `xsd:boolean`, an IRI, and a blank node, where only
-  the `xsd:boolean` `false` blocked before. `Q.IS_CLOSED_PORTAL`,
+  literal, an ill-typed `xsd:boolean`, an IRI, and a blank node. 0.8.x did
+  not read `cga:isTraversable`; the holonic#58 entry covers `false`. `Q.IS_CLOSED_PORTAL`,
   `Q.BLOCKED_PORTALS`, and `Q.BLOCKED_AMONG_TEMPLATE` decide this from the
   value's datatype and lexical form, so the rdflib and Fuseki backends agree
   on a value that `HolonicDataset.update` writes unrewritten. `find_path`,
@@ -368,16 +406,6 @@ on a clause listed under Known issues.
     `spec:test-none a specl:Test` node, so six unverified requirements were
     passing the verification check by pointing at a fake artifact. They now
     warn honestly.
-- **rdflib 7.4 is the lowest supported version** (`pyproject.toml`;
-  holonic#128). The dependency was `rdflib>=7,<8`. The audit in holonic#128
-  found that with rdflib 7.0.0 and pyshacl 0.25.0, 45 tests failed and
-  `find_portals_from` reported a portal closed by `cga:isTraversable false`
-  as traversable, and that one test failed on rdflib 7.1.4 and 7.2.1. It is
-  now `rdflib>=7.4,<8`; rdflib 7.3 was not tested. The floor of `pyshacl`
-  stays 0.25. The new `dependency-range` job in `.github/workflows/ci.yml`
-  installs `rdflib==7.4.0` and `pyshacl==0.25.0` on Python 3.11 and runs the
-  unit suite, and runs it again on Python 3.14 with the newest releases,
-  which the classifiers list and no job tested before.
 - **Spec validation runs in CI** for the first time (`.github/workflows/ci.yml`),
   gating on SHACL Violations. Warnings become blocking automatically when the
   spec declares `status: production` — the threshold lives in the spec, not the
@@ -511,7 +539,7 @@ on a clause listed under Known issues.
   capability, and `unscoped_portals_allowed` to the traversal of each hop.
 - **`PortalInfo.is_traversable`** ([#70](https://github.com/zwelz3/holonic/issues/70),
   R4.5). The field is `False` for a portal that `traverse_portal` refuses
-  because a graph types it `cga:SealedPortal` or marks it with a
+  because a graph that declares it types it `cga:SealedPortal` or marks it with a
   `cga:isTraversable` value other than `true`. `find_path(include_blocked=True)`, `find_portal`,
   `find_portals_from`, and `find_portals_to` set it, so a caller sees which
   hops of a discovered route are blocked. It is also `False` for a portal
@@ -525,8 +553,8 @@ on a clause listed under Known issues.
   count toward the ten. `find_path` without `include_blocked` reads
   `Q.PORTAL_CAPABILITIES`, `Q.ALL_PORTALS`, and one such SELECT over the
   portals it read, restricted to those serving `capability` when one is
-  given. That is three queries, where it read one without a `capability` and
-  two with one. It reads no blocked-portal query when none of the portals it
+  given. That is three queries, where 0.8.x read one,
+  `Q.ALL_PORTALS`. It reads no blocked-portal query when none of the portals it
   counts can be named, so two queries then. On a store of 400
   portals out of one hub, `find_path` takes about 200 ms where it took
   about 520 ms (D-0.9.0-9).
@@ -688,10 +716,9 @@ on a clause listed under Known issues.
   or `cga:TransformPortal` is still not reported by it.
 - **`add_portal`, `bulk_load`, and `add_portal_template` refuse a
   `cga:isTraversable` value that is not an `xsd:boolean`** (R9.24,
-  D-0.9.0-13). A value such as `"false"` or `0` in `extra_ttl` was written,
-  and the portal or template it marked stayed open. An ill-typed
-  `xsd:boolean` such as `"no"^^xsd:boolean` was written as rdflib rewrote
-  it, `false`, and blocked the portal or template. Each method now raises
+  D-0.9.0-13). In 0.8.x a value such as `"false"` or `0` in `extra_ttl` was
+  written, and an ill-typed `xsd:boolean` such as `"no"^^xsd:boolean` was
+  written as rdflib rewrote it, `false`; 0.8.x read neither. Each method now raises
   `ValueError` for either. `add_portal` and `add_portal_template` write
   nothing; `bulk_load` does not write the refused portal or the items after
   it, and leaves the holons and earlier portals of the call written
@@ -729,8 +756,8 @@ on a clause listed under Known issues.
   `add_portal` does the same for an IRI that any graph types
   `cga:PortalTemplate`; either declaration made the other resource a template,
   which removed a working portal from `find_path` and the portal count.
-  `traverse_template` raises `SealedPortalError` for a template that any graph
-  types `cga:SealedPortal` or marks `cga:isTraversable false`, as
+  `traverse_template` raises `SealedPortalError` for a template that a
+  declaring graph types `cga:SealedPortal` or marks `cga:isTraversable false`, as
   `traverse_portal` does for a portal, and raises `ValueError` for a template
   typed `cga:IconPortal`; it injected in each case. `cga:isTraversable` takes
   the domain `cga:TraversalSpecification` (was `cga:Portal`), and `cga.ttl`
@@ -785,8 +812,8 @@ on a clause listed under Known issues.
   `cga:SealedPortal`, and `traverse` injected through it, while the registry's
   SHACL treated the portal as sealed. A portal typed with a subclass of
   `cga:IconPortal` raised `ValueError`. The query that selects the blocked
-  portals for `find_path` and discovery, `Q.IS_SEALED_PORTAL`, and
-  `Q.IS_ICON_PORTAL` now match the portal's types through
+  portals for `find_path` and discovery, and the new `Q.IS_SEALED_PORTAL` and
+  `Q.IS_ICON_PORTAL`, match the portal's types through
   `rdfs:subClassOf*`, reading the type from the graphs that declare the
   portal and the subclass chain from the registry or
   `urn:holonic:ontology:cga` (R4.8), and require no inference regime on the
@@ -932,8 +959,8 @@ on a clause listed under Known issues.
   `extra_ttl` states a pair for another portal; `add_portal_template`
   issues one more for each endpoint its `extra_ttl` states for another
   subject.
-  `sparql.PORTAL_CAPABILITIES` replaces `sparql.PORTALS_SERVING_CAPABILITY`
-  (D-0.9.0-10), and `find_path` reads it on every call. A discovery method,
+  `find_path` reads the new `sparql.PORTAL_CAPABILITIES` on every call
+  (D-0.9.0-10). A discovery method,
   `find_path`, `traverse`, or `dry_run` issues one more SELECT,
   `sparql.PORTAL_CLASSES_AMONG_TEMPLATE`, when a portal it returns or runs
   has more than one type other than `cga:Portal`.
@@ -1186,6 +1213,15 @@ on a clause listed under Known issues.
     writers resolve against the working directory and the SPARQL reads do
     not, so `get_holon` does not find a holon added under a relative IRI
     ([#136](https://github.com/zwelz3/holonic/issues/136)).
+  - `find_path` returns a route through a portal template that has lost its
+    CONSTRUCT query: after `remove_layer` deletes the boundary of the holon
+    that offers the template, while the source holon's boundary still states
+    the template's `cga:sourceHolon` and `cga:targetHolon`, `find_path`
+    reports the template as traversable and `traverse` raises `ValueError`
+    (R9.20; [#87](https://github.com/zwelz3/holonic/issues/87)).
+  - `cga.ttl` does not declare `cga:DatasetRole`, which traversal reads as a
+    value of `cga:sourceLayer` and `cga:PortalTemplateShape` lists
+    ([#151](https://github.com/zwelz3/holonic/issues/151)).
 - `add_portal` and `add_portal_template` write the default boundary graph
   `<holon>/boundary` without binding it to the holon, so a statement added to
   that graph by hand is not read, where 0.8.x read it. Whether the writers
