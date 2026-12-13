@@ -759,7 +759,12 @@ def _features(architecture: list[str]) -> dict[str, dict[str, str]]:
 
     A definition has the usages it declares and those of every definition it
     specializes, the first named first. The usages the package owns are under
-    the empty name.
+    the empty name. A definition owns the usages two tabs deep on the lines
+    after its header, up to the next line one tab deep.
+
+    A definition is read when it is written ``part def`` or ``port def`` one
+    tab deep with an unquoted name. The usages of any other block one tab deep
+    belong to no definition here.
 
     The supertypes of a definition are the names between ``:>`` or
     ``specializes`` and the ``{`` or ``;`` that ends the definition's header,
@@ -783,13 +788,11 @@ def _features(architecture: list[str]) -> dict[str, dict[str, str]]:
             features.setdefault(owner, {})
             if found[2] is not None:
                 general[owner] = [name.split("::")[-1].strip() for name in found[2].split(",")]
-        elif line == "\t}":
+            continue
+        if re.match(r"\t\S", line):
             owner = ""
-        elif found := _USAGE.match(line):
-            depth = len(found[1])
-            if depth == 1:
-                owner = ""
-            if depth == (2 if owner else 1):
+        if found := _USAGE.match(line):
+            if len(found[1]) == (2 if owner else 1):
                 features[owner][found[2]] = found[3]
     declared = {name: dict(usages) for name, usages in features.items()}
     unknown = {
