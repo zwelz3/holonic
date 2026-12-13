@@ -143,7 +143,7 @@ The checks of the model therefore divide as follows.
 
 | Check | Where it runs | Command |
 |---|---|---|
-| The model and `docs/SPEC.md` agree, and every module and module-map entry has an element | holonic's CI, in the `test` jobs, which run the unit suite from the checkout, and in the `pip-install` job, whose virtual environment lies inside the checkout. The test skips in the `dependency-range` jobs, which run the installed package from outside the checkout | `pytest src/holonic/test/test_model_agreement.py` |
+| The model and `docs/SPEC.md` agree, and every module and module-map entry has an element | holonic's CI, in the `test` jobs, which run the unit suite from the checkout, and in the `pip-install` job, whose virtual environment lies inside the checkout. The test skips in the `dependency-range` jobs, which run the installed package from outside the checkout | `pytest -o addopts="" src/holonic/test/test_model_agreement.py` |
 | sysml-toolkit's checks of the textual notation (parsing, name resolution, well-formedness) | With Weft only, by hand | `check`, under "Checking and reporting with Weft" below |
 | The Weft profile's shapes | With Weft only, by hand | `validate`, in the same section |
 | The traceability matrix and gap analysis | With Weft only, by hand | `weft report`, in the same section |

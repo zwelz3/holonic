@@ -678,7 +678,12 @@ def test_spec_holds_nothing_the_model_does_not_carry() -> None:
         assert sum(line.startswith("```") for line in spec.sections[section]) == 2
 
 
-_COMMENT = re.compile(r"/\*.*?\*/")
+_COMMENT_OR_STRING = re.compile(r"""("(?:[^"\\\n]|\\.)*")|/\*.*?\*/|//[^\n]*""", re.DOTALL)
+
+
+def _without_comments(lines: list[str]) -> list[str]:
+    """Return the lines with every ``/* */`` and ``//`` comment removed, and strings kept."""
+    return _COMMENT_OR_STRING.sub(lambda found: found[1] or "", "\n".join(lines)).splitlines()
 
 
 @needs_model
@@ -696,7 +701,7 @@ def test_model_has_the_files_these_tests_read() -> None:
         r"|<'[A-Z]+\d+(\.\d+)?'>"
     )
     by_hand = [*concepts, *_model_lines(ROOT, "architecture.sysml")]
-    assert [line for line in by_hand if stated.search(_COMMENT.sub("", line))] == []
+    assert [line for line in _without_comments(by_hand) if stated.search(line)] == []
 
 
 @needs_model
@@ -731,21 +736,25 @@ def test_specification_package_is_what_the_spec_gives() -> None:
     assert found == expected, _first_difference(found, expected)
 
 
-_DEFINITION = re.compile(r"\t(?:part|port) def (?:<'[^']+'> )?(\w+)")
+_DEFINITION = re.compile(r"\t(?:part|port) def (?:<'[^']+'> )?(\w+)(?: :> (\w+))?")
 _USAGE = re.compile(r"(\t+)(?:part|port) (?:<'[^']+'> )?(\w+) : ~?(\w+)")
 
 
 def _features(architecture: list[str]) -> dict[str, dict[str, str]]:
-    """Return, by definition name, the type of each part and port usage the definition owns.
+    """Return, by definition name, the type of each part and port usage the definition has.
 
-    The usages the package owns are under the empty name.
+    A definition has the usages it declares and those of the definition it
+    specializes. The usages the package owns are under the empty name.
     """
     features: dict[str, dict[str, str]] = {"": {}}
+    general: dict[str, str] = {}
     owner = ""
     for line in architecture:
         if found := _DEFINITION.match(line):
             owner = found[1]
             features.setdefault(owner, {})
+            if found[2]:
+                general[owner] = found[2]
         elif line == "\t}":
             owner = ""
         elif found := _USAGE.match(line):
@@ -754,6 +763,13 @@ def _features(architecture: list[str]) -> dict[str, dict[str, str]]:
                 owner = ""
             if depth == (2 if owner else 1):
                 features[owner][found[2]] = found[3]
+    for special in general:
+        inherited: dict[str, str] = {}
+        ancestor: str | None = special
+        while ancestor:
+            inherited = {**features.get(ancestor, {}), **inherited}
+            ancestor = general.get(ancestor)
+        features[special] = inherited
     return features
 
 
