@@ -678,12 +678,24 @@ def test_spec_holds_nothing_the_model_does_not_carry() -> None:
         assert sum(line.startswith("```") for line in spec.sections[section]) == 2
 
 
-_COMMENT_OR_STRING = re.compile(r"""("(?:[^"\\\n]|\\.)*")|/\*.*?\*/|//[^\n]*""", re.DOTALL)
+_TOKEN = re.compile(
+    r"""
+    (?P<kept> "(?:[^"\\\n]|\\.)*"    # a string
+            | '(?:[^'\\\n]|\\.)*' )  # a quoted name
+    | //[^\n]*                        # a comment to the end of the line
+    | /\*.*?\*/                       # a comment between its delimiters
+    """,
+    re.DOTALL | re.VERBOSE,
+)
 
 
 def _without_comments(lines: list[str]) -> list[str]:
-    """Return the lines with every ``/* */`` and ``//`` comment removed, and strings kept."""
-    return _COMMENT_OR_STRING.sub(lambda found: found[1] or "", "\n".join(lines)).splitlines()
+    """Return the lines with every ``/* */`` and ``//`` comment removed.
+
+    Strings and quoted names are kept whole, so a comment delimiter inside
+    one starts no comment. A ``/*`` that nothing closes is kept as text.
+    """
+    return _TOKEN.sub(lambda found: found["kept"] or "", "\n".join(lines)).splitlines()
 
 
 @needs_model
@@ -736,25 +748,29 @@ def test_specification_package_is_what_the_spec_gives() -> None:
     assert found == expected, _first_difference(found, expected)
 
 
-_DEFINITION = re.compile(r"\t(?:part|port) def (?:<'[^']+'> )?(\w+)(?: :> (\w+))?")
+_DEFINITION = re.compile(
+    r"\t(?:part|port) def (?:<'[^']+'> )?(\w+)(?:\s*(?::>|\bspecializes\b)\s*([^{;]*))?"
+)
 _USAGE = re.compile(r"(\t+)(?:part|port) (?:<'[^']+'> )?(\w+) : ~?(\w+)")
 
 
 def _features(architecture: list[str]) -> dict[str, dict[str, str]]:
     """Return, by definition name, the type of each part and port usage the definition has.
 
-    A definition has the usages it declares and those of the definition it
-    specializes. The usages the package owns are under the empty name.
+    A definition has the usages it declares and those of every definition it
+    specializes, the first named first. The usages the package owns are under
+    the empty name. A definition that specializes itself, directly or through
+    others, fails the test.
     """
     features: dict[str, dict[str, str]] = {"": {}}
-    general: dict[str, str] = {}
+    general: dict[str, list[str]] = {}
     owner = ""
     for line in architecture:
         if found := _DEFINITION.match(line):
             owner = found[1]
             features.setdefault(owner, {})
             if found[2]:
-                general[owner] = found[2]
+                general[owner] = [name.split("::")[-1].strip() for name in found[2].split(",")]
         elif line == "\t}":
             owner = ""
         elif found := _USAGE.match(line):
@@ -763,13 +779,19 @@ def _features(architecture: list[str]) -> dict[str, dict[str, str]]:
                 owner = ""
             if depth == (2 if owner else 1):
                 features[owner][found[2]] = found[3]
+    declared = {name: dict(usages) for name, usages in features.items()}
+
+    def having(definition: str, path: tuple[str, ...]) -> dict[str, str]:
+        assert definition not in path, (
+            f"architecture.sysml: {' :> '.join((*path, definition))} specializes itself"
+        )
+        usages = dict(declared.get(definition, {}))
+        for ancestor in general.get(definition, []):
+            usages = {**having(ancestor, (*path, definition)), **usages}
+        return usages
+
     for special in general:
-        inherited: dict[str, str] = {}
-        ancestor: str | None = special
-        while ancestor:
-            inherited = {**features.get(ancestor, {}), **inherited}
-            ancestor = general.get(ancestor)
-        features[special] = inherited
+        features[special] = having(special, ())
     return features
 
 
