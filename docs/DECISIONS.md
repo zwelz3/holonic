@@ -1828,3 +1828,29 @@ Specified in R3.7.
 
 - A release that changes no term still changes `owl:versionInfo` and the two header comments.
 - holonic#139, comment 7599991159, does not state whether `dcterms:modified` changes in a release that leaves the ontology unchanged.
+
+## 0.10.0 -- The model as the record of requirements
+
+### D-0.10.0-1 -- `docs/SPEC.md` is deprecated in favor of the SysML v2 model
+
+**Context.** `docs/SPEC.md` states holonic's requirements in specl's Markdown notation. holonic#160 adds a SysML v2 model in `model/` that restates the whole of that document and adds the architecture of `src/holonic/`: the components, their interfaces, and the claims of which component satisfies which requirement. Weft reads the model and derives a traceability matrix and a gap analysis from it. The maintainer asked, in the session that produced the pull request for holonic#160, that the same pull request deprecate the specl specification.
+
+**Decision.**
+
+- From this change, the model in `model/` is the record of holonic's requirements and architecture. A requirement is added or changed in `model/requirements.sysml`.
+- `docs/SPEC.md` is deprecated and is not removed. It opens with a notice that says so. While it remains, a change to a requirement is made in it as well, and `src/holonic/test/test_model_agreement.py` fails while the two differ.
+- The item IRIs under `https://zwelz3.github.io/holonic/spec.ttl#`, which the front matter of `docs/SPEC.md` declares permanent, stay published. `docs/SPEC.ttl` is still generated from `docs/SPEC.md` and still published at that address.
+- The `spec` job of CI, `scripts/spec_compliance_check.py`, the maturity and progress scores, `docs/spec-history.ttl`, and the tests that read `docs/SPEC.md` are unchanged.
+- Rules 5 and 6 of `AGENTS.md` name the model beside `docs/SPEC.md`. The confirmation rule 6 requires applies to a MUST or SHOULD clause in either file.
+- This entry sets no date and no release for the removal of `docs/SPEC.md`.
+
+**Alternatives considered.** (a) Keep `docs/SPEC.md` as the normative text and the model as a restatement of it, as the pull request for holonic#160 first did. Not adopted, because the architecture and the satisfy claims exist only in the model, so the record would be divided between two files. (b) Remove `docs/SPEC.md` in this change. Not adopted, because nothing else produces the published item IRIs, the compliance check, the scores, or the specification page of the documentation, and because holonic's CI cannot run Weft (`model/README.md`, "Why holonic does not depend on Weft"). (c) Generate `docs/SPEC.md` from the model. Not adopted in this change, because the generator would need a SysML parser, and the only one in use is the one Weft builds from source.
+
+**Rationale.** The model holds everything `docs/SPEC.md` holds, and the agreement test checks that line by line. The model also holds what the Markdown notation has no place for. Naming the model as the record puts a new requirement beside the components that satisfy it. Keeping `docs/SPEC.md` in agreement keeps every check and every published identifier that depends on it.
+
+**Implications.**
+
+- A requirement is written twice while `docs/SPEC.md` remains, once in each notation.
+- holonic's CI does not parse the model. It checks the model's text against `docs/SPEC.md`. sysml-toolkit's checks and the Weft profile's shapes run only where Weft is installed, and a pull request that changes the model states their result.
+- An item's IRI in the model, under `https://zwelz3.github.io/holonic/model/`, is not its IRI in `docs/SPEC.ttl`, and neither graph states that the two identify one item.
+- An entry of this file that names a requirement by its identifier is repeated as a `decidedBy` key in the model, and the agreement test fails until it is.

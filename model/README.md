@@ -2,7 +2,7 @@
 
 This directory holds a SysML v2 model of holonic in textual notation, written for [zwelz3/holonic#160](https://github.com/zwelz3/holonic/issues/160). [Weft](https://github.com/zwelz3/weft) reads it and derives a traceability matrix and a gap analysis from it.
 
-The model restates the whole of [docs/SPEC.md](../docs/SPEC.md) and adds the architecture of `src/holonic/`. [docs/SPEC.md](../docs/SPEC.md) is the normative text. Where the two differ, `docs/SPEC.md` is right and the model is corrected.
+The model is the record of holonic's requirements and architecture (D-0.10.0-1 in [docs/DECISIONS.md](../docs/DECISIONS.md)). [docs/SPEC.md](../docs/SPEC.md) is deprecated. It stays in the repository, and the model holds the whole of it apart from its deprecation notice. A requirement is added or changed in `requirements.sysml`, and `docs/SPEC.md` is edited to agree while it remains. `src/holonic/test/test_model_agreement.py` fails while the two differ.
 
 ## Files
 
@@ -15,7 +15,7 @@ The model restates the whole of [docs/SPEC.md](../docs/SPEC.md) and adds the arc
 | `constrains.toml` | The satisfying elements of each name a `constrains:` annotation uses |
 | `weft.toml` | The base the model's IRIs are minted under, the repository, the key kinds of the trace links, and the recorded ref `main` |
 
-`architecture.sysml`, the `SpecificationConcepts` package, `constrains.toml`, and `weft.toml` are written by hand. Every other line of the model follows from `docs/SPEC.md` and `docs/DECISIONS.md` by the rules below.
+`architecture.sysml`, the `SpecificationConcepts` package, `constrains.toml`, and `weft.toml` are written by hand. Every other line of the model agrees with `docs/SPEC.md` and `docs/DECISIONS.md` under the rules below, and the test checks each one.
 
 ## What the model carries of `docs/SPEC.md`
 
@@ -26,6 +26,7 @@ The last column states what reads the construct in Weft. "Report" is the traceab
 | Front matter: `spec_id`, `title`, `spec_base`, `version`, `status`, `authors` | 6 keys | `@SpecificationRecord` on `HolonicSpecification`; `spec_id` is also the package's short name | Normative graph only |
 | Comment lines of the front matter | 1 paragraph | `comment specBaseNote` | Normative graph only |
 | `created` in the `<!--specl -->` block, and the note that follows it | 1 value, 1 paragraph | `created` of `@SpecificationRecord`; `comment createdNote` | Normative graph only |
+| The deprecation notice above the Intent heading | 1 paragraph | Not carried. It states the document's relation to the model | |
 | The `<!--specl: prose-->` and `<!--specl: parked-->` directives | 4 | Not carried. They instruct specl's parser and state nothing about holonic | |
 | Intent, Purpose | 2 paragraphs | `doc Intent`, `doc Purpose` on `HolonicSpecification` | Normative graph only |
 | Headings under `# Requirements` | 9 `##`, 10 `###` | A package per heading; a `##` heading's identifier (`R1`) is the package's short name | Normative graph only |
@@ -51,7 +52,7 @@ The last column states what reads the construct in Weft. "Report" is the traceab
 
 Item text, a nested note, and an annotation's value are restated character for character on one line. A prose paragraph is restated with each run of whitespace as one space.
 
-## How the requirements follow `docs/SPEC.md`
+## How the requirements agree with `docs/SPEC.md`
 
 A requirement usage has the SPEC item's identifier as its declared short name and no other name. The other content follows these rules.
 
@@ -116,7 +117,7 @@ Every Python file under `src/holonic/` outside `test/`, and every entry of Appen
 - The model holds a SysML file the test does not read, or a file written by hand states a requirement, a claim, or an item.
 - An item's identifier is declared as a short name more than once.
 
-A change to `docs/SPEC.md`, or an entry of `docs/DECISIONS.md` that names a requirement, is therefore repeated by hand in the model, and the test's failure message gives the line the model must hold. The script that first generated the files is not in the repository, because the test holds the same rules and checks every line they give.
+A change to a requirement is therefore made by hand in the model and in `docs/SPEC.md`, and an entry of `docs/DECISIONS.md` that names a requirement is repeated in the model as a `decidedBy` key. The test's failure message gives the line of the model and the line `docs/SPEC.md` gives for it. The test also fails when `docs/SPEC.md` loses its deprecation notice. The script that first generated the files is not in the repository, because the test holds the same rules and checks every line they give.
 
 The test does not read `architecture.sysml` beyond its declarations. Whether the architecture matches the code is checked by review.
 
@@ -140,7 +141,7 @@ The checks of the model therefore divide as follows.
 
 | Check | Where it runs | Command |
 |---|---|---|
-| The model restates `docs/SPEC.md`, and every module and module-map entry has an element | holonic's CI, in the `test` jobs, which run the unit suite from the checkout. The test skips in the `pip-install` and `dependency-range` jobs, which run the installed package | `pytest src/holonic/test/test_model_agreement.py` |
+| The model and `docs/SPEC.md` agree, and every module and module-map entry has an element | holonic's CI, in the `test` jobs, which run the unit suite from the checkout. The test skips in the `pip-install` and `dependency-range` jobs, which run the installed package | `pytest src/holonic/test/test_model_agreement.py` |
 | sysml-toolkit's checks of the textual notation (parsing, name resolution, well-formedness) | With Weft only, by hand | `check`, under "Checking and reporting with Weft" below |
 | The Weft profile's shapes | With Weft only, by hand | `validate`, in the same section |
 | The traceability matrix and gap analysis | With Weft only, by hand | `weft report`, in the same section |

@@ -55,7 +55,7 @@ First invocation materializes the `spec` environment and resolves the specl git 
 
 ### SysML v2 model
 
-`model/` restates `docs/SPEC.md` and the package's architecture in SysML v2 for [Weft](https://github.com/zwelz3/weft); holonic does not depend on Weft, and [model/README.md](model/README.md#why-holonic-does-not-depend-on-weft) states why, which checks of the model run in CI, and which run only with Weft.
+`model/` holds holonic's requirements and architecture in SysML v2 for [Weft](https://github.com/zwelz3/weft), and is their record: `docs/SPEC.md` is deprecated (D-0.10.0-1 in `docs/DECISIONS.md`). A requirement is added or changed in `model/requirements.sysml`, and `docs/SPEC.md` is edited to agree while it remains; `src/holonic/test/test_model_agreement.py` fails while the two differ. holonic does not depend on Weft, and [model/README.md](model/README.md#why-holonic-does-not-depend-on-weft) states why, which checks of the model run in CI, and which run only with Weft.
 
 ### Style Guide
 
