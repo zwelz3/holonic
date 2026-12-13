@@ -161,6 +161,21 @@ class Spec:
         return lines[start + 1 : end]
 
 
+def _outside_html_comments(numbered: list[str]) -> list[str]:
+    """Return the non-blank lines that no ``<!-- -->`` block holds."""
+    outside = []
+    commented = False
+    for entry in numbered:
+        line = entry.split(": ", 1)[1] if ": " in entry else ""
+        if line.startswith("<!--"):
+            commented = True
+        if not commented and line.strip():
+            outside.append(entry)
+        if line.rstrip().endswith("-->"):
+            commented = False
+    return outside
+
+
 def _read_spec(root: pathlib.Path) -> Spec:
     lines = (root / "docs" / "SPEC.md").read_text(encoding="utf-8").splitlines()
     assert lines[0] == "---"
@@ -185,6 +200,7 @@ def _read_spec(root: pathlib.Path) -> Spec:
     section = heading = subheading = None
     current: Item | None = None
     unread: list[str] = []
+    preamble: list[str] = []
     fenced = False
     for number, line in enumerate(body, end + 2):
         if line.startswith("```"):
@@ -198,6 +214,7 @@ def _read_spec(root: pathlib.Path) -> Spec:
             sections[section] = []
             continue
         if section is None:
+            preamble.append(f"{number}: {line}")
             continue
         sections[section].append(line)
         if line.startswith("## "):
@@ -214,6 +231,7 @@ def _read_spec(root: pathlib.Path) -> Spec:
         elif line.strip() and not line.startswith("<!--specl: "):
             if current or line.startswith("- ") or section not in PROSE_SECTIONS:
                 unread.append(f"{number}: {line}")
+    unread.extend(_outside_html_comments(preamble))
     return Spec(
         front_matter,
         _collapse(" ".join(note)),
