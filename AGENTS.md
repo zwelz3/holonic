@@ -1,6 +1,6 @@
 # Working rules
 
-Invariants for any session on this repository, person or agent. Read [README.md](README.md), the Intent and Purpose of [docs/SPEC.md](docs/SPEC.md), and [docs/DECISIONS.md](docs/DECISIONS.md) before proposing a change. The open milestone states what the next release holds.
+Invariants for any session on this repository, person or agent. Read [README.md](README.md), the Intent and Purpose of the specification ([model/specification.sysml](model/specification.sysml), restated in [docs/SPEC.md](docs/SPEC.md)), and [docs/DECISIONS.md](docs/DECISIONS.md) before proposing a change. The open milestone states what the next release holds.
 
 holonic is a general library for holarchies in digital engineering, enterprise knowledge graphs, and agentic memory systems. Its consumers include `holonic-console` (SPEC C3) and [Weft](https://github.com/zwelz3/weft). A consumer is an adopter with no special standing: its needs reach holonic through the same rules as anyone's.
 

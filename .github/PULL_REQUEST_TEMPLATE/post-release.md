@@ -47,6 +47,7 @@ These are the actual changes in this PR.
       <!-- If leaving it: why? -->
 
 - [ ] If `docs/SPEC.md` changed, regenerate the Turtle: `pixi run -e spec spec-translate`
+- [ ] If `docs/SPEC.md` changed, `model/` holds the same change: `pytest src/holonic/test/test_model_agreement.py`
 - [ ] No edits to `pyproject.toml` or `docs/source/conf.py` in this diff
 
 ## 3. Post-mortem

@@ -12,7 +12,8 @@ platforms = ["linux-64", "win-64"]
 #   dev   — the default for development. Library + lint + test +
 #           docs + jupyterlite + lab. Does NOT pull specl.
 #   spec  — layered over a subset of dev with specl from PyPI.
-#           Use when working on docs/SPEC.md:
+#           Use when working on docs/SPEC.md (deprecated; a change
+#           to it is also made in model/, D-0.10.0-1):
 #             pixi run -e spec spec-validate
 #             pixi run -e spec spec-score
 #             pixi run -e spec spec-badge

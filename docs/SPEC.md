@@ -33,7 +33,7 @@ against silent loss — it went missing once already, in the 0.2.0 to 1.0
 migration, because the 0.2.0 translator had been supplying it invisibly.
 -->
 
-> **Deprecated.** From [holonic#160](https://github.com/zwelz3/holonic/issues/160), the SysML v2 model in [`model/`](https://github.com/zwelz3/holonic/tree/main/model) is the record of holonic's requirements and architecture. A requirement is added or changed in `model/requirements.sysml`, and this document is edited to agree with it. `src/holonic/test/test_model_agreement.py` fails while the two differ. This document, `docs/SPEC.ttl`, and the item IRIs under `https://zwelz3.github.io/holonic/spec.ttl#` stay published, and the IRIs stay permanent. D-0.10.0-1 in `docs/DECISIONS.md` records the decision and what it leaves open.
+> **Deprecated.** From [holonic#160](https://github.com/zwelz3/holonic/issues/160), the SysML v2 model in [`model/`](https://github.com/zwelz3/holonic/tree/main/model) is the record of holonic's requirements and architecture. A requirement is added or changed in `model/requirements.sysml`, and this document is edited to agree with it. `src/holonic/test/test_model_agreement.py` fails while the two differ. This document, `docs/SPEC.ttl`, and the item IRIs under `https://zwelz3.github.io/holonic/spec.ttl#` stay published, and the IRIs stay permanent. D-0.10.0-1 in `docs/DECISIONS.md` records the decision and its implications.
 
 # Intent
 

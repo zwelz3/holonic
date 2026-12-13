@@ -2,7 +2,7 @@
 
 This directory holds a SysML v2 model of holonic in textual notation, written for [zwelz3/holonic#160](https://github.com/zwelz3/holonic/issues/160). [Weft](https://github.com/zwelz3/weft) reads it and derives a traceability matrix and a gap analysis from it.
 
-The model is the record of holonic's requirements and architecture (D-0.10.0-1 in [docs/DECISIONS.md](../docs/DECISIONS.md)). [docs/SPEC.md](../docs/SPEC.md) is deprecated. It stays in the repository, and the model holds the whole of it apart from its deprecation notice. A requirement is added or changed in `requirements.sysml`, and `docs/SPEC.md` is edited to agree while it remains. `src/holonic/test/test_model_agreement.py` fails while the two differ.
+The model is the record of holonic's requirements and architecture (D-0.10.0-1 in [docs/DECISIONS.md](../docs/DECISIONS.md)). [docs/SPEC.md](../docs/SPEC.md) is deprecated. It stays in the repository, and the model holds its content apart from what the table below lists as not carried. A requirement is added or changed in `requirements.sysml`, and `docs/SPEC.md` is edited to agree while it remains. `src/holonic/test/test_model_agreement.py` fails while the two differ.
 
 ## Files
 
@@ -25,7 +25,7 @@ The last column states what reads the construct in Weft. "Report" is the traceab
 |---|---|---|---|
 | Front matter: `spec_id`, `title`, `spec_base`, `version`, `status`, `authors` | 6 keys | `@SpecificationRecord` on `HolonicSpecification`; `spec_id` is also the package's short name | Normative graph only |
 | Comment lines of the front matter | 1 paragraph | `comment specBaseNote` | Normative graph only |
-| `created` in the `<!--specl -->` block, and the note that follows it | 1 value, 1 paragraph | `created` of `@SpecificationRecord`; `comment createdNote` | Normative graph only |
+| `created` in the `<!--specl -->` block, and the note that follows it | 1 value, 2 paragraphs | `created` of `@SpecificationRecord`; `comment createdNote`, the two paragraphs joined | Normative graph only |
 | The deprecation notice above the Intent heading | 1 paragraph | Not carried. It states the document's relation to the model | |
 | The `<!--specl: prose-->` and `<!--specl: parked-->` directives | 4 | Not carried. They instruct specl's parser and state nothing about holonic | |
 | Intent, Purpose | 2 paragraphs | `doc Intent`, `doc Purpose` on `HolonicSpecification` | Normative graph only |

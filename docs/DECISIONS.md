@@ -1,7 +1,8 @@
 # DECISIONS — holonic library
 
 This document records architectural decisions and their rationale.
-It complements `SPEC.md` (the normative requirements) by capturing
+It complements the requirements, which the model in `model/` records
+and `SPEC.md` restates while it remains (D-0.10.0-1), by capturing
 the reasoning behind implementation choices that are not themselves
 requirements.
 
@@ -1846,7 +1847,7 @@ Specified in R3.7.
 
 **Alternatives considered.** (a) Keep `docs/SPEC.md` as the normative text and the model as a restatement of it, as the pull request for holonic#160 first did. Not adopted, because the architecture and the satisfy claims exist only in the model, so the record would be divided between two files. (b) Remove `docs/SPEC.md` in this change. Not adopted, because nothing else produces the published item IRIs, the compliance check, the scores, or the specification page of the documentation, and because holonic's CI cannot run Weft (`model/README.md`, "Why holonic does not depend on Weft"). (c) Generate `docs/SPEC.md` from the model. Not adopted in this change, because the generator would need a SysML parser, and the only one in use is the one Weft builds from source.
 
-**Rationale.** The model holds everything `docs/SPEC.md` holds, and the agreement test checks that line by line. The model also holds what the Markdown notation has no place for. Naming the model as the record puts a new requirement beside the components that satisfy it. Keeping `docs/SPEC.md` in agreement keeps every check and every published identifier that depends on it.
+**Rationale.** The model holds the content of `docs/SPEC.md` apart from what `model/README.md` lists as not carried: the deprecation notice, specl's parser directives, the order of an item's annotations, and the info string of one fenced block. The agreement test checks that line by line. The model also holds what the Markdown notation has no place for. Naming the model as the record puts a new requirement beside the components that satisfy it. Keeping `docs/SPEC.md` in agreement keeps every check and every published identifier that depends on it.
 
 **Implications.**
 
