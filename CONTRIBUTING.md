@@ -53,6 +53,10 @@ pixi run -e spec spec-badge       # generate build/spec-badge.svg
 
 First invocation materializes the `spec` environment and resolves the specl git pin; subsequent runs reuse the resolved environment.
 
+### SysML v2 model
+
+`model/` restates `docs/SPEC.md` and the package's architecture in SysML v2 for [Weft](https://github.com/zwelz3/weft); holonic does not depend on Weft, and [model/README.md](model/README.md#why-holonic-does-not-depend-on-weft) states why, which checks of the model run in CI, and which run only with Weft.
+
 ### Style Guide
 
 For style, see [STYLE_GUIDE](STYLE_GUIDE.md).

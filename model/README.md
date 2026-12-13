@@ -126,6 +126,29 @@ The test does not read `architecture.sysml` beyond its declarations. Whether the
 
 Issue and commit keys resolve to this repository on GitHub. Test and decision keys resolve under the project base, at `test/` and `decision/`.
 
+## Why holonic does not depend on Weft
+
+Nothing in holonic's package, its test suite, or its CI imports or installs Weft. Three facts of the two repositories at the time of this change give the reason.
+
+- Weft's `pyproject.toml` requires `holonic==0.9`. A dependency of holonic on Weft, at run time or in a test, would make each package a requirement of the other.
+- Weft has no versioned release. Its repository has no version tag, and its package states version 0.0.3 and the development status Pre-Alpha.
+- Weft reads SysML through sysml-toolkit's Python bindings, which no index serves. The bindings' import name, `sysmlv2`, belongs to an unrelated project on PyPI, so Weft does not declare them as a dependency and builds them from source with git, a Rust toolchain, and maturin (Weft's decision 0002 and its `CONTRIBUTING.md`). A holonic CI job that ran Weft would build that toolchain's output first.
+
+Rule 9 of [AGENTS.md](../AGENTS.md) also holds for the model's check in the unit suite: the test reads files of the checkout and fetches nothing.
+
+The checks of the model therefore divide as follows.
+
+| Check | Where it runs | Command |
+|---|---|---|
+| The model restates `docs/SPEC.md`, and every module and module-map entry has an element | holonic's CI, in the `test` jobs, which run the unit suite from the checkout. The test skips in the `pip-install` and `dependency-range` jobs, which run the installed package | `pytest src/holonic/test/test_model_agreement.py` |
+| sysml-toolkit's checks of the textual notation (parsing, name resolution, well-formedness) | With Weft only, by hand | `check`, under "Checking and reporting with Weft" below |
+| The Weft profile's shapes | With Weft only, by hand | `validate`, in the same section |
+| The traceability matrix and gap analysis | With Weft only, by hand | `weft report`, in the same section |
+
+A change to the model that the unit suite accepts can therefore still fail to parse. A pull request that changes a file in this directory states the result of `check` and `validate` in its description.
+
+Weft could run in holonic's CI as a tool, in an environment of its own as specl runs in the `spec` environment, without holonic depending on it. That needs a Weft release and a wheel of the bindings that a CI job can install without building them. Such an environment installs the released holonic that Weft pins, beside the checkout, and Weft reads the model's files and not the checkout's package.
+
 ## Checking and reporting with Weft
 
 Weft is not on PyPI. These commands run from the top level of this repository with Weft installed from its repository, its `mcp` extra, and the SysML v2 standard library directory in `WEFT_SYSML_LIBRARY`.
