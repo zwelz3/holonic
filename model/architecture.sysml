@@ -184,8 +184,8 @@ package HolonicArchitecture {
 		@Component { bearer = information; }
 	}
 
-	part def <'holonic'> HolonicDistribution {
-		doc /* The distribution holonic: pyproject.toml, the import surface of src/holonic/__init__.py and src/holonic/backends/, and the code units below. */
+	part def <'pyproject.toml'> HolonicDistribution {
+		doc /* The distribution pyproject.toml declares: its metadata and extras, the import surface of src/holonic/__init__.py and src/holonic/backends/, and the code units below. */
 		@Component { bearer = information; }
 		part <'holonic.client.HolonicDataset'> dataset : HolonicDataset;
 		part <'holonic.backends.store.AbstractHolonicStore'> abstractStore : AbstractHolonicStore;
@@ -217,13 +217,17 @@ package HolonicArchitecture {
 		}
 	}
 
-	part def <'jupyterlite'> JupyterLiteSite {
-		doc /* The JupyterLite build of the example notebooks: jupyterlite/, scripts/sync_notebooks_to_jlite.py, and the build tasks. It is not part of the distribution. */
+	part def <'jupyterlite/'> JupyterLiteSite {
+		doc /* The JupyterLite build of the example notebooks: jupyterlite/, scripts/sync_notebooks_to_jlite.py, and the tasks that build it. It is not part of the distribution. */
 		@Component { bearer = information; }
 	}
 
-	part <'holonic'> holonic : HolonicDistribution;
-	part <'jupyterlite'> jupyterLite : JupyterLiteSite;
+	part <'holonic'> distribution : HolonicDistribution {
+		doc /* The distribution published as holonic. */
+	}
+	part <'docs/source/_extra/jupyterlite/'> jupyterLite : JupyterLiteSite {
+		doc /* The built site, which the documentation serves. */
+	}
 
 	#Process action def <'holonic.client.HolonicDataset.add_holon'> AddHolon {
 		doc /* Writes the holon's cga:Holon declaration to the registry graph. */
