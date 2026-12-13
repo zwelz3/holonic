@@ -116,4 +116,4 @@ assert validate(project)["passed"]
 
 `validate` passes when no result is at Violation. It reports a Warning for each requirement that no verification case verifies, because the model has no verification case, and for each requirement with no verification method.
 
-A report of a branch other than `main` needs that branch recorded. Adding a `[branch."<name>"]` table to `model/weft.toml` in the working tree, without committing it, is enough for `weft report <name>`.
+`weft report` derives every recorded ref, so the local repository needs a branch `main` whose commit holds the model. A report of another branch needs that branch recorded. Adding a `[branch."<name>"]` table to `model/weft.toml` in the working tree, without committing it, is enough for `weft report <name>`.
