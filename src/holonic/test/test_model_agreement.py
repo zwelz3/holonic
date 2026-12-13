@@ -21,12 +21,14 @@ Text is compared under two normalizations, and no other.
 
 The module map of Appendix B is compared line for line.
 
-The tests only run from a source checkout; against an installed wheel the
-files are absent and the tests skip.
+The tests run when a directory above this file holds ``pyproject.toml``,
+``docs/SPEC.md``, and ``model/``, and skip otherwise. An installed copy in a
+virtual environment inside the checkout therefore runs them.
 """
 
 from __future__ import annotations
 
+import ast
 import pathlib
 import re
 import tomllib
@@ -91,6 +93,8 @@ ANNOTATION_KEYS = {
     COMMENTS: set(),
     OPEN_QUESTIONS: {"owner", "recommendation", "status"},
 }
+FENCED_SECTIONS = {APPENDIX_A, APPENDIX_B}
+"""The sections whose fenced block the model carries."""
 FRONT_MATTER_KEYS = ["spec_id", "title", "spec_base", "version", "status", "authors"]
 PROSE_SECTIONS = {"Intent", "Purpose", PERSONAS, AGENTS}
 """The sections whose lines before the first item are prose the model carries."""
@@ -100,6 +104,7 @@ SPECL_DIRECTIVES = ["specl: prose", "specl: prose", "specl: parked", "specl: par
 _ITEM = re.compile(r"^- ([A-Z]+\d+(?:\.\d+)?) (.*)$")
 _ANNOTATION = re.compile(r"^  - ([A-Za-z]+): (.*)$")
 _NOTE = re.compile(r"^    - (.*)$")
+_DIRECTIVE = re.compile(r"<!--specl: [a-z]+-->")
 
 
 @dataclass
@@ -206,14 +211,19 @@ def _read_spec(root: pathlib.Path) -> Spec:
     unread: list[str] = []
     preamble: list[str] = []
     fenced = False
+    empty: dict[str, str] = {}
     for number, line in enumerate(body, end + 2):
         if line.startswith("```"):
             fenced = not fenced
         if fenced or line.startswith("```"):
-            if section in sections:
+            if section in FENCED_SECTIONS:
                 sections[section].append(line)
+            else:
+                unread.append(f"{number}: {line}")
             continue
         if line.startswith("# "):
+            unread.extend(empty.values())
+            empty.clear()
             section, heading, subheading, current = line[2:], None, None, None
             sections[section] = []
             continue
@@ -221,19 +231,31 @@ def _read_spec(root: pathlib.Path) -> Spec:
             preamble.append(f"{number}: {line}")
             continue
         sections[section].append(line)
-        if line.startswith("## "):
-            heading, subheading, current = line[3:], None, None
-        elif line.startswith("### "):
-            subheading, current = line[4:], None
+        if line.startswith(("## ", "### ")):
+            if line.startswith("## "):
+                heading, subheading, current = line[3:], None, None
+            else:
+                subheading, current = line[4:], None
+            if section == REQUIREMENTS:
+                empty[line] = f"{number}: {line} (a heading with no item)"
+            else:
+                unread.append(f"{number}: {line}")
         elif found := _ITEM.match(line):
             current = Item(found[1], found[2], section, heading, subheading)
             items.append(current)
+            empty.pop(f"## {heading}", None)
+            empty.pop(f"### {subheading}", None)
         elif current and (found := _ANNOTATION.match(line)):
             current.annotations.append((found[1], found[2]))
         elif current and (found := _NOTE.match(line)):
             current.notes.append(found[1])
-        elif line.strip() and not line.startswith("<!--specl: "):
-            if current or line.startswith("- ") or section not in PROSE_SECTIONS:
+        elif line.strip() and not _DIRECTIVE.fullmatch(line):
+            if (
+                line.startswith("<!--")
+                or current
+                or line.startswith("- ")
+                or section not in PROSE_SECTIONS
+            ):
                 unread.append(f"{number}: {line}")
     opening = _outside_html_comments(preamble)
     assert opening and opening[0].split(": ", 1)[1].startswith(DEPRECATION_NOTICE), (
@@ -302,9 +324,18 @@ def _is_only_tests(value: str) -> bool:
     return bool(_tests(value)) and not re.sub(r",|\band\b|\s", "", rest)
 
 
+_DECISION_HEADING = re.compile(r"### D-[0-9]+\.[0-9]+\.[0-9]+-[0-9]+ (—|--) \S")
+
+
 def _decisions(root: pathlib.Path) -> dict[str, list[str]]:
     """Return, by requirement identifier, the decision entries whose text names it."""
     text = (root / "docs" / "DECISIONS.md").read_text(encoding="utf-8").replace("\r", "")
+    malformed = [
+        line
+        for line in text.splitlines()
+        if line.startswith("### ") and not _DECISION_HEADING.match(line)
+    ]
+    assert not malformed, f"docs/DECISIONS.md has entry headings of another form: {malformed}"
     parts = re.split(r"(?m)^### (D-[0-9.]+-[0-9]+) ", text)
     found: dict[str, list[str]] = {}
     for decision, rest in zip(parts[1::2], parts[2::2], strict=True):
@@ -647,18 +678,25 @@ def test_spec_holds_nothing_the_model_does_not_carry() -> None:
         assert sum(line.startswith("```") for line in spec.sections[section]) == 2
 
 
+_COMMENT = re.compile(r"/\*.*?\*/")
+
+
 @needs_model
 def test_model_has_the_files_these_tests_read() -> None:
     """``model/`` holds the four SysML files, and the two written by hand state no item."""
     assert ROOT is not None
-    assert {path.name for path in (ROOT / "model").glob("*.sysml")} == MODEL_FILES
+    found = {
+        path.relative_to(ROOT / "model").as_posix() for path in (ROOT / "model").rglob("*.sysml")
+    }
+    assert found == MODEL_FILES
     concepts = _model_lines(ROOT, "specification.sysml")
     concepts = concepts[: concepts.index("package <'holonic-001'> HolonicSpecification {")]
     stated = re.compile(
-        r"^\s*(requirement|concern|use case|satisfy|allocate|item <|part def <'[A-Z]+\d)"
+        r"\b(requirement|concern|use case|satisfy|allocate|verify|item(?! def))\b"
+        r"|<'[A-Z]+\d+(\.\d+)?'>"
     )
     by_hand = [*concepts, *_model_lines(ROOT, "architecture.sysml")]
-    assert [line for line in by_hand if stated.match(line)] == []
+    assert [line for line in by_hand if stated.search(_COMMENT.sub("", line))] == []
 
 
 @needs_model
@@ -693,6 +731,32 @@ def test_specification_package_is_what_the_spec_gives() -> None:
     assert found == expected, _first_difference(found, expected)
 
 
+_DEFINITION = re.compile(r"\t(?:part|port) def (?:<'[^']+'> )?(\w+)")
+_USAGE = re.compile(r"(\t+)(?:part|port) (?:<'[^']+'> )?(\w+) : ~?(\w+)")
+
+
+def _features(architecture: list[str]) -> dict[str, dict[str, str]]:
+    """Return, by definition name, the type of each part and port usage the definition owns.
+
+    The usages the package owns are under the empty name.
+    """
+    features: dict[str, dict[str, str]] = {"": {}}
+    owner = ""
+    for line in architecture:
+        if found := _DEFINITION.match(line):
+            owner = found[1]
+            features.setdefault(owner, {})
+        elif line == "\t}":
+            owner = ""
+        elif found := _USAGE.match(line):
+            depth = len(found[1])
+            if depth == 1:
+                owner = ""
+            if depth == (2 if owner else 1):
+                features[owner][found[2]] = found[3]
+    return features
+
+
 @needs_model
 def test_satisfaction_file_follows_the_constrains_annotations() -> None:
     """``model/satisfaction.sysml`` holds one line per requirement and element it constrains.
@@ -713,10 +777,14 @@ def test_satisfaction_file_follows_the_constrains_annotations() -> None:
     found = _model_lines(ROOT, "satisfaction.sysml")
     expected = _satisfaction_file(spec, ROOT)
     assert found == expected, _first_difference(found, expected)
-    architecture = "\n".join(_model_lines(ROOT, "architecture.sysml"))
+    features = _features(_model_lines(ROOT, "architecture.sysml"))
     for path in {element for found_elements in elements.values() for element in found_elements}:
+        owner = ""
         for usage in path.split("."):
-            assert re.search(rf"\b(part|port) (<'[^']+'> )?{usage} : ", architecture), path
+            assert usage in features.get(owner, {}), (
+                f"model/constrains.toml names {path}, and architecture.sysml declares no such path"
+            )
+            owner = features[owner][usage]
 
 
 @needs_model
@@ -806,6 +874,11 @@ def test_every_module_of_the_package_has_an_element_in_the_model() -> None:
     assert files == (set(MODULES) | set(UNMODELED)) - {
         name for name in MODULES if not name.endswith(".py")
     }
+    for name in UNMODELED:
+        body = ast.parse((package / name).read_text(encoding="utf-8")).body
+        assert len(body) == 1 and isinstance(body[0], ast.Expr), (
+            f"src/holonic/{name} holds more than a docstring and has no element in the model"
+        )
     architecture = "\n".join(_model_lines(ROOT, "architecture.sysml"))
     usages = set(re.findall(r"(?m)^\t+(?:part|port) <'([^']+)'> \w+ : ", architecture))
     assert set(MODULES.values()) <= usages
@@ -842,7 +915,7 @@ def test_item_identifiers_are_declared_once_across_the_model() -> None:
     assert ROOT is not None
     spec = _read_spec(ROOT)
     declared: Counter[str] = Counter()
-    for path in sorted((ROOT / "model").glob("*.sysml")):
+    for path in sorted((ROOT / "model").rglob("*.sysml")):
         declared.update(re.findall(r"<'([^']+)'>", path.read_text(encoding="utf-8")))
     identifiers = [item.identifier for item in spec.items]
     assert len(set(identifiers)) == len(identifiers)

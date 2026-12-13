@@ -48,6 +48,7 @@ The last column states what reads the construct in Weft. "Report" is the traceab
 | Appendix A, the prefixes | 8 | One `String` attribute per prefix in the package `<'Appendix A'>` | Normative graph only |
 | Appendix B, the module map | 1 block | `comment moduleMap`, line for line; each entry also has an element in `architecture.sysml` | Normative graph only |
 | The order of an item's annotations | | Not carried. The order states nothing | |
+| The info string `turtle` of Appendix A's fenced block | 1 | Not carried. It names the notation of the block, and the attributes state the prefixes | |
 | Markdown emphasis and code spans in text | | Carried as written, as characters of the text | |
 
 Item text, a nested note, and an annotation's value are restated character for character on one line. A prose paragraph is restated with each run of whitespace as one space.
@@ -110,11 +111,12 @@ Every Python file under `src/holonic/` outside `test/`, and every entry of Appen
 
 `src/holonic/test/test_model_agreement.py` reads `docs/SPEC.md`, `docs/DECISIONS.md`, and this directory as text with the standard library. It rebuilds every line of `requirements.sysml`, of the `HolonicSpecification` package, and of `satisfaction.sysml` from the two documents and `constrains.toml`, and fails at the first line that differs. It also fails in these cases.
 
-- `docs/SPEC.md` holds a section, a front-matter key, an annotation key, or a line that the model has no place for, such as a bullet whose identifier has another form, a note at another indent, or a second paragraph under an item.
+- `docs/SPEC.md` holds a section, a front-matter key, an annotation key, or a line that the model has no place for, such as a bullet whose identifier has another form, a note at another indent, a second paragraph under an item, a fenced block outside the appendices, a `##` or `###` heading outside `# Requirements`, a heading of `# Requirements` with no item under it, or text on the line of a specl directive.
 - A text holds `/*` or `*/`, which a SysML comment cannot hold.
-- A `constrains:` name is missing from `constrains.toml`, or `constrains.toml` names an element `architecture.sysml` does not declare.
-- A Python file under `src/holonic/` or an entry of Appendix B has no part usage and is not excluded with a reason in the test.
-- The model holds a SysML file the test does not read, or a file written by hand states a requirement, a claim, or an item.
+- A `constrains:` name is missing from `constrains.toml`, or `constrains.toml` names a path of part and port usages that `architecture.sysml` does not declare.
+- A Python file under `src/holonic/` or an entry of Appendix B has no part usage and is not excluded with a reason in the test, or an excluded file holds more than a docstring.
+- An entry heading of `docs/DECISIONS.md` has another form than `### D-<release>-<number>`, a dash (`—` or `--`), and a title.
+- `model/` or a directory under it holds a SysML file the test does not read, or a line of a file written by hand, outside its comments, holds one of the keywords `requirement`, `concern`, `use case`, `satisfy`, `allocate`, `verify`, or `item` (other than `item def`), or a short name of the form of an item's identifier.
 - An item's identifier is declared as a short name more than once.
 
 A change to a requirement is therefore made by hand in the model and in `docs/SPEC.md`, and an entry of `docs/DECISIONS.md` that names a requirement is repeated in the model as a `decidedBy` key. The test's failure message gives the line of the model and the line `docs/SPEC.md` gives for it. The test also fails when `docs/SPEC.md` loses its deprecation notice. The script that first generated the files is not in the repository, because the test holds the same rules and checks every line they give.
@@ -141,7 +143,7 @@ The checks of the model therefore divide as follows.
 
 | Check | Where it runs | Command |
 |---|---|---|
-| The model and `docs/SPEC.md` agree, and every module and module-map entry has an element | holonic's CI, in the `test` jobs, which run the unit suite from the checkout. The test skips in the `pip-install` and `dependency-range` jobs, which run the installed package | `pytest src/holonic/test/test_model_agreement.py` |
+| The model and `docs/SPEC.md` agree, and every module and module-map entry has an element | holonic's CI, in the `test` jobs, which run the unit suite from the checkout, and in the `pip-install` job, whose virtual environment lies inside the checkout. The test skips in the `dependency-range` jobs, which run the installed package from outside the checkout | `pytest src/holonic/test/test_model_agreement.py` |
 | sysml-toolkit's checks of the textual notation (parsing, name resolution, well-formedness) | With Weft only, by hand | `check`, under "Checking and reporting with Weft" below |
 | The Weft profile's shapes | With Weft only, by hand | `validate`, in the same section |
 | The traceability matrix and gap analysis | With Weft only, by hand | `weft report`, in the same section |
