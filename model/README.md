@@ -2,49 +2,71 @@
 
 This directory holds a SysML v2 model of holonic in textual notation, written for [zwelz3/holonic#160](https://github.com/zwelz3/holonic/issues/160). [Weft](https://github.com/zwelz3/weft) reads it and derives a traceability matrix and a gap analysis from it.
 
-[docs/SPEC.md](../docs/SPEC.md) is the normative text. The model restates the requirements of `docs/SPEC.md` and is not a second source for them. Where the two differ, `docs/SPEC.md` is right and the model is corrected.
-
-Nothing in the `holonic` package, its tests, or its CI depends on Weft. Weft depends on holonic, so the reverse would be a cycle. The model is not part of the distribution.
+The model restates the whole of [docs/SPEC.md](../docs/SPEC.md) and adds the architecture of `src/holonic/`. [docs/SPEC.md](../docs/SPEC.md) is the normative text. Where the two differ, `docs/SPEC.md` is right and the model is corrected.
 
 ## Files
 
 | File | Content |
 |---|---|
-| `requirements.sysml` | `HolonicRequirements`: one requirement usage per item under `# Requirements` in `docs/SPEC.md`, in one package per section, with its verification method and its trace links |
-| `architecture.sysml` | `HolonicArchitecture`: the components, the interfaces between them, and the flow of user story US1 |
-| `satisfaction.sysml` | `HolonicSatisfaction`: one `satisfy` claim per requirement and component its `constrains:` annotation names |
+| `requirements.sysml` | `HolonicRequirements`: one requirement usage per item under `# Requirements` in `docs/SPEC.md`, in one package per section, with its annotations, its verification method, and its trace links |
+| `specification.sysml` | `SpecificationConcepts`: the concepts of `docs/SPEC.md` that SysML v2 and the Weft profile do not define. `HolonicSpecification`: the front matter, Intent, Purpose, user stories, personas, agents, design considerations, comments, open questions, and appendices |
+| `architecture.sysml` | `HolonicArchitecture`: the components, the interfaces between them, the systems outside the repository, and the flow of user story US1 |
+| `satisfaction.sysml` | `HolonicSatisfaction`: one `satisfy` claim or allocation per requirement and component its `constrains:` annotation names |
+| `constrains.toml` | The satisfying elements of each name a `constrains:` annotation uses |
 | `weft.toml` | The base the model's IRIs are minted under, the repository, the key kinds of the trace links, and the recorded ref `main` |
+
+`architecture.sysml`, the `SpecificationConcepts` package, `constrains.toml`, and `weft.toml` are written by hand. Every other line of the model follows from `docs/SPEC.md` and `docs/DECISIONS.md` by the rules below.
+
+## What the model carries of `docs/SPEC.md`
+
+The last column states what reads the construct in Weft. "Report" is the traceability matrix and gap analysis of `weft report`, and "validation" is the profile's shapes. Weft's normative graph carries every construct.
+
+| Content of `docs/SPEC.md` | Count | Construct in the model | Read by |
+|---|---|---|---|
+| Front matter: `spec_id`, `title`, `spec_base`, `version`, `status`, `authors` | 6 keys | `@SpecificationRecord` on `HolonicSpecification`; `spec_id` is also the package's short name | Normative graph only |
+| Comment lines of the front matter | 1 paragraph | `comment specBaseNote` | Normative graph only |
+| `created` in the `<!--specl -->` block, and the note that follows it | 1 value, 1 paragraph | `created` of `@SpecificationRecord`; `comment createdNote` | Normative graph only |
+| The `<!--specl: prose-->` and `<!--specl: parked-->` directives | 4 | Not carried. They instruct specl's parser and state nothing about holonic | |
+| Intent, Purpose | 2 paragraphs | `doc Intent`, `doc Purpose` on `HolonicSpecification` | Normative graph only |
+| Headings under `# Requirements` | 9 `##`, 10 `###` | A package per heading; a `##` heading's identifier (`R1`) is the package's short name | Normative graph only |
+| Requirement identifier and text | 94 | `requirement <'R1.1'>` with the text as `doc` | Report (row, Text), validation |
+| Nested notes (`Provisional (C6)`) | 8 | `comment note1` in the requirement | Normative graph only |
+| `priority:` | 94 | `priority` of `@SpecItem`, a `PriorityKind` | Normative graph only |
+| `implementation:` | 94 | `implementation` of `@SpecItem`, an `ImplementationKind`; it also selects `satisfy` or `allocate` | Normative graph; the report through the claim |
+| `constrains:` | 94 annotations, 242 names | `constrains` of `@SpecItem`, the names as written; one `satisfy` claim or allocation per element the names map to | Report (Satisfied by, Components) for `satisfy` |
+| `governs:` | 3 | `governs` of `@SpecItem`, as written | Normative graph only |
+| `acceptance:` on a requirement | 102 | `comment acceptance1`, `acceptance2`, ... in the requirement | Normative graph only |
+| `verifiedBy:` naming pytest nodes | 202 values, 206 nodes | `validatedBy` of `@TraceLinks`, one key `test:<node id>` per node | Report (Tests) |
+| `verifiedBy:` holding other text | 19 | `comment verifiedBy1`, ... in the requirement; `@VerificationMethod` states the method the text describes | Report (Method) for the method |
+| User stories: identifier, text, `role:`, `benefit:`, `acceptance:` | 7 | `use case <'US1'>` with the text as `doc`, `actor role` typed by the persona, `comment benefit`, `comment acceptance1` | Normative graph only |
+| Personas: identifier, text, `prefLabel:`, `altLabel:`, and the paragraph above them | 7 | `part def <'P1'> :> Persona` with the text as `doc` and `@Labels`; the paragraph is the `doc` of the package | Normative graph only |
+| Agents: identifier, text, `prefLabel:`, and the paragraph above them | 1 | `part def <'AG1'> :> Agent`, as a persona | Normative graph only |
+| Design considerations | 7 | `item <'DN1'> : DesignConsideration` with the text as `doc` | Normative graph only |
+| Comments | 6 | `item <'C1'> : SpecificationComment` with the text as `doc` | Normative graph only |
+| Open questions: identifier, text, `owner:`, `recommendation:`, `status:` | 11 | `item <'OQ1'> : OpenQuestion` with the text as `doc`, `owner` redefined to the agent, `comment recommendation`, `@QuestionRecord` | Normative graph only |
+| Appendix A, the prefixes | 8 | One `String` attribute per prefix in the package `<'Appendix A'>` | Normative graph only |
+| Appendix B, the module map | 1 block | `comment moduleMap`, line for line; each entry also has an element in `architecture.sysml` | Normative graph only |
+| The order of an item's annotations | | Not carried. The order states nothing | |
+| Markdown emphasis and code spans in text | | Carried as written, as characters of the text | |
+
+Item text, a nested note, and an annotation's value are restated character for character on one line. A prose paragraph is restated with each run of whitespace as one space.
 
 ## How the requirements follow `docs/SPEC.md`
 
-A requirement usage has the SPEC item's identifier as its declared short name (`requirement <'R1.1'>`) and no other name. Its `doc` comment holds the item's text, character for character, on one line. A nested bullet of the item that is not a `key: value` annotation, which today is each `Provisional (C6)` note, is a `comment` in the usage. The acceptance criteria, `priority:`, `implementation:`, and `governs:` annotations are not restated.
-
-`src/holonic/test/test_model_agreement.py` reads both files as text and fails when the identifiers, their order, a text, or a note differ. It also fails when a requirement's text holds `/*` or `*/`, which a SysML comment cannot hold. A change to a requirement in `docs/SPEC.md` is repeated by hand in `requirements.sysml`.
-
-The other content of a requirement usage follows these rules.
+A requirement usage has the SPEC item's identifier as its declared short name and no other name. The other content follows these rules.
 
 | Content | Rule |
 |---|---|
-| `@VerificationMethod` | `test` when `verifiedBy:` names a pytest node. Otherwise the method the `verifiedBy:` prose describes: `inspect` for R2.5, R8.2, R8.3, and R9.19; `demo` for R8.4, R9.40, R9.42, and R9.43; `test` for R3.3, R8.1, R8.5, and R9.39, which name the whole suite, a manual timing, or a test with no node. R9.11 to R9.17 state `(pending ...)` and have no method |
-| `validatedBy` | One key `test:<pytest node id>` per node a `verifiedBy:` annotation names |
-| `trackedBy` | One key `issue:<number>` per `holonic#<number>` in the item's text, and `issue:137` on each item with a `Provisional (C6)` note, because [docs/ROADMAP.md](../docs/ROADMAP.md) ties those clauses to that issue |
+| `@VerificationMethod` | `test` when `verifiedBy:` names a pytest node. Otherwise the method the `verifiedBy:` text describes: `inspect` for R2.5, R8.2, R8.3, and R9.19; `demo` for R8.4, R9.40, R9.42, and R9.43; `test` for R3.3, R8.1, R8.5, and R9.39, which name the whole suite, a manual timing, or a test with no node. R9.11 to R9.17 state `(pending ...)` and have no method |
+| `validatedBy` | One key `test:<pytest node id>` per node a `verifiedBy:` annotation names. R9.18 writes four function names after one path, and each is a node of that file |
+| `trackedBy` | One key `issue:<number>` per `holonic#<number>` in the item, and `issue:137` on each item with a `Provisional (C6)` note, because [docs/ROADMAP.md](../docs/ROADMAP.md) ties those clauses to that issue |
 | `decidedBy` | One key `decision:<identifier>` per entry of [docs/DECISIONS.md](../docs/DECISIONS.md) that the item names or whose text names the item's identifier. The identifier is the one in the entry's heading, such as `D-0.9.0-17` |
-
-## How the architecture follows the code
-
-Each part definition is a class, a module, or a file of this repository, and its declared short name is the dotted Python path or the repository path. Every component is software or data, so each `@Component` has `bearer = information`. `HolonicDataset` owns the eight collaborators its constructor creates. `HolonicDistribution` owns the code units the distribution ships, and the part usage `distribution` is the distribution published as `holonic`.
-
-The interfaces are the store protocol (`HolonicStore`), the HTTP endpoints of a Fuseki dataset (`SparqlHttpEndpoint`), a Turtle file loaded from package data (`PackagedGraph`), and the public methods of `HolonicDataset` (`ClientApi`). A Fuseki server and the consumers of the library are outside the package and are not modeled.
-
-`ValidateRegisteredHolon` is the flow of user story US1: `add_holon`, `add_interior`, `add_boundary`, and `validate_membrane`, with the steps each of them takes in the code.
-
-The modules `holonic.exceptions`, `holonic.backends._bindings`, and `holonic.ontology` (a package with no code) have no part definition.
 
 ## How the satisfy claims follow `constrains:`
 
-A `constrains:` annotation names components in several forms. Each name maps to one part usage, or for the store protocol to the port usage that is the protocol.
+A `constrains:` annotation names components in several forms. `constrains.toml` maps each name to one part usage, or for the store protocol to the port usage that is the protocol. A requirement whose `implementation:` is `verified` has one `satisfy` claim per element. A requirement whose `implementation:` is `in-progress` is allocated to the element (`allocate 'R4.5' to distribution.dataset`), because a `satisfy` claim asserts that the element satisfies the requirement. Weft's report counts no allocation, so it lists those requirements as having no satisfying element.
 
-| Name in `constrains:` | Satisfying element |
+| Name in `constrains:` | Element |
 |---|---|
 | `HolonicDataset`, `HolonicDataset.<method>`, `HolonicDataset discovery methods`, `holonic/client.py`, `holonic/client.py (<name>)`, `holonic.client.<name>` | `distribution.dataset` |
 | `holonic._membrane.<name>` | `distribution.dataset.membrane` |
@@ -69,9 +91,34 @@ A `constrains:` annotation names components in several forms. Each name maps to 
 | `pyproject.toml`, `pyproject.toml pytest config`, `pyproject.toml optional-dependencies`, `package-data declaration`, `release workflow`, `holonic/__init__.py`, `holonic/backends/__init__.py`, `holonic/backends/protocol.py` | `distribution` |
 | `jupyterlite/`, `scripts/sync_notebooks_to_jlite.py`, `.readthedocs.yaml`, `pixi.toml (tasks-jlite)`, `docs/source/_extra/jupyterlite/` | `jupyterLite` |
 
-Four names have no component. `holonic.generators (new module)` (R9.11) and `holonic.cli.migrate_projections (new CLI)` (R9.15) name modules that do not exist. `registry schema` (R9.13) and `STYLE_GUIDE.md` (R8.3) name no code unit. R9.11 and R9.15 name nothing else, so they have no satisfy claim.
+Four names have no element. `holonic.generators (new module)` (R9.11) and `holonic.cli.migrate_projections (new CLI)` (R9.15) name modules that do not exist. `registry schema` (R9.13) and `STYLE_GUIDE.md` (R8.3) name no code unit. R9.11 and R9.15 name nothing else, so they have neither a claim nor an allocation.
 
-A `satisfy` claim restates `constrains:` and asserts nothing about `implementation:`. The requirements whose `implementation:` is `in-progress` have claims as the others do.
+## How the architecture follows the code
+
+Each part definition with `@Component` is a class, a module, or a file of this repository, and its declared short name is the dotted Python path or the repository path. Every component is software or data, so each has `bearer = information`. `HolonicDataset` owns the eight collaborators its constructor creates. `HolonicDistribution` owns the code units the distribution ships, and the part usage `distribution` is the distribution published as `holonic`.
+
+The interfaces are the store protocol (`HolonicStore`), the HTTP endpoints of a Fuseki server (`SparqlHttpEndpoint`), a Turtle file loaded from package data (`PackagedGraph`), and the public methods of `HolonicDataset` (`ClientApi`).
+
+A Fuseki server and the consumers of the library are outside the repository. The Weft profile has no stereotype for a system outside the one under design, so `FusekiServer` and `Consumer` are part definitions with no stereotype, and `fusekiServer`, `holonicConsole`, and `weft` are their usages. Each is connected to the distribution by an interface usage. Weft's report lists none of them, because it lists stereotyped parts and satisfying elements.
+
+`ValidateRegisteredHolon` is the flow of user story US1: `add_holon`, `add_interior`, `add_boundary`, and `validate_membrane`, with the steps each of them takes in the code.
+
+Every Python file under `src/holonic/` outside `test/`, and every entry of Appendix B, has a part usage in the model. Two files have none: `cli/__init__.py` and `ontology/__init__.py` hold a docstring and no code. `backends/protocol.py` and the `__init__.py` files of `holonic` and `holonic.backends` are import paths and belong to `distribution`. The seven files of `viz/` are the one component `holonic.viz`.
+
+## What the test checks
+
+`src/holonic/test/test_model_agreement.py` reads `docs/SPEC.md`, `docs/DECISIONS.md`, and this directory as text with the standard library. It rebuilds every line of `requirements.sysml`, of the `HolonicSpecification` package, and of `satisfaction.sysml` from the two documents and `constrains.toml`, and fails at the first line that differs. It also fails in these cases.
+
+- `docs/SPEC.md` holds a section, a front-matter key, an annotation key, or a line that the model has no place for, such as a bullet whose identifier has another form, a note at another indent, or a second paragraph under an item.
+- A text holds `/*` or `*/`, which a SysML comment cannot hold.
+- A `constrains:` name is missing from `constrains.toml`, or `constrains.toml` names an element `architecture.sysml` does not declare.
+- A Python file under `src/holonic/` or an entry of Appendix B has no part usage and is not excluded with a reason in the test.
+- The model holds a SysML file the test does not read, or a file written by hand states a requirement, a claim, or an item.
+- An item's identifier is declared as a short name more than once.
+
+A change to `docs/SPEC.md`, or an entry of `docs/DECISIONS.md` that names a requirement, is therefore repeated by hand in the model, and the test's failure message gives the line the model must hold. The script that first generated the files is not in the repository, because the test holds the same rules and checks every line they give.
+
+The test does not read `architecture.sysml` beyond its declarations. Whether the architecture matches the code is checked by review.
 
 ## IRIs
 

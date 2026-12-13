@@ -15,7 +15,7 @@ package HolonicArchitecture {
 	}
 
 	port def <'IF-SPARQL-HTTP'> SparqlHttpEndpoint {
-		doc /* The SPARQL 1.1 query and update endpoints and the Graph Store Protocol endpoint of one Apache Jena Fuseki dataset. */
+		doc /* The HTTP endpoints of an Apache Jena Fuseki server that FusekiClient calls: the SPARQL 1.1 query and update endpoints and the Graph Store Protocol endpoint of one dataset, and the server's dataset administration endpoint. */
 		@Interface;
 	}
 
@@ -168,6 +168,16 @@ package HolonicArchitecture {
 		@Component { bearer = information; }
 	}
 
+	part def <'holonic.exceptions'> Exceptions {
+		doc /* HolonicError, the base class of every exception the library raises (src/holonic/exceptions.py). */
+		@Component { bearer = information; }
+	}
+
+	part def <'holonic.backends._bindings'> Bindings {
+		doc /* The coercion of SPARQL binding values that both shipped backends use (src/holonic/backends/_bindings.py). */
+		@Component { bearer = information; }
+	}
+
 	part def <'holonic.cli.migrate_registry'> MigrateRegistry {
 		doc /* The command holonic-migrate-registry (src/holonic/cli/migrate_registry.py). */
 		@Component { bearer = information; }
@@ -198,6 +208,8 @@ package HolonicArchitecture {
 		part <'holonic.console_model'> consoleModel : ConsoleModel;
 		part <'holonic.projections'> projections : Projections;
 		part <'holonic.plugins'> plugins : Plugins;
+		part <'holonic.exceptions'> exceptions : Exceptions;
+		part <'holonic.backends._bindings'> bindings : Bindings;
 		part <'holonic.cli.migrate_registry'> migrateRegistry : MigrateRegistry;
 		part <'holonic.viz'> visualization : Visualization;
 		part <'holonic.test'> testSuite : TestSuite;
@@ -229,9 +241,38 @@ package HolonicArchitecture {
 		doc /* The built site, which the documentation serves. */
 	}
 
+	part def FusekiServer {
+		doc /* An Apache Jena Fuseki server. It is outside the repository, so it carries no Component stereotype. */
+		port endpoint : SparqlHttpEndpoint;
+	}
+
+	part def Consumer {
+		doc /* A program that calls the public methods of HolonicDataset. It is outside the repository, so it carries no Component stereotype. */
+		port dataset : ~ClientApi;
+	}
+
+	part fusekiServer : FusekiServer;
+	part holonicConsole : Consumer {
+		doc /* holonic-console, which comment C3 of docs/SPEC.md names. */
+	}
+	part weft : Consumer {
+		doc /* Weft (zwelz3/weft), which AGENTS.md names. */
+	}
+
+	interface <'IF-FUSEKI-HTTP'> fusekiHttp : SparqlHttpLink connect distribution.fusekiBackend.client.endpoint to fusekiServer.endpoint {
+		@Interface;
+	}
+	interface <'IF-CONSOLE-USE'> consoleUse : ClientApiUse connect holonicConsole.dataset to distribution.dataset.api {
+		@Interface;
+	}
+	interface <'IF-WEFT-USE'> weftUse : ClientApiUse connect weft.dataset to distribution.dataset.api {
+		@Interface;
+	}
+
 	#Process action def <'holonic.client.HolonicDataset.add_holon'> AddHolon {
-		doc /* Writes the holon's cga:Holon declaration to the registry graph. */
+		doc /* Writes the holon's cga:Holon declaration and its label to the registry graph. */
 		in holonIri : String;
+		in label : String;
 	}
 
 	#Process action def <'holonic.client.HolonicDataset.add_interior'> AddInterior {
@@ -267,12 +308,12 @@ package HolonicArchitecture {
 	}
 
 	#Process action def <'FLOW-MEMBRANE'> ValidateRegisteredHolon {
-		doc /* The flow of user story US1 of docs/SPEC.md: register a holon, add an interior and a boundary, and validate the membrane. */
+		doc /* The flow of user story US1 of docs/SPEC.md: register a holon, add one or more interiors and a boundary, and validate the membrane. */
 		in holonIri : String;
 		action addHolon : AddHolon {
 			in holonIri = ValidateRegisteredHolon::holonIri;
 		}
-		then action addInterior : AddInterior {
+		then action addInterior : AddInterior[1..*] {
 			in holonIri = ValidateRegisteredHolon::holonIri;
 		}
 		then action addBoundary : AddBoundary {
