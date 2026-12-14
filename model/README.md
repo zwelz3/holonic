@@ -2,7 +2,7 @@
 
 This directory holds a SysML v2 model of holonic in textual notation, written for [zwelz3/holonic#160](https://github.com/zwelz3/holonic/issues/160). [Weft](https://github.com/zwelz3/weft) reads it and derives a traceability matrix and a gap analysis from it.
 
-The model is the record of holonic's requirements and architecture (D-0.10.0-1 in [docs/DECISIONS.md](../docs/DECISIONS.md)). [docs/SPEC.md](../docs/SPEC.md) is deprecated. It stays in the repository, and the model holds its content apart from what the table below lists as not carried. A requirement is added or changed in `requirements.sysml`, and `docs/SPEC.md` is edited to agree while it remains. `src/holonic/test/test_model_agreement.py` fails while the two differ.
+[docs/SPEC.md](../docs/SPEC.md) is the normative record of holonic's requirements. The model restates its content apart from what the table below lists as not carried, and adds the architecture of `src/holonic/`. A requirement is added or changed in `docs/SPEC.md` and repeated in `requirements.sysml`. `src/holonic/test/test_model_agreement.py` fails while the two differ. Where the two differ, `docs/SPEC.md` is right and the model is corrected. The deprecation of `docs/SPEC.md` in favor of the model is planned for after holonic's CI can run Weft as a tool, which "Why holonic does not depend on Weft" below describes.
 
 ## Files
 
@@ -26,7 +26,6 @@ The last column states what reads the construct in Weft. "Report" is the traceab
 | Front matter: `spec_id`, `title`, `spec_base`, `version`, `status`, `authors` | 6 keys | `@SpecificationRecord` on `HolonicSpecification`; `spec_id` is also the package's short name | Normative graph only |
 | Comment lines of the front matter | 1 paragraph | `comment specBaseNote` | Normative graph only |
 | `created` in the `<!--specl -->` block, and the note that follows it | 1 value, 2 paragraphs | `created` of `@SpecificationRecord`; `comment createdNote`, the two paragraphs joined | Normative graph only |
-| The deprecation notice above the Intent heading | 1 paragraph | Not carried. It states the document's relation to the model | |
 | The `<!--specl: prose-->` and `<!--specl: parked-->` directives | 4 | Not carried. They instruct specl's parser and state nothing about holonic | |
 | Intent, Purpose | 2 paragraphs | `doc Intent`, `doc Purpose` on `HolonicSpecification` | Normative graph only |
 | Headings under `# Requirements` | 9 `##`, 10 `###` | A package per heading; a `##` heading's identifier (`R1`) is the package's short name | Normative graph only |
@@ -119,7 +118,7 @@ Every Python file under `src/holonic/` outside `test/`, and every entry of Appen
 - `model/` or a directory under it holds a SysML file the test does not read, or a line of a file written by hand, outside its comments, holds one of the keywords `requirement`, `concern`, `use case`, `satisfy`, `allocate`, `verify`, or `item` (other than `item def`), or a short name of the form of an item's identifier. A keyword inside a string or a quoted name counts.
 - An item's identifier is declared as a short name more than once.
 
-A change to a requirement is therefore made by hand in the model and in `docs/SPEC.md`, and an entry of `docs/DECISIONS.md` that names a requirement is repeated in the model as a `decidedBy` key. The test's failure message gives the line of the model and the line `docs/SPEC.md` gives for it. The test also fails when `docs/SPEC.md` loses its deprecation notice. The script that first generated the files is not in the repository, because the test holds the same rules and checks every line they give.
+A change to a requirement is therefore made by hand in `docs/SPEC.md` and repeated in the model, and an entry of `docs/DECISIONS.md` that names a requirement is repeated in the model as a `decidedBy` key. The test's failure message gives the line of the model and the line `docs/SPEC.md` gives for it. The script that first generated the files is not in the repository, because the test holds the same rules and checks every line they give.
 
 The test does not read `architecture.sysml` beyond its declarations. Whether the architecture matches the code is checked by review.
 

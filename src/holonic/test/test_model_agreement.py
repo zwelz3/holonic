@@ -1,9 +1,7 @@
 """Agreement between the SysML v2 model in ``model/`` and ``docs/SPEC.md``.
 
-``model/`` is the record of holonic's requirements and architecture
-(D-0.10.0-1). ``docs/SPEC.md`` is deprecated and stays in agreement with the
-model while it remains, apart from its deprecation notice, which the model
-does not carry. A requirement is changed in both files, and these tests fail
+``model/`` restates ``docs/SPEC.md``, the normative text, and the layout of
+``src/holonic/``. A requirement is changed in both files, and these tests fail
 while the two differ. They read the model, the specification, and
 ``docs/DECISIONS.md`` as text with the standard library, so the package and
 its tests need no SysML tool. They rebuild, from ``docs/SPEC.md``, the lines
@@ -98,7 +96,6 @@ FENCED_SECTIONS = {APPENDIX_A, APPENDIX_B}
 FRONT_MATTER_KEYS = ["spec_id", "title", "spec_base", "version", "status", "authors"]
 PROSE_SECTIONS = {"Intent", "Purpose", PERSONAS, AGENTS}
 """The sections whose lines before the first item are prose the model carries."""
-DEPRECATION_NOTICE = "> **Deprecated.** "
 SPECL_DIRECTIVES = ["specl: prose", "specl: prose", "specl: parked", "specl: parked"]
 
 _ITEM = re.compile(r"^- ([A-Z]+\d+(?:\.\d+)?) (.*)$")
@@ -257,11 +254,7 @@ def _read_spec(root: pathlib.Path) -> Spec:
                 or section not in PROSE_SECTIONS
             ):
                 unread.append(f"{number}: {line}")
-    opening = _outside_html_comments(preamble)
-    assert opening and opening[0].split(": ", 1)[1].startswith(DEPRECATION_NOTICE), (
-        "docs/SPEC.md no longer opens with its deprecation notice (D-0.10.0-1)"
-    )
-    unread.extend(opening[1:])
+    unread.extend(_outside_html_comments(preamble))
     return Spec(
         front_matter,
         _collapse(" ".join(note)),

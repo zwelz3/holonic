@@ -106,4 +106,4 @@ This launches JupyterLab with the thirteen example notebooks in `notebooks/` ava
 
 ## Roadmap
 
-The [roadmap](https://github.com/zwelz3/holonic/blob/main/docs/ROADMAP.md) lists what shipped in each release and what comes next. The [specification](spec) states the requirements; it is deprecated in favor of the SysML v2 model in [`model/`](https://github.com/zwelz3/holonic/tree/main/model), which holds the same requirements.
+The [roadmap](https://github.com/zwelz3/holonic/blob/main/docs/ROADMAP.md) lists what shipped in each release and what comes next. The [specification](spec) states the requirements.

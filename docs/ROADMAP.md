@@ -1,19 +1,14 @@
 # Roadmap
 
-The roadmap proper lives in the model, in
-[`model/requirements.sysml`](../model/requirements.sysml) and
-[`model/specification.sysml`](../model/specification.sysml), as `R9.*`
-requirements and `OQ1`–`OQ11` open questions. [`SPEC.md`](./SPEC.md) is
-deprecated and holds the same items while it remains (D-0.10.0-1). The two
-are the machine-checked source: each item
+The roadmap proper lives in [`SPEC.md`](./SPEC.md) as `R9.*` requirements and
+`OQ1`–`OQ11` open questions. That is the machine-checked source: each item
 carries a priority, an acceptance criterion, an `implementation:` status that
 feeds the progress score, and — once built — a `verifiedBy` link to the test
 that holds it.
 
 This file is the human-readable view of the same thing. It exists so a reader
 can see where the project has been and where it is going without parsing the
-whole specification. **When this file disagrees with the model, the model is
-right.**
+whole specification. **When the two disagree, `SPEC.md` is right.**
 
 Each iteration names its theme; implementation order within an iteration is
 fluid.
