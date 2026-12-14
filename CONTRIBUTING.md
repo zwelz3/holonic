@@ -42,7 +42,7 @@ Code quality is enforced using the following tools:
 
 ### Specl (optional, for spec work)
 
-`docs/SPEC.md` is validated by [specl](https://github.com/zwelz3/specl), which is pulled from git and kept out of the `dev` environment so day-to-day work doesn't depend on it. If you touch the SPEC, work in the dedicated `spec` environment:
+`docs/SPEC.md` is validated by [specl](https://github.com/zwelz3/specl), which is pulled from git and kept out of the `dev` environment so day-to-day work doesn't depend on it. If you touch the SPEC, work in the dedicated `spec` environment, and make the same change in `model/` (see "SysML v2 model" below):
 
 ```bash
 pixi run -e spec spec-translate   # docs/SPEC.md -> docs/SPEC.ttl
@@ -52,6 +52,10 @@ pixi run -e spec spec-badge       # generate build/spec-badge.svg
 ```
 
 First invocation materializes the `spec` environment and resolves the specl git pin; subsequent runs reuse the resolved environment.
+
+### SysML v2 model
+
+`model/` restates `docs/SPEC.md` and the package's architecture in SysML v2 for [Weft](https://github.com/zwelz3/weft). `docs/SPEC.md` is the normative text. A requirement is added or changed in `docs/SPEC.md` and repeated in `model/requirements.sysml`; `src/holonic/test/test_model_agreement.py` fails while the two differ. holonic does not depend on Weft, and [model/README.md](model/README.md#why-holonic-does-not-depend-on-weft) states why, which checks of the model run in CI, and which run only with Weft.
 
 ### Style Guide
 

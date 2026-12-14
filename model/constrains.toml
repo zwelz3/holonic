@@ -1,0 +1,247 @@
+# The satisfying element of each name a constrains: annotation of docs/SPEC.md gives.
+# src/holonic/test/test_model_agreement.py derives the satisfy claims of
+# satisfaction.sysml from docs/SPEC.md through this file.
+
+[element."distribution.dataset"]
+names = [
+  "HolonicDataset",
+  "HolonicDataset.validate_membrane",
+  "HolonicDataset.dry_run",
+  "HolonicDataset.record_validation",
+  "holonic.client._parse_shacl_report",
+  "holonic.client._health_from_report",
+  "HolonicDataset.add_portal",
+  "HolonicDataset.add_portal_template",
+  "HolonicDataset discovery methods",
+  "HolonicDataset.traverse_portal",
+  "HolonicDataset.traverse",
+  "HolonicDataset.find_path",
+  "HolonicDataset.find_portals_from",
+  "HolonicDataset.iter_portals_from",
+  "HolonicDataset.find_portal_templates",
+  "HolonicDataset.traverse_template",
+  "HolonicDataset.remove_portal_template",
+  "HolonicDataset.remove_portal",
+  "HolonicDataset.remove_holon",
+  "HolonicDataset.find_portals_to",
+  "HolonicDataset.iter_portals_to",
+  "HolonicDataset.find_portal",
+  "HolonicDataset.get_portal_template",
+  "HolonicDataset.list_portals",
+  "HolonicDataset.get_portal",
+  "HolonicDataset.update_portal",
+  "HolonicDataset.holarchy_summary",
+  "HolonicDataset.resolve",
+  "HolonicDataset.record_traversal",
+  "HolonicDataset.rollback_traversal",
+  "HolonicDataset.get_activity",
+  "HolonicDataset.last_traversal",
+  "HolonicDataset.list_holons_summary",
+  "HolonicDataset.get_holon_detail",
+  "HolonicDataset.holon_interior_classes",
+  "HolonicDataset.holon_neighborhood",
+  "HolonicDataset.portal_traversal_history",
+  "HolonicDataset.project_holon",
+  "HolonicDataset.project_holarchy",
+  "HolonicDataset.register_pipeline",
+  "HolonicDataset.__init__",
+  "holonic/client.py",
+  "holonic/client.py (traverse_portal)",
+  "holonic/client.py (traverse)",
+  "holonic/client.py (dry_run)",
+  "holonic/client.py (add_portal)",
+  "holonic/client.py (bulk_load)",
+  "holonic/client.py (add_portal_template)",
+  "holonic/client.py (traverse_template)",
+  "holonic/client.py (get_holon)",
+  "holonic/client.py (validate_all)",
+  "holonic/client.py (update_portal)",
+  "holonic/client.py (traverse_path)",
+  "holonic/client.py (last_traversal)",
+  "holonic/client.py (derivation_chain)",
+  "holonic/client.py (compose)",
+  "holonic/client.py (rollback_traversal)",
+  "holonic/client.py (freshness)",
+  "holonic/client.py (is_stale)",
+  "holonic/client.py (stale_holons)",
+  "holonic/client.py (collect_audit_trail)",
+  "holonic/client.py (get_activity)",
+  "holonic/client.py (classify_sparql)",
+  "holonic/client.py (validate_iri)",
+  "holonic/client.py (_validate_iri)",
+  "holonic/client.py (holarchy_summary)",
+  "holonic/client.py (on_traversal)",
+  "holonic/client.py (on_validation)",
+  "holonic/client.py (validate_membrane)",
+  "holonic/client.py (_parse_shacl_report)",
+  "HolonicDataset.remove_layer",
+  "HolonicDataset.register_layer",
+]
+
+[element."distribution.dataset.membrane"]
+names = [
+  "holonic._membrane.run_shacl",
+  "holonic._membrane.find_untargeted",
+  "holonic._membrane.target_focus_nodes",
+  "holonic._membrane.untargeted_policy",
+  "holonic._membrane.node_shape_counts",
+]
+
+[element."distribution.dataset.traversal"]
+names = [
+  "holonic/_traversal.py (_deliver)",
+]
+
+[element."distribution.dataset.metadataRefresher"]
+names = [
+  "MetadataRefresher",
+]
+
+[element."distribution.dataset.scope"]
+names = [
+  "holonic.scope",
+]
+
+[element."distribution.abstractStore.store"]
+names = [
+  "HolonicStore",
+  "holonic.backends.store",
+]
+
+[element."distribution.abstractStore"]
+names = [
+  "holonic.backends.store",
+  "AbstractHolonicStore",
+]
+
+[element."distribution.rdflibBackend"]
+names = [
+  "RdflibBackend",
+]
+
+[element."distribution.fusekiBackend"]
+names = [
+  "FusekiBackend",
+]
+
+[element."distribution.fusekiBackend.client"]
+names = [
+  "_fuseki_client",
+]
+
+[element."distribution.cgaOntology"]
+names = [
+  "cga.ttl",
+  "holonic/ontology/cga.ttl (cga:servesCapability)",
+  "holonic/ontology/cga.ttl (cga:PortalTemplate)",
+  "holonic/ontology/cga.ttl (cga:isTraversable)",
+  "holonic/ontology/cga.ttl (cga:offersTemplate)",
+  "cga.ttl section 7",
+  "cga.ttl section 8",
+  "cga.ttl section 9",
+  "holonic/ontology/cga.ttl (cga:IconPortal)",
+]
+
+[element."distribution.cgaShapes"]
+names = [
+  "cga-shapes.ttl",
+  "holonic/ontology/cga-shapes.ttl (cga:ServesCapabilityShape)",
+  "holonic/ontology/cga-shapes.ttl (cga:PortalTemplateShape)",
+  "holonic/ontology/cga-shapes.ttl (cga:OffersTemplateShape)",
+  "holonic/ontology/cga-shapes.ttl (cga:PortalSourceExistsShape)",
+  "holonic/ontology/cga-shapes.ttl (cga:IconPortalShape)",
+  "holonic/ontology/cga-shapes.ttl (cga:SealedPortalShape)",
+  "holonic/ontology/cga-shapes.ttl (cga:IsTraversableShape)",
+]
+
+[element."distribution.sparqlTemplates"]
+names = [
+  "sparql.py templates",
+  "sparql.py",
+  "holonic/sparql.py",
+  "sparql.py (RECORD_TRAVERSAL)",
+  "holonic/sparql.py (REMOVE_REGISTRY_MIRRORS_DECLARED_ONLY_IN_GRAPHS_TEMPLATE)",
+  "holonic/sparql.py (HOLON_STATED_OUTSIDE_PROV_IN_GRAPH_TEMPLATE)",
+  "holonic/sparql.py (DELETE_HOLON_STATEMENTS_OUTSIDE_PROV_TEMPLATE)",
+  "holonic/sparql.py (FIND_PORTALS_FROM)",
+  "holonic/sparql.py (FIND_PORTALS_TO)",
+  "holonic/sparql.py (FIND_PORTAL_DIRECT)",
+  "holonic/sparql.py (IS_CLOSED_PORTAL)",
+  "holonic/sparql.py (BLOCKED_PORTALS)",
+  "holonic/sparql.py (BLOCKED_AMONG_TEMPLATE)",
+  "holonic/sparql.py (HOLON_BINDS_LAYER_GRAPH)",
+  "holonic/sparql.py (LAYER_GRAPH_REGISTERED_ELSEWHERE)",
+]
+
+[element."distribution.resultModel"]
+names = [
+  "MembraneResult",
+  "UntargetedNode",
+  "ShapeTargetError",
+  "holonic/model.py (PortalInfo)",
+  "holonic/model.py (SealedPortalError)",
+  "holonic/model.py (ShapeViolation)",
+  "holonic/model.py (MembraneResult)",
+]
+
+[element."distribution.consoleModel"]
+names = [
+  "console_model.py",
+  "NeighborhoodGraph.to_graphology",
+  "HolonDetail",
+  "ProjectionPipelineStep",
+  "holonic/console_model.py (PortalSummary)",
+  "holonic/console_model.py (PortalDetail)",
+  "holonic/console_model.py (HolarchySummary)",
+]
+
+[element."distribution.projections"]
+names = [
+  "projections.py",
+  "project_to_lpg",
+  "ProjectionPipeline",
+]
+
+[element."distribution.plugins"]
+names = [
+  "holonic.plugins",
+  "holonic.plugins.host_metadata",
+]
+
+[element."distribution.migrateRegistry"]
+names = [
+  "holonic.cli.migrate_registry",
+]
+
+[element."distribution.testSuite"]
+names = [
+  "src/holonic/test/",
+  "test_console_methods.py",
+]
+
+[element."distribution"]
+names = [
+  "package-data declaration",
+  "pyproject.toml pytest config",
+  "pyproject.toml",
+  "release workflow",
+  "pyproject.toml optional-dependencies",
+  "holonic/__init__.py",
+  "holonic/backends/__init__.py",
+  "holonic/backends/protocol.py",
+]
+
+[element."jupyterLite"]
+names = [
+  "jupyterlite/",
+  "scripts/sync_notebooks_to_jlite.py",
+  ".readthedocs.yaml",
+  "pixi.toml (tasks-jlite)",
+  "docs/source/_extra/jupyterlite/",
+]
+
+[no-element]
+"STYLE_GUIDE.md" = "A document of the repository, not a code unit."
+"holonic.generators (new module)" = "The module does not exist."
+"registry schema" = "Names no code unit."
+"holonic.cli.migrate_projections (new CLI)" = "The module does not exist."

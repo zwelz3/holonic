@@ -38,7 +38,7 @@ These are the actual changes in this PR.
       The changelog check skips while `[Unreleased]` is the top heading, which is what makes
       routine PRs possible mid-cycle. Without it, CI fails immediately on the `.dev0` bump.
 
-- [ ] `docs/SPEC.md` — frontmatter `version:`
+- [ ] `docs/SPEC.md` — frontmatter `version:`, and the same value as `version` in `model/specification.sysml`
 
       Update it to `A.B.C.dev0` if the spec is tracking the library, or leave it and note the
       reason below. A mismatch is a warning, never a failure — the spec is allowed its own
@@ -47,6 +47,7 @@ These are the actual changes in this PR.
       <!-- If leaving it: why? -->
 
 - [ ] If `docs/SPEC.md` changed, regenerate the Turtle: `pixi run -e spec spec-translate`
+- [ ] If `docs/SPEC.md` changed, `model/` holds the same change: `pytest -o addopts="" src/holonic/test/test_model_agreement.py`
 - [ ] No edits to `pyproject.toml` or `docs/source/conf.py` in this diff
 
 ## 3. Post-mortem

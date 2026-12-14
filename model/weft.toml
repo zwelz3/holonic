@@ -1,0 +1,18 @@
+[project]
+base = "https://zwelz3.github.io/holonic/model/"
+repository = "https://github.com/zwelz3/holonic"
+
+[key-kind.issue]
+base = "https://github.com/zwelz3/holonic/issues/"
+
+[key-kind.commit]
+base = "https://github.com/zwelz3/holonic/commit/"
+
+[key-kind.test]
+base = "https://zwelz3.github.io/holonic/model/test/"
+
+[key-kind.decision]
+base = "https://zwelz3.github.io/holonic/model/decision/"
+
+[branch.main]
+current = true
