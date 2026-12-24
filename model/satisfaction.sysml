@@ -153,4 +153,8 @@ package HolonicSatisfaction {
 	satisfy 'R9.45' by distribution.dataset;
 	satisfy 'R9.45' by distribution.sparqlTemplates;
 	satisfy 'R9.46' by distribution.dataset;
+	satisfy 'R9.47' by distribution.abstractStore;
+	satisfy 'R9.47' by distribution.rdflibBackend;
+	satisfy 'R9.47' by distribution.fusekiBackend;
+	satisfy 'R9.47' by distribution.dataset;
 }

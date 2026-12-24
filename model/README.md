@@ -28,15 +28,15 @@ The last column states what reads the construct in Weft. "Report" is the traceab
 | `created` in the `<!--specl -->` block, and the note that follows it | 1 value, 2 paragraphs | `created` of `@SpecificationRecord`; `comment createdNote`, the two paragraphs joined | Normative graph only |
 | The `<!--specl: prose-->` and `<!--specl: parked-->` directives | 4 | Not carried. They instruct specl's parser and state nothing about holonic | |
 | Intent, Purpose | 2 paragraphs | `doc Intent`, `doc Purpose` on `HolonicSpecification` | Normative graph only |
-| Headings under `# Requirements` | 9 `##`, 10 `###` | A package per heading; a `##` heading's identifier (`R1`) is the package's short name | Normative graph only |
-| Requirement identifier and text | 94 | `requirement <'R1.1'>` with the text as `doc` | Report (row, Text), validation |
+| Headings under `# Requirements` | 9 `##`, 11 `###` | A package per heading; a `##` heading's identifier (`R1`) is the package's short name | Normative graph only |
+| Requirement identifier and text | 95 | `requirement <'R1.1'>` with the text as `doc` | Report (row, Text), validation |
 | Nested notes (`Provisional (C6)`) | 8 | `comment note1` in the requirement | Normative graph only |
-| `priority:` | 94 | `priority` of `@SpecItem`, a `PriorityKind` | Normative graph only |
-| `implementation:` | 94 | `implementation` of `@SpecItem`, an `ImplementationKind`; it also selects `satisfy` or `allocate` | Normative graph; the report through the claim |
-| `constrains:` | 94 annotations, 242 names | `constrains` of `@SpecItem`, the names as written; one `satisfy` claim or allocation per element the names map to | Report (Satisfied by, Components) for `satisfy` |
+| `priority:` | 95 | `priority` of `@SpecItem`, a `PriorityKind` | Normative graph only |
+| `implementation:` | 95 | `implementation` of `@SpecItem`, an `ImplementationKind`; it also selects `satisfy` or `allocate` | Normative graph; the report through the claim |
+| `constrains:` | 95 annotations, 246 names | `constrains` of `@SpecItem`, the names as written; one `satisfy` claim or allocation per element the names map to | Report (Satisfied by, Components) for `satisfy` |
 | `governs:` | 3 | `governs` of `@SpecItem`, as written | Normative graph only |
-| `acceptance:` on a requirement | 102 | `comment acceptance1`, `acceptance2`, ... in the requirement | Normative graph only |
-| `verifiedBy:` naming pytest nodes | 202 values, 206 nodes | `validatedBy` of `@TraceLinks`, one key `test:<node id>` per node | Report (Tests) |
+| `acceptance:` on a requirement | 103 | `comment acceptance1`, `acceptance2`, ... in the requirement | Normative graph only |
+| `verifiedBy:` naming pytest nodes | 207 values, 211 nodes | `validatedBy` of `@TraceLinks`, one key `test:<node id>` per node | Report (Tests) |
 | `verifiedBy:` holding other text | 19 | `comment verifiedBy1`, ... in the requirement; `@VerificationMethod` states the method the text describes | Report (Method) for the method |
 | User stories: identifier, text, `role:`, `benefit:`, `acceptance:` | 7 | `use case <'US1'>` with the text as `doc`, `actor role` typed by the persona, `comment benefit`, `comment acceptance1` | Normative graph only |
 | Personas: identifier, text, `prefLabel:`, `altLabel:`, and the paragraph above them | 7 | `part def <'P1'> :> Persona` with the text as `doc` and `@Labels`; the paragraph is the `doc` of the package | Normative graph only |

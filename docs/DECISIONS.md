@@ -1828,3 +1828,33 @@ Specified in R3.7.
 
 - A release that changes no term still changes `owl:versionInfo` and the two header comments.
 - holonic#139, comment 7599991159, does not state whether `dcterms:modified` changes in a release that leaves the ontology unchanged.
+
+## 0.10.0 -- Layers held by reference
+
+### D-0.10.0-1 -- A store may hold a layer graph by reference, read-only
+
+**Context.** `RdflibBackend.put_graph` copies every triple of the graph it is given, and so does rdflib's `Dataset.graph` when it is given a graph. A caller that has built an rdflib graph and registers it with `register_layer` (D-0.9.0-15) therefore holds the graph twice, and pays for the copy even when nothing writes to the layer. A holarchy with one holon per version of a model pays once per version (holonic#165). holonic#53 asks for the same thing of another store: interiors that live elsewhere, are read through holonic, and are read-only.
+
+**Decision.**
+
+- `AbstractHolonicStore` gains two methods with defaults. `reference_graph(graph_iri, graph)` holds an rdflib graph as a named graph in place. The default raises `UnsupportedOperationError`. `read_only_graphs()` returns the IRIs of the graphs the store refuses to write. The default returns an empty set. Neither is added to the `HolonicStore` protocol, so a store that satisfies the protocol alone stays valid, and the library reads a store without `read_only_graphs` as one that refuses no graph.
+- `RdflibBackend` implements both for the dataset it creates. Its rdflib store reads a referenced context from the caller's graph. A backend constructed with a `dataset` raises `UnsupportedOperationError`, because that dataset's store is the caller's. `FusekiBackend` keeps the defaults, because a server cannot read a graph in the client's memory.
+- **Registration is unchanged.** `register_layer` binds the graph, in any role, with the triples R9.46 states. The registry does not state that the layer is held by reference.
+- **Read-only.** `put_graph`, `post_graph`, and `parse_into` to a referenced graph raise `ReadOnlyGraphError` whatever they would write. A SPARQL update raises it when it would add a triple to the graph, remove one, or clear it. The layer writers, `add_portal`, `store_as`, and a traversal into the graph raise it through those methods.
+- **Removal.** `delete_graph` and `DROP GRAPH` drop the reference and leave the caller's graph as it is, so `remove_holon` and `remove_layer` release a referenced layer by the rules of D-0.9.0-6 and D-0.9.0-11. An operation that would edit a read-only graph raises `ReadOnlyGraphError` before its first write: `remove_portal`, `remove_portal_template`, `update_portal`, and `remove_holon` when such a graph states the portal or template, `remove_holon` and `remove_layer` when another registered holon keeps the graph and it states a triple they delete about the removed holon, and `rollback_traversal` when a referenced interior states a projected triple. `remove_layer` first releases a boundary that no other holon binds.
+- **The caller keeps the graph.** A change the caller makes to it is seen by the next read. holonic is not told of the change, so graph metadata is stale until `refresh_metadata`.
+- **One graph, several IRIs.** Two holons may reference one graph under two IRIs. `GRAPH ?g` finds it under each, and the union of all graphs holds each triple once, as rdflib does for copies.
+
+Specified as R9.47.
+
+**Alternatives considered.** (a) A `copy=False` parameter on `put_graph`. Rejected because `put_graph` replaces a graph's content and leaves the graph writable, and this operation does neither, and because the parameter would enter the mandatory protocol that every store implements. (b) A graph argument on `register_layer` or on the layer writers. Rejected because D-0.9.0-15 keeps content in the store's methods and registration in the registry, and rejected a graph argument for that reason. (c) Copy the graph at the first write. Rejected because the write would then succeed on a copy the caller does not see, and because holonic#53 needs a refusal. (d) Let writes through to the caller's graph. Rejected because two holons can reference one graph, so a write through one holon would change the other (rule 3 of `AGENTS.md`). (e) Load a graph when it is first read. Not adopted: the lookups that use `GRAPH ?g` read every named graph, so every graph would be loaded by the first lookup. (f) Skip a read-only graph when a removal deletes statements from every graph that holds them. Rejected because a portal a referenced boundary declares would then still be found after `remove_portal` returned `True`. (g) State `cga:materializationMode` for the holon. Rejected because its domain is `cga:Holon` and a holon can hold some layers by reference and copy others, because `cga.ttl` defines its values only by naming them, and because a referenced graph is an ordinary graph to every reader of the dataset.
+
+**Rationale.** Whether the store copied a graph is a property of the store and not of the holarchy, so it belongs beside `put_graph` and has no triple. A graph read in place is safe to share only when nothing writes to it, and a refusal before the first write leaves the caller a dataset it can still use. Rule 1 of `AGENTS.md` keeps state out of Python. A reference adds none that the holarchy depends on: the in-memory store is Python memory whether or not it copied the triples, and the binding of the layer stays in the registry.
+
+**Implications.**
+
+- A referenced graph lives as long as the process. A caller that needs the dataset to outlive the process, or to be written, uses `put_graph`.
+- `get_graph` still returns a copy, so an operation that calls it, membrane validation among them, still copies a referenced layer while it runs.
+- A SPARQL update that names a read-only graph after other graphs can have changed those before it raises, as after any error rdflib raises during an update.
+- `RdflibBackend` depends on the methods rdflib's `Memory` store overrides from `Store`. A change to them in an rdflib release is caught by `test_reference_graph.py`.
+- The Flexo backend of holonic#53 can state its read-only interiors through `read_only_graphs()` and raise `ReadOnlyGraphError`.

@@ -606,6 +606,9 @@ class ProvenanceLog:
             no longer declared (nothing is removed), or if it names none
             and no direct portal joins its source and target or the one
             ``find_portal`` returns is a blank node (nothing is removed).
+        ReadOnlyGraphError
+            If the backend holds read-only an interior that states a
+            projected triple (nothing is removed).
 
         .. versionadded:: 0.6.0
         .. versionchanged:: 0.9.0
@@ -652,6 +655,7 @@ class ProvenanceLog:
         # Remove the projected triples from the target interior
         interior_rows = self._ds.backend.query(Q.GET_HOLON_INTERIORS, holon=_bind_iri(target_iri))
         removed = 0
+        reduced = {}
         for ir in interior_rows:
             g_iri = ir["graph"]
             target_g = self._ds.backend.get_graph(g_iri)
@@ -660,8 +664,11 @@ class ProvenanceLog:
                 target_g.remove((s, p, o))
             after = len(target_g)
             if after < before:
-                self._ds.backend.put_graph(g_iri, target_g)
+                reduced[g_iri] = target_g
                 removed += before - after
+        self._ds._refuse_read_only(reduced, f"rolling back {activity_iri}")
+        for g_iri, target_g in reduced.items():
+            self._ds.backend.put_graph(g_iri, target_g)
 
         return removed
 

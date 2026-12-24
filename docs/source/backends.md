@@ -90,6 +90,16 @@ generic Python implementation. Additional optional methods (scope
 walking, bulk load, pipeline execution) are planned additively
 across the 0.4.x series.
 
+Two optional methods have no fallback, so `AbstractHolonicStore` gives
+them a default (0.10.0):
+
+- `reference_graph(graph_iri, graph)` holds an rdflib graph in place,
+  read-only. The default raises `UnsupportedOperationError`.
+- `read_only_graphs()` returns the IRIs of the graphs the store refuses to
+  write, with `ReadOnlyGraphError`. The default returns an empty set. The
+  library reads it before an operation that writes to several graphs, so
+  that the operation is refused before its first write.
+
 ## Migrating from `GraphBackend` (0.3.x)
 
 The `GraphBackend` alias was removed in 0.5.0. Import `HolonicStore`
