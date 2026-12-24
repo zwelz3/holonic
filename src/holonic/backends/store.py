@@ -77,6 +77,24 @@ class GraphNotFoundError(HolonicError):
     """
 
 
+class ReadOnlyGraphError(HolonicError):
+    """Raised when a write names a graph the store holds read-only.
+
+    A store holds a graph read-only when it does not own the graph's
+    content, as for a graph registered with
+    :meth:`AbstractHolonicStore.reference_graph`.
+
+    .. versionadded:: 0.10.0
+    """
+
+
+class UnsupportedOperationError(HolonicError, NotImplementedError):
+    """Raised by a store that does not implement an optional operation.
+
+    .. versionadded:: 0.10.0
+    """
+
+
 # ══════════════════════════════════════════════════════════════
 # Mandatory protocol
 # ══════════════════════════════════════════════════════════════
@@ -249,6 +267,15 @@ class AbstractHolonicStore(ABC):
       ``MetadataRefresher.refresh_graph`` dispatches to this if
       the method exists on the store; otherwise it runs the
       generic Python implementation.
+
+    Two optional methods, added in 0.10.0, have a default here because
+    the library has no fallback for them:
+
+    - ``reference_graph(graph_iri, graph)`` holds an rdflib graph in
+      place, read-only. The default raises
+      ``UnsupportedOperationError``.
+    - ``read_only_graphs()`` returns the IRIs of the graphs the store
+      refuses to write. The default returns an empty set.
 
     Future 0.4.x releases will add more optional methods for
     scope walking, bulk load, and pipeline execution (see SPEC
@@ -452,6 +479,39 @@ class AbstractHolonicStore(ABC):
         """
         ...
 
+    # ── Optional (no library-side fallback) ───────────────────────
+
+    def reference_graph(self, graph_iri: str, graph: Graph) -> None:
+        """Hold ``graph`` as the named graph ``graph_iri`` in place, read-only.
+
+        A store that implements this reads ``graph`` itself and copies no
+        triple. Every read of ``graph_iri``, and every query over all named
+        graphs, returns what it would return if the graph had been written
+        with ``put_graph``. A write to ``graph_iri`` raises
+        :class:`ReadOnlyGraphError`. ``delete_graph`` drops the reference
+        and leaves ``graph`` as it is.
+
+        Raises:
+            UnsupportedOperationError: When the store cannot hold a graph
+                by reference, which is the default.
+
+        .. versionadded:: 0.10.0
+        """
+        raise UnsupportedOperationError(
+            f"{type(self).__name__} cannot hold {graph_iri} by reference; "
+            "write a copy with put_graph instead"
+        )
+
+    def read_only_graphs(self) -> frozenset[str]:
+        """Return the IRIs of the named graphs this store refuses to write.
+
+        The library reads this before an operation that writes to several
+        graphs, so that the operation is refused before its first write.
+
+        .. versionadded:: 0.10.0
+        """
+        return frozenset()
+
     # ── Optional (with library-side Python fallback) ──────────────
     #
     # These methods are NOT declared here. Backends that want a
@@ -491,4 +551,10 @@ class AbstractHolonicStore(ABC):
     #   execute_pipeline_native(holon_iri, spec_iri) -> Graph
 
 
-__all__ = ["AbstractHolonicStore", "GraphNotFoundError", "HolonicStore"]
+__all__ = [
+    "AbstractHolonicStore",
+    "GraphNotFoundError",
+    "HolonicStore",
+    "ReadOnlyGraphError",
+    "UnsupportedOperationError",
+]

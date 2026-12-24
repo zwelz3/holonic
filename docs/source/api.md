@@ -80,6 +80,26 @@ release (D-0.9.0-16). The layer writers still bind them
 `remove_holon()` and `remove_layer()` release the graph as they release
 one a layer writer registered (D-0.9.0-15).
 
+**Layers held by reference (0.10.0).** `RdflibBackend.reference_graph(graph_iri,
+graph)` holds an rdflib graph in the dataset without copying it.
+`register_layer()` then binds it like any other graph:
+
+```python
+ds.backend.reference_graph("urn:holon:x/interior/model", model_graph)
+ds.register_layer("urn:holon:x", "urn:holon:x/interior/model", "interior")
+```
+
+Queries, traversals from the layer, projections, and membrane validation
+return what they return for a copy. The layer is read-only: a write to it
+raises `ReadOnlyGraphError` and changes nothing in the graph. Removing the
+holon or the layer drops the reference and leaves `model_graph` as it is. A
+removal, a portal update, or a rollback that would edit the graph raises
+`ReadOnlyGraphError` before it changes anything. A triple the caller adds to
+or removes from `model_graph` is seen by the next read, and
+`refresh_metadata()` recounts it. Several holons may reference one graph,
+each under its own IRI. `FusekiBackend`, and an `RdflibBackend` constructed
+with a dataset, raise `UnsupportedOperationError` (D-0.10.0-1).
+
 **Layer removal (0.9.0).** `HolonicDataset.remove_layer(holon_iri,
 graph_iri)` unbinds one layer graph from a holon that stays. It removes
 the holon's `cga:hasInterior`, `cga:hasBoundary`, `cga:hasProjection`,

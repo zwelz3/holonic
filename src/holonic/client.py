@@ -22,7 +22,7 @@ from rdflib.namespace import RDF, RDFS, XSD
 
 from holonic import sparql as Q
 from holonic.backends.rdflib_backend import RdflibBackend
-from holonic.backends.store import GraphNotFoundError, HolonicStore
+from holonic.backends.store import GraphNotFoundError, HolonicStore, ReadOnlyGraphError
 from holonic.console_model import (
     ClassInstanceCount,
     GraphMetadata,
@@ -838,6 +838,57 @@ class HolonicDataset:
         self._maybe_refresh(graph_iri)
         return graph_iri
 
+    def _read_only_graphs(self) -> frozenset[str]:
+        """Return the graphs the backend refuses to write; none for a store that cannot say."""
+        read_only_graphs = getattr(self.backend, "read_only_graphs", None)
+        return frozenset() if read_only_graphs is None else read_only_graphs()
+
+    def _refuse_read_only(self, graph_iris: Collection[str], operation: str) -> None:
+        """Raise ``ReadOnlyGraphError`` if the backend refuses to write one of ``graph_iris``.
+
+        Called before the first write of an operation that writes to several
+        graphs, so that a refusal changes nothing.
+        """
+        refused = sorted(self._read_only_graphs().intersection(map(str, graph_iris)))
+        if refused:
+            raise ReadOnlyGraphError(
+                f"{operation} would delete or change statements in {', '.join(refused)}, "
+                "which the backend holds read-only; nothing was changed"
+            )
+
+    def _layer_graph_registered_elsewhere(self, holon_iri: str, graph_iri: str) -> bool:
+        """Return whether a registered holon other than ``holon_iri`` binds ``graph_iri``.
+
+        A binding counts only when its subject is typed ``cga:Holon`` in
+        the registry; the binding triple may be stated in any graph.
+        """
+        return self.backend.ask(
+            Q.LAYER_GRAPH_REGISTERED_ELSEWHERE,
+            registry=_bind_iri(self.registry_iri, "registry_iri"),
+            holon=_bind_iri(holon_iri, "holon_iri"),
+            graph=_bind_iri(graph_iri, "graph_iri"),
+        )
+
+    def _layer_graphs_a_release_would_edit(
+        self, holon_iri: str, graph_iris: Collection[str]
+    ) -> list[str]:
+        """Return the read-only graphs of ``graph_iris`` that releasing the holon would edit.
+
+        A graph another registered holon binds is kept, and
+        :meth:`_release_layer_graph` deletes the holon's statements from it.
+        """
+        return [
+            graph_iri
+            for graph_iri in sorted(self._read_only_graphs().intersection(map(str, graph_iris)))
+            if self._layer_graph_registered_elsewhere(holon_iri, graph_iri)
+            and self.backend.ask(
+                Q.HOLON_STATED_OUTSIDE_PROV_IN_GRAPH_TEMPLATE.format(
+                    holon_iri=_bind_iri(holon_iri, "holon_iri"),
+                    graph_iri=_bind_iri(graph_iri, "graph_iri"),
+                )
+            )
+        ]
+
     def _refuse_a_dataset_graph(self, graph_iri: str) -> None:
         """Raise ``ValueError`` if ``graph_iri`` names the registry or an ontology graph."""
         # Either IRI may be an rdflib URIRef or Literal, which never equals a str.
@@ -864,7 +915,8 @@ class HolonicDataset:
         ``cga:LayerRole`` individual. Writes nothing to ``graph_iri``, so the
         graph holds the same triples after the call as before. A caller
         writes the content through the backend, with ``put_graph`` to replace
-        it or ``post_graph`` to append to it, before or after the call.
+        it, ``post_graph`` to append to it, or ``reference_graph`` to hold an
+        rdflib graph in place, read-only, before or after the call.
 
         The graph may be empty or absent from the store. It is registered
         either way, and the triples written to it later are the layer's. A
@@ -905,19 +957,6 @@ class HolonicDataset:
         self._register_layer(holon_iri, graph_iri, predicate)
         self._maybe_refresh(graph_iri)
         return graph_iri
-
-    def _layer_graph_registered_elsewhere(self, holon_iri: str, graph_iri: str) -> bool:
-        """Return whether a registered holon other than ``holon_iri`` binds ``graph_iri``.
-
-        A binding counts only when its subject is typed ``cga:Holon`` in
-        the registry; the binding triple may be stated in any graph.
-        """
-        return self.backend.ask(
-            Q.LAYER_GRAPH_REGISTERED_ELSEWHERE,
-            registry=_bind_iri(self.registry_iri, "registry_iri"),
-            holon=_bind_iri(holon_iri, "holon_iri"),
-            graph=_bind_iri(graph_iri, "graph_iri"),
-        )
 
     def _layer_graphs_registered_outside(
         self, holon_iri: str, graph_iris: Collection[str], ignoring: Collection[str]
@@ -1108,6 +1147,12 @@ class HolonicDataset:
         ValueError
             If ``iri`` holds a character a SPARQL IRIREF excludes.
             Nothing is changed.
+        ReadOnlyGraphError
+            If the backend holds read-only a graph that states a portal or
+            template this call removes, or a kept layer graph that states a
+            triple this call deletes. Nothing is changed. A layer graph no
+            other holon binds can be released first with
+            :meth:`remove_layer`.
 
         Notes:
         -----
@@ -1118,7 +1163,9 @@ class HolonicDataset:
         - All ``cga:hasInterior`` / ``hasBoundary`` / ``hasProjection``
           / ``hasContext`` / ``hasLayer`` bindings in the registry
         - The layer graphs themselves (via ``backend.delete_graph``),
-          except a graph another holon also registers as a layer
+          except a graph another holon also registers as a layer. For a
+          layer held by reference, the reference is dropped and the
+          caller's graph is unchanged
         - Provenance activities stored in the holon's own context
           graph, which include every traversal that targeted it
         - Triples whose subject is this holon in each layer graph that
@@ -1278,6 +1325,12 @@ class HolonicDataset:
             )
         )
         stale_graphs = {str(r["g"]) for r in portal_rows + template_rows} - {self.registry_iri}
+        if self._read_only_graphs():
+            self._refuse_read_only(
+                {g for portal in portal_iris for g in self._portals.graphs_stating(portal)}
+                | set(self._layer_graphs_a_release_would_edit(iri, layer_graphs)),
+                f"removing holon {iri}",
+            )
 
         # Suppress per-step metadata refresh during cascading cleanup --
         # we'll fire one consolidated refresh at the end.
@@ -1419,6 +1472,9 @@ class HolonicDataset:
                 graphs ``urn:holonic:ontology:cga`` and
                 ``urn:holonic:ontology:cga-shapes``. Nothing is changed. The
                 registry need not type ``holon_iri`` ``cga:Holon``.
+            ReadOnlyGraphError: If another registered holon binds the graph,
+                the backend holds it read-only, and it states a triple this
+                call deletes. Nothing is changed.
 
         When ``metadata_updates="eager"``, the metadata of the registry
         is refreshed, and that of a kept graph that lost statements about
@@ -1435,6 +1491,10 @@ class HolonicDataset:
         )
         if not bound:
             raise ValueError(f"holon {holon_iri!r} does not bind layer graph {graph_iri!r}")
+        self._refuse_read_only(
+            self._layer_graphs_a_release_would_edit(holon_iri, [graph_iri]),
+            f"removing layer {graph_iri} from {holon_iri}",
+        )
         original_mode = self._metadata_updates
         self._metadata_updates = "off"
         try:

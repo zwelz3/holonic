@@ -730,6 +730,31 @@ check("R9.46", rg_returned and rg_unchanged and rg_bound and rg_role_raises,
       "register_layer binds an existing graph in its role, leaves its triples unchanged, refuses an unknown role",
       f"returned={rg_returned}, unchanged={rg_unchanged}, bound={rg_bound}, role_raises={rg_role_raises}")
 
+# R9.47: a layer graph held by reference is read in place and never written
+from holonic import ReadOnlyGraphError, UnsupportedOperationError
+
+ds_rf = HolonicDataset()
+ds_rf.add_holon("urn:h:rf", "rf")
+rf_graph = rdflib.Graph().parse(data="<urn:a> <urn:p> 1 .", format="turtle")
+ds_rf.backend.reference_graph("urn:g:rf", rf_graph)
+ds_rf.register_layer("urn:h:rf", "urn:g:rf", "interior")
+rf_read = set(ds_rf.compose(["urn:h:rf"])) == set(rf_graph)
+try:
+    ds_rf.add_interior("urn:h:rf", "<urn:b> <urn:p> 2 .", graph_iri="urn:g:rf")
+    rf_write_raises = False
+except ReadOnlyGraphError:
+    rf_write_raises = True
+try:
+    RdflibBackend(rdflib.Dataset()).reference_graph("urn:g:rf", rf_graph)
+    rf_unsupported_raises = False
+except UnsupportedOperationError:
+    rf_unsupported_raises = True
+ds_rf.remove_holon("urn:h:rf")
+rf_source_kept = len(rf_graph) == 1 and not ds_rf.backend.graph_exists("urn:g:rf")
+check("R9.47", rf_read and rf_write_raises and rf_unsupported_raises and rf_source_kept,
+      "reference_graph reads a layer in place, refuses writes, and removal leaves the caller's graph intact",
+      f"read={rf_read}, write_raises={rf_write_raises}, unsupported_raises={rf_unsupported_raises}, source_kept={rf_source_kept}")
+
 # R9.22: add_portal extensibility + discovery subtype support
 ds_ap = HolonicDataset()
 ds_ap.add_holon("urn:h:ap-s", "S")

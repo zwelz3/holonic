@@ -1363,7 +1363,24 @@ package HolonicRequirements {
 				@VerificationMethod { kind = VerificationMethodKind::test; }
 				@TraceLinks {
 					validatedBy = ("test:src/holonic/test/test_register_layer.py::TestRegisterLayer", "test:src/holonic/test/test_register_layer.py::TestRegisterLayerRemoval", "test:src/holonic/test/test_register_layer.py::TestRegisterLayerTraversability", "test:src/holonic/test/test_register_layer.py::TestRegisterAndRemoveLayerRefuseDatasetGraphs", "test:src/holonic/test/test_fuseki_integration.py::TestFusekiRegisterLayer");
-					decidedBy = ("decision:D-0.9.0-15", "decision:D-0.9.0-16", "decision:D-0.9.0-17");
+					decidedBy = ("decision:D-0.9.0-15", "decision:D-0.9.0-16", "decision:D-0.9.0-17", "decision:D-0.10.0-1");
+				}
+			}
+		}
+
+		package 'In development for 0.10.0' {
+			requirement <'R9.47'> {
+				doc /* A caller MUST be able to register as a layer an rdflib graph that the store reads in place. `AbstractHolonicStore.reference_graph(graph_iri, graph)` MUST either hold `graph` as the named graph `graph_iri` without copying its triples, or raise `UnsupportedOperationError`, a `HolonicError`, and change nothing. `RdflibBackend` MUST implement it for the dataset the backend creates, and every other shipped store, `FusekiBackend` included, MUST raise. A read of a referenced graph, a query over it, over every named graph, or over their union, a traversal from it, a projection of it, and membrane validation of it MUST return what they return for a copy of the graph. A write to a referenced graph through the store or through `HolonicDataset` MUST raise `ReadOnlyGraphError`, a `HolonicError`, and MUST leave `graph` unchanged. `delete_graph`, and a `remove_holon` or `remove_layer` that deletes the layer graph, MUST drop the reference and leave `graph` unchanged. `remove_holon`, `remove_layer`, `remove_portal`, `remove_portal_template`, `update_portal`, and `rollback_traversal` MUST raise `ReadOnlyGraphError` before their first write when they would delete or change a triple of a graph that `read_only_graphs()` of the store returns. `reference_graph` MUST raise `ValueError` and change nothing when the dataset already holds triples under `graph_iri`, when `graph_iri` references another graph, or when `graph` belongs to the same dataset. One graph MAY be referenced under several IRIs. The registry MUST NOT state that a layer is held by reference. */
+				comment acceptance1 /* Given one holarchy whose interior is a copy of a graph and one whose interior references the graph, when the same queries, traversal, projection, and membrane validation run on both, then the results are equal. Given a referenced graph, when each store method that writes, a SPARQL update that would change it, a layer writer, `add_portal`, `project_holon` with `store_as`, or a traversal into it is called, then `ReadOnlyGraphError` is raised and the dataset and the graph are unchanged. Given two holons whose interiors reference one graph under two IRIs, when one holon is removed, then the other's interior and the graph are unchanged. Given a referenced boundary that declares a portal, when `remove_portal`, `update_portal`, or `remove_holon` is called for it, then `ReadOnlyGraphError` is raised and the dataset is unchanged; when `remove_layer` is called for the boundary, then the portal is no longer found and the graph is unchanged. Given a `FusekiBackend`, or an `RdflibBackend` constructed with a dataset, when `reference_graph` is called, then `UnsupportedOperationError` is raised. */
+				@SpecItem {
+					priority = PriorityKind::MUST;
+					implementation = ImplementationKind::verified;
+					constrains = ("AbstractHolonicStore", "RdflibBackend", "FusekiBackend", "holonic/client.py");
+				}
+				@VerificationMethod { kind = VerificationMethodKind::test; }
+				@TraceLinks {
+					validatedBy = ("test:src/holonic/test/test_reference_graph.py::TestAReferencedGraphReadsAsACopy", "test:src/holonic/test/test_reference_graph.py::TestReferencing", "test:src/holonic/test/test_reference_graph.py::TestWritesAreRefused", "test:src/holonic/test/test_reference_graph.py::TestRemovalLeavesTheSourceIntact", "test:src/holonic/test/test_reference_graph.py::TestABackendThatCannotReference");
+					decidedBy = "decision:D-0.10.0-1";
 				}
 			}
 		}

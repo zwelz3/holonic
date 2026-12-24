@@ -721,25 +721,34 @@ class PortalRegistry:
             return False
         return self.remove_traversal_specification(template_iri)
 
+    def graphs_stating(self, specification_iri: str) -> list[str]:
+        """Return the graphs that hold a triple whose subject is ``specification_iri``."""
+        from holonic.client import _bind_stored_iri
+
+        rows = self._ds.backend.query(
+            "SELECT DISTINCT ?g WHERE { GRAPH ?g { ?specification ?p ?o } }",
+            specification=_bind_stored_iri(specification_iri, "specification_iri"),
+        )
+        return [str(r["g"]) for r in rows]
+
     def remove_traversal_specification(self, specification_iri: str) -> bool:
         """Remove a portal's or template's triples, whichever the IRI names.
 
         Also removes the registry's ``cga:offersTemplate`` triples naming the
         IRI. Returns ``True`` if any graph held triples with
         ``specification_iri`` as subject. Raises ``ValueError`` if
-        ``specification_iri`` holds a character a SPARQL IRIREF excludes.
+        ``specification_iri`` holds a character a SPARQL IRIREF excludes, and
+        ``ReadOnlyGraphError``, changing nothing, if the backend holds
+        read-only a graph that states it.
         """
         from holonic.client import _bind_stored_iri
 
         specification = _bind_stored_iri(specification_iri, "specification_iri")
-        rows = self._ds.backend.query(
-            "SELECT DISTINCT ?g WHERE { GRAPH ?g { ?specification ?p ?o } }",
-            specification=specification,
-        )
-        if not rows:
+        affected_graphs = self.graphs_stating(specification_iri)
+        if not affected_graphs:
             return False
+        self._ds._refuse_read_only(affected_graphs, f"removing {specification_iri}")
 
-        affected_graphs = [str(r["g"]) for r in rows]
         subject = specification.n3()
         self._ds.backend.update(
             "PREFIX cga: <urn:holonic:ontology:>\n"
@@ -815,6 +824,8 @@ class PortalRegistry:
         rdflib.plugins.parsers.notation3.BadSyntax
             If ``portal_type`` is a prefixed name with a prefix other
             than ``cga:``.
+        ReadOnlyGraphError
+            If the backend holds read-only a graph that states the portal.
 
         A call that raises one of these changes nothing.
 
@@ -883,6 +894,10 @@ class PortalRegistry:
             if ttl is not None:
                 Graph().parse(data=ttl, format="turtle")
 
+        if self._ds._read_only_graphs():
+            self._ds._refuse_read_only(
+                self.graphs_stating(portal_iri), f"updating portal {portal_iri}"
+            )
         written_to = list(
             dict.fromkeys(
                 [self._ds.registry_iri]

@@ -11,6 +11,8 @@ from holonic.backends import (
     GraphNotFoundError,
     HolonicStore,
     RdflibBackend,
+    ReadOnlyGraphError,
+    UnsupportedOperationError,
 )
 from holonic.client import HolonicDataset, classify_sparql, validate_iri
 from holonic.console_model import (
@@ -119,6 +121,8 @@ __all__ = [
     "GraphNotFoundError",
     "HolonicStore",
     "RdflibBackend",
+    "ReadOnlyGraphError",
+    "UnsupportedOperationError",
     # Scope resolution (0.3.4)
     "CustomSPARQL",
     "HasClassInInterior",
